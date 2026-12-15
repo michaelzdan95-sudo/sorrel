@@ -1,0 +1,15 @@
+// Run a Tarn program with the WebAssembly build, the same way the playground does:
+//   node playground/node-run.mjs file.tn [check]
+import { readFileSync } from "node:fs";
+const wasm = readFileSync(new URL("../target/wasm32-unknown-unknown/release/tarn.wasm", import.meta.url));
+const code = readFileSync(process.argv[2], "utf8");
+let inst;
+const dec = new TextDecoder();
+const { instance } = await WebAssembly.instantiate(wasm, {
+  env: { tarn_emit: (s, p, l) => (s ? process.stderr : process.stdout).write(dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l))) },
+});
+inst = instance;
+const bytes = new TextEncoder().encode(code);
+const ptr = inst.exports.tarn_alloc(bytes.length);
+new Uint8Array(inst.exports.memory.buffer, ptr, bytes.length).set(bytes);
+process.exitCode = inst.exports.tarn_run(ptr, bytes.length, process.argv[3] === "check" ? 1 : 0);

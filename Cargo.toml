@@ -5,8 +5,15 @@ edition = "2021"
 description = "Tarn: a friendly, Rust-flavored programming language"
 license = "Apache-2.0"
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [[bin]]
 name = "tarn"
 path = "src/main.rs"
 
 [dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1

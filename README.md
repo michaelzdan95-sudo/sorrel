@@ -47,6 +47,21 @@ cargo test                                  # run the test suite
 Tarn source files use the `.tn` extension. The longer `.tarn` extension also
 works, but `.tn` is the standard one used in the docs and examples.
 
+### In a browser (including iPhone and iPad)
+
+Tarn also compiles to WebAssembly, so it runs in a web page with nothing to
+install. To build the playground page:
+
+```sh
+rustup target add wasm32-unknown-unknown   # once
+python3 playground/build.py                # writes playground/dist/index.html
+```
+
+The result is a single HTML file with Tarn, the examples and a phone-friendly
+editor inside it. Open it in any browser, or host it anywhere. In the browser
+`input()` and `read_file()` aren't available, and recursion is limited to 350
+nested calls (a browser has a much smaller stack than a native program).
+
 ## What "easier" means
 
 ### 1. Errors that teach
@@ -222,6 +237,8 @@ Indexing: `xs[0]`, `xs[1..3]`, `text[0]`, `map["key"]`, `pair.0`.
 | `src/builtins.rs` | Built-in functions and methods |
 | `src/value.rs`    | Runtime values (copy-on-write) |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
+| `src/wasm.rs`     | WebAssembly entry points for the browser playground |
+| `playground/`     | The browser playground page and its build script |
 | `tests/`          | Example outputs and a catalog of mistakes with the errors they must produce |
 
 To add a test for an error message, drop a file in `tests/errors/` with

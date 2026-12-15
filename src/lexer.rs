@@ -538,7 +538,13 @@ impl<'a> Lexer<'a> {
             }
             _ => {
                 let ch = self.src[start..].chars().next().unwrap_or('?');
-                return Err(self.err(format!("unexpected character `{ch}`"), start, start + ch.len_utf8()));
+                let d = self.err(format!("unexpected character `{ch}`"), start, start + ch.len_utf8());
+                return Err(match ch {
+                    '\u{201C}' | '\u{201D}' | '\u{2018}' | '\u{2019}' => d
+                        .label("a curly quote")
+                        .help("use a straight quote `\"` instead. Phones often insert curly quotes; on iPhone you can turn this off in Settings > General > Keyboard > Smart Punctuation"),
+                    _ => d,
+                });
             }
         };
         match tok {

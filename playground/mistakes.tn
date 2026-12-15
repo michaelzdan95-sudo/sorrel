@@ -1,0 +1,23 @@
+// Tarn checks the whole program
+// before it runs. Each mistake
+// below gets a fix. Fix them one
+// by one and press Run again.
+
+let names = ["ada", "grace"]
+names.push("linus")
+
+let total = 0
+for n in [1, 2, 3] {
+    total += n
+}
+
+print(nmaes)
+
+enum Light { Red, Yellow, Green }
+
+fn next(l: Light) -> Light {
+    match l {
+        Red => Green
+        Green => Yellow
+    }
+}

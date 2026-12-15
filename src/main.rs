@@ -1,21 +1,7 @@
-// Diagnostics carry rich help text, so error values are large on purpose.
-#![allow(clippy::result_large_err)]
-
-#[allow(dead_code)] // some spans are kept for future diagnostics
-mod ast;
-mod builtins;
-mod check;
-mod diag;
-mod interp;
-mod lexer;
-mod parser;
-mod value;
-
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use diag::{render, Diagnostic, Level, Source};
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use tarn::diag::Source;
+use tarn::{ast, check, interp, parser, report, runtime_diag, value, VERSION};
 
 fn main() {
     // Tree-walking interpreters recurse deeply; give them a big stack.
@@ -80,47 +66,6 @@ fn use_color() -> bool {
     io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
-/// Print diagnostics; returns how many were errors.
-fn report(diags: &[Diagnostic], src: &Source) -> usize {
-    let color = use_color();
-    let mut errors = 0;
-    for d in diags {
-        if d.level != Level::Warning {
-            errors += 1;
-        }
-        eprintln!("{}", render(d, src, color));
-    }
-    errors
-}
-
-fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
-    let mut d = Diagnostic::runtime(e.message, e.span);
-    // Collapse repeated frames (deep recursion) and keep the trace short.
-    let mut frames: Vec<(String, usize, usize)> = Vec::new();
-    for (name, span) in &e.trace {
-        if name == "main" {
-            continue;
-        }
-        let (line, _) = src.line_col(span.start);
-        match frames.last_mut() {
-            Some((n, l, count)) if n == name && *l == line => *count += 1,
-            _ => frames.push((name.clone(), line, 1)),
-        }
-    }
-    const SHOWN: usize = 8;
-    for (name, line, count) in frames.iter().take(SHOWN) {
-        let times = if *count > 1 { format!(" ({count} times)") } else { String::new() };
-        d = d.note(format!("this happened inside `{name}`, called on line {line}{times}"));
-    }
-    if frames.len() > SHOWN {
-        d = d.note(format!("... and {} more calls", frames.len() - SHOWN));
-    }
-    if let Some(h) = e.help {
-        d = d.help(h);
-    }
-    d
-}
-
 fn run_file(path: &str, check_only: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -130,34 +75,7 @@ fn run_file(path: &str, check_only: bool) -> i32 {
         }
     };
     let src = Source { name: path.to_string(), text };
-    let prog = match parser::parse_program(&src.text, 0) {
-        Ok(p) => p,
-        Err(d) => {
-            report(&[d], &src);
-            return 1;
-        }
-    };
-    let diags = check::check_program(&prog, &[], &[]);
-    let errors = report(&diags, &src);
-    if errors > 0 {
-        let what = if check_only { "" } else { "; nothing was run" };
-        eprintln!("found {errors} problem{}{what}", interp::plural(errors));
-        return 1;
-    }
-    if check_only {
-        println!("{path}: no problems found");
-        return 0;
-    }
-    let mut it = interp::Interp::new();
-    let result = it.run_program(&prog);
-    let _ = io::stdout().flush();
-    match result {
-        Ok(()) => 0,
-        Err(e) => {
-            report(&[runtime_diag(e, &src)], &src);
-            1
-        }
-    }
+    tarn::run_source(&src, check_only, use_color())
 }
 
 /// Is this REPL input unfinished (an open bracket or string)?
@@ -229,12 +147,12 @@ fn repl() -> i32 {
         let prog = match parser::parse_program(&input, base) {
             Ok(p) => p,
             Err(d) => {
-                report(&[d], &src);
+                report(&[d], &src, use_color());
                 continue;
             }
         };
         let diags = check::check_program(&prog, &items, &vars);
-        if report(&diags, &src) > 0 {
+        if report(&diags, &src, use_color()) > 0 {
             continue;
         }
         match it.repl_eval(&prog) {
@@ -244,7 +162,7 @@ fn repl() -> i32 {
                 }
             }
             Err(e) => {
-                report(&[runtime_diag(e, &src)], &src);
+                report(&[runtime_diag(e, &src)], &src, use_color());
             }
         }
         for s in &prog.stmts {

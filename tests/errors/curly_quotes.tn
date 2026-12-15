@@ -1,0 +1,3 @@
+// expect: unexpected character `“`
+// expect: use a straight quote
+print(“hello”)

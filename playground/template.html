@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarn playground</title>
+<meta name="claude:search" content="A browser playground for Tarn, a small Rust-flavored programming language. Write or pick an example program, press Run, and see its output or its friendly error messages below the editor. It looks like a code editor under a deep lake-blue band with mountain silhouettes, with a row of symbol keys for typing code on a phone. Also known as a REPL, online compiler, or code sandbox.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --lake:#0d3b4a;--lake2:#155565;--ridge:#2c6f7c;--snow:#e8f3f1;
+  --bg:light-dark(#eef2f0,#0b1619);--panel:light-dark(#ffffff,#11232a);--ink:light-dark(#10232a,#dde9e6);
+  --muted:light-dark(#566b70,#8fa6a8);--line:light-dark(#d3dcda,#24404a);
+  --accent:#ff6f4e;--accent-ink:#2a0d05;--key:light-dark(#e3eae8,#1b333b);
+  --con:#081418;--con-ink:#d6e4e1;--err:#ff8a73;--help:#7fd6c8;--note:#c7b3ff;--dim:#5f7d84}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--lake);color:var(--snow);position:relative;overflow:hidden;
+  padding:18px max(16px,env(safe-area-inset-right)) 34px max(16px,env(safe-area-inset-left))}
+header svg{position:absolute;left:0;right:0;bottom:0;width:100%;height:46px;pointer-events:none}
+.top{position:relative;z-index:1;max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:end;justify-content:space-between}
+h1{margin:0;font-size:clamp(30px,6vw,44px);line-height:1.05;font-weight:700;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:#b9d8d6;font-size:16px;max-width:52ch}
+label.ex{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#b9d8d6}
+select,button{font:inherit;font-size:16px;border-radius:10px;min-height:44px}
+select{background:#0a2f3b;color:var(--snow);border:1px solid #3d7886;padding:0 12px;min-width:200px}
+main{max-width:1240px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left));
+  display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
+.bar h2{margin:0 auto 0 4px;font-size:16px;font-weight:600}
+button{border:1px solid var(--line);background:var(--key);color:var(--ink);padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.run{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;padding:0 22px}
+button[hidden]{display:none}
+textarea{display:block;width:100%;height:clamp(280px,48vh,620px);resize:vertical;border:0;margin:0;padding:14px;
+  background:var(--panel);color:var(--ink);font:15px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto}
+textarea:focus{outline:none}
+.keys{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;border-top:1px solid var(--line);background:var(--panel)}
+.keys button{flex:none;min-width:44px;padding:0 10px;font:600 16px "JetBrains Mono",ui-monospace,monospace}
+.status{font-size:14px;color:var(--muted);margin:0;padding:0 4px}
+.status button{min-height:32px;padding:0 10px;margin-left:6px;font-size:14px}
+pre{margin:0;padding:14px;min-height:220px;max-height:70vh;overflow:auto;background:var(--con);color:var(--con-ink);
+  font:14px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:var(--note)}pre .g{color:var(--dim)}pre .i{color:var(--dim);font-style:italic}
+.foot{grid-column:1/-1;color:var(--muted);font-size:14px;margin:0}
+.foot a{color:inherit}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>Tarn playground</h1>
+      <p>Write Tarn, press Run. Mistakes come back with a plain explanation and a fix.</p>
+    </div>
+    <label class="ex" for="examples">Load an example
+      <select id="examples"></select>
+    </label>
+  </div>
+  <svg viewBox="0 0 1200 46" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 46V30l90-18 70 12 110-24 90 20 80-10 120 22 90-16 100 14 120-26 110 22 90-8 130 20v24z" fill="#155565"/>
+    <path d="M0 46V36l140-10 120 12 160-14 140 12 150-8 170 10 130-6 190 8v16z" fill="#2c6f7c"/>
+    <path d="M0 46v-6h1200v6z" fill="var(--bg)"/>
+  </svg>
+</header>
+<main>
+  <section aria-label="Code">
+    <div class="bar">
+      <h2>Code</h2>
+      <button id="copy" type="button">Copy</button>
+      <button id="check" type="button">Check</button>
+      <button id="stop" type="button" hidden>Stop</button>
+      <button id="run" class="run" type="button">Run</button>
+    </div>
+    <textarea id="ed" aria-label="Tarn code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="keys" id="keys" aria-label="Symbol keys"></div>
+  </section>
+  <section aria-label="Output">
+    <div class="bar">
+      <h2>Output</h2>
+      <p class="status" id="status" role="status">Ready</p>
+    </div>
+    <pre id="out"><span class="i">Press Run to see what your program prints.</span></pre>
+  </section>
+  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code> and <code>read_file()</code> don't work in the browser, and recursion is limited to 350 nested calls.</p>
+</main>
+<script type="application/json" id="examples-data">__EXAMPLES_JSON__</script>
+<script type="application/octet-stream" id="wasm">__WASM_BASE64__</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const ed = $('ed'), out = $('out'), status = $('status'), sel = $('examples');
+const examples = JSON.parse($('examples-data').textContent);
+const KEY = 'tarn.playground.draft';
+
+// ---- examples and draft
+sel.innerHTML = '<option value="">Your code</option>' + examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
+let saved = null;
+try { saved = localStorage.getItem(KEY); } catch (e) {}
+ed.value = saved ?? examples[0].code;
+sel.value = saved == null ? '0' : '';
+const save = () => { try { localStorage.setItem(KEY, ed.value); } catch (e) {} };
+let undoText = null;
+sel.addEventListener('change', () => {
+  if (sel.value === '') return;
+  undoText = ed.value;
+  ed.value = examples[+sel.value].code;
+  save();
+  setStatus(`Loaded “${examples[+sel.value].name}”`, true);
+});
+ed.addEventListener('input', () => { sel.value = ''; save(); });
+
+function setStatus(text, offerUndo) {
+  status.textContent = text;
+  if (offerUndo && undoText != null) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Undo';
+    b.addEventListener('click', () => { ed.value = undoText; undoText = null; sel.value = ''; save(); setStatus('Restored your code'); });
+    status.append(b);
+  }
+}
+
+// ---- typing help: symbol keys, auto-indent, tab
+const pairs = { '{': '}', '(': ')', '[': ']', '"': '"' };
+const keys = ['{', '}', '(', ')', '[', ']', '"', '|', ':', '.', '=>', '->', '=', '_', '?', 'Tab'];
+$('keys').innerHTML = keys.map(k => `<button type="button" data-k="${k}" aria-label="Insert ${k}">${k === 'Tab' ? '⇥' : k}</button>`).join('');
+let selStart = 0, selEnd = 0;
+const remember = () => { selStart = ed.selectionStart; selEnd = ed.selectionEnd; };
+['keyup', 'click', 'select', 'input', 'blur'].forEach(ev => ed.addEventListener(ev, remember));
+function insert(text, back = 0) {
+  ed.focus();
+  ed.setSelectionRange(selStart, selEnd);
+  if (!document.execCommand || !document.execCommand('insertText', false, text)) {
+    ed.setRangeText(text, ed.selectionStart, ed.selectionEnd, 'end');
+    ed.dispatchEvent(new Event('input'));
+  }
+  if (back) { const p = ed.selectionStart - back; ed.setSelectionRange(p, p); }
+  remember();
+}
+$('keys').addEventListener('mousedown', e => e.preventDefault());
+$('keys').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k;
+  if (k === 'Tab') insert('    ');
+  else if (pairs[k] && selStart === selEnd) insert(k + pairs[k], 1);
+  else insert(k === '=>' || k === '->' ? ` ${k} ` : k);
+});
+ed.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); run(false); return; }
+  if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); remember(); insert('    '); return; }
+  if (e.key === 'Enter' && !e.isComposing) {
+    remember();
+    const before = ed.value.slice(0, selStart);
+    const line = before.slice(before.lastIndexOf('\n') + 1);
+    let indent = line.match(/^[ \t]*/)[0];
+    if (/[{([]\s*$/.test(line)) indent += '    ';
+    e.preventDefault();
+    insert('\n' + indent);
+  }
+});
+
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(ed.value); setStatus('Code copied'); }
+  catch (e) { ed.select(); setStatus('Select all and copy from the editor'); }
+});
+
+// ---- running: a worker keeps the page responsive and can be stopped
+const wasmBytes = Uint8Array.from(atob($('wasm').textContent.trim()), c => c.charCodeAt(0));
+const workerSrc = `
+let mod;
+onmessage = async (e) => {
+  const { bytes, code, check } = e.data;
+  try { if (!mod) mod = await WebAssembly.compile(bytes); }
+  catch (err) { postMessage({ t: 'crash', msg: 'Could not load Tarn: ' + err }); return; }
+  const dec = new TextDecoder();
+  let buf = ['', ''], last = performance.now(), inst;
+  const flush = () => { if (buf[0] || buf[1]) postMessage({ t: 'out', out: buf[0], err: buf[1] }); buf = ['', '']; last = performance.now(); };
+  inst = await WebAssembly.instantiate(mod, { env: { tarn_emit: (s, p, l) => {
+    buf[s] += dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l));
+    if (performance.now() - last > 50) flush();
+  } } });
+  const x = inst.exports, src = new TextEncoder().encode(code);
+  const p = x.tarn_alloc(src.length);
+  new Uint8Array(x.memory.buffer, p, src.length).set(src);
+  let code_;
+  try { code_ = x.tarn_run(p, src.length, check ? 1 : 0); }
+  catch (err) { flush(); postMessage({ t: 'crash', msg: String(err) }); return; }
+  flush();
+  postMessage({ t: 'done', code: code_ });
+};`;
+const workerUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+let worker = null, fresh = true, started = 0, segs = [], size = 0;
+const LIMIT = 400000;
+
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function errLine(l) {
+  const t = esc(l);
+  if (/^(error|runtime error|warning)\b/.test(l)) return `<span class="e">${t}</span>`;
+  if (/^\s*= help:/.test(l)) return `<span class="h">${t}</span>`;
+  if (/^\s*= note:/.test(l)) return `<span class="n">${t}</span>`;
+  if (/^\s*(\d+\s*)?\|/.test(l) || /^\s*-->/.test(l)) {
+    return t.replace(/^(\s*(?:\d+\s*)?\|)/, '<span class="g">$1</span>').replace(/(\^+)/, '<span class="e">$1</span>');
+  }
+  return t;
+}
+function render() {
+  out.innerHTML = segs.map(([s, t]) => s ? t.split('\n').map(errLine).join('\n') : esc(t)).join('')
+    || '<span class="i">(no output)</span>';
+  out.scrollTop = out.scrollHeight;
+}
+function add(s, t) {
+  if (!t) return;
+  if (size > LIMIT) return;
+  size += t.length;
+  if (segs.length && segs[segs.length - 1][0] === s) segs[segs.length - 1][1] += t; else segs.push([s, t]);
+  if (size > LIMIT) { stop('Stopped: the program printed too much output'); }
+}
+function busy(on) { $('run').hidden = on; $('stop').hidden = !on; $('check').disabled = on; }
+function stop(msg) {
+  if (worker) { worker.terminate(); worker = null; fresh = true; }
+  busy(false);
+  segs.push([0, '']);
+  render();
+  setStatus(msg);
+}
+function run(check) {
+  const fixed = ed.value.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  let note = '';
+  if (fixed !== ed.value) { ed.value = fixed; save(); note = ' (curly quotes were straightened)'; }
+  if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
+  segs = []; size = 0; out.innerHTML = '';
+  busy(true);
+  setStatus((check ? 'Checking' : 'Running') + '…' + note);
+  started = performance.now();
+  worker.postMessage({ bytes: fresh ? wasmBytes : null, code: ed.value, check });
+  fresh = false;
+  worker.note = note;
+}
+function onMsg(e) {
+  const m = e.data;
+  if (m.t === 'out') { add(0, m.out); add(1, m.err); render(); return; }
+  busy(false);
+  const ms = Math.round(performance.now() - started);
+  if (m.t === 'crash') {
+    const deep = /call stack|stack size|recursion/i.test(m.msg);
+    add(1, deep ? 'runtime error: the browser ran out of room for nested calls\n  = help: this usually means very deep recursion; check that your recursive function has a base case\n'
+                : 'runtime error: Tarn stopped unexpectedly: ' + m.msg + '\n');
+    render();
+    worker.terminate(); worker = null;
+    setStatus('Stopped with an error');
+    return;
+  }
+  render();
+  setStatus((m.code === 0 ? `Finished in ${ms} ms` : 'Stopped with an error') + (worker?.note || ''));
+}
+$('run').addEventListener('click', () => run(false));
+$('check').addEventListener('click', () => run(true));
+$('stop').addEventListener('click', () => stop('Stopped'));
+}
+</script>
+</body>
+</html>

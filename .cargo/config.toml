@@ -1,0 +1,3 @@
+# The browser build needs a bigger stack for the tree-walking interpreter.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=33554432"]

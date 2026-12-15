@@ -1,7 +1,7 @@
 //! Built-in functions (`print`, `assert`, ...) and methods on built-in types.
 
 use std::cmp::Ordering;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead};
 use std::rc::Rc;
 
 use crate::diag::{suggest, Span};
@@ -157,8 +157,9 @@ pub fn call_fn(_it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<
     match name {
         "print" => {
             let parts: Vec<String> = args.iter().map(|a| a.display()).collect();
-            let mut out = io::stdout().lock();
-            let _ = writeln!(out, "{}", parts.join(" "));
+            let mut line = parts.join(" ");
+            line.push('\n');
+            crate::output::out(&line);
             Ok(Value::Unit)
         }
         "panic" => {
@@ -200,8 +201,8 @@ pub fn call_fn(_it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<
         }
         "input" => {
             if let Some(p) = args.first() {
-                print!("{}", p.display());
-                let _ = io::stdout().flush();
+                crate::output::out(&p.display());
+                crate::output::flush();
             }
             let mut line = String::new();
             let n = io::stdin().lock().read_line(&mut line).unwrap_or(0);

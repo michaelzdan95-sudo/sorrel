@@ -8,7 +8,11 @@ use crate::builtins;
 use crate::diag::{suggest, Span};
 use crate::value::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_DEPTH: usize = 5000;
+// Browsers give WebAssembly a small call stack (about 1 MB).
+#[cfg(target_arch = "wasm32")]
+const MAX_DEPTH: usize = 350;
 
 #[derive(Debug)]
 pub struct RtError {
