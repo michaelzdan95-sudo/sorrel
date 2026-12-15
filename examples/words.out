@@ -1,0 +1,7 @@
+most common words:
+  the: 3
+  fox: 2
+  quick: 1
+long words: QUICK, BROWN, JUMPS, BARKS
+6 words are shorter than 4 letters
+original: [3, 1, 2], copy: [0, 1, 2, 3]

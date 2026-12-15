@@ -1,0 +1,54 @@
+// Methods that change their value take `var self` (no `&mut` needed).
+
+struct Account {
+    owner: str
+    balance: int
+    history: List<str>
+}
+
+impl Account {
+    fn open(owner: str) -> Account {
+        Account { owner, balance: 0, history: [] }
+    }
+
+    fn deposit(var self, amount: int) {
+        self.balance += amount
+        self.history.push("+{amount}")
+    }
+
+    fn withdraw(var self, amount: int) -> Result<int, str> {
+        if amount > self.balance {
+            return Err("{self.owner} only has {self.balance}, can't take out {amount}")
+        }
+        self.balance -= amount
+        self.history.push("-{amount}")
+        Ok(self.balance)
+    }
+
+    fn summary(self) -> str {
+        "{self.owner}: {self.balance} ({self.history.join(" ")})"
+    }
+}
+
+fn main() {
+    var acct = Account::open("Ada")
+    acct.deposit(100)
+    acct.deposit(50)
+
+    match acct.withdraw(30) {
+        Ok(left) => print("withdrew 30, {left} left")
+        Err(e) => print("error: {e}")
+    }
+    match acct.withdraw(500) {
+        Ok(left) => print("withdrew 500, {left} left")
+        Err(e) => print("error: {e}")
+    }
+
+    print(acct.summary())
+
+    // Copies are independent.
+    var savings = acct
+    savings.deposit(1000)
+    print(acct.summary())
+    print(savings.summary())
+}

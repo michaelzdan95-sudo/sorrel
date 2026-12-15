@@ -1,0 +1,933 @@
+//! Built-in functions (`print`, `assert`, ...) and methods on built-in types.
+
+use std::cmp::Ordering;
+use std::io::{self, BufRead, Write};
+use std::rc::Rc;
+
+use crate::diag::{suggest, Span};
+use crate::interp::{check_index, plural, rt_err, rt_err_help, was_were, Interp, R};
+use crate::value::*;
+
+const BUILTIN_FNS: &[&str] = &["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"];
+
+pub const MUTATING_METHODS: &[&str] = &["push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse", "extend"];
+
+const INT_METHODS: &[&str] = &["abs", "pow", "to_float", "to_str", "min", "max", "clamp"];
+const FLOAT_METHODS: &[&str] = &["abs", "floor", "ceil", "round", "sqrt", "pow", "to_int", "to_str", "min", "max", "clamp"];
+const STR_METHODS: &[&str] = &[
+    "len", "is_empty", "upper", "lower", "trim", "split", "lines", "words", "chars", "contains", "starts_with",
+    "ends_with", "replace", "repeat", "reversed", "to_int", "to_float", "to_str",
+];
+const LIST_METHODS: &[&str] = &[
+    "len", "is_empty", "contains", "index_of", "get", "first", "last", "map", "filter", "find", "any", "all",
+    "count", "fold", "sum", "min", "max", "sorted", "sorted_by", "reversed", "join", "enumerate", "zip", "take",
+    "skip", "flatten", "to_str", "push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse",
+    "extend",
+];
+const MAP_METHODS: &[&str] =
+    &["len", "is_empty", "get", "get_or", "has", "keys", "values", "entries", "to_str", "insert", "remove", "clear"];
+const OPTION_METHODS: &[&str] = &["is_some", "is_none", "unwrap", "expect", "unwrap_or", "map", "and_then", "ok_or", "to_str"];
+const RESULT_METHODS: &[&str] =
+    &["is_ok", "is_err", "unwrap", "expect", "unwrap_or", "map", "map_err", "ok", "err", "to_str"];
+const RANGE_METHODS: &[&str] = &["len", "contains", "to_list", "to_str"];
+
+pub fn builtin_fn(name: &str) -> Option<&'static str> {
+    BUILTIN_FNS.iter().find(|b| **b == name).copied()
+}
+
+pub fn is_builtin_method(name: &str) -> bool {
+    [INT_METHODS, FLOAT_METHODS, STR_METHODS, LIST_METHODS, MAP_METHODS, OPTION_METHODS, RESULT_METHODS, RANGE_METHODS]
+        .iter()
+        .any(|l| l.contains(&name))
+}
+
+fn methods_for(v: &Value) -> &'static [&'static str] {
+    match v {
+        Value::Int(_) => INT_METHODS,
+        Value::Float(_) => FLOAT_METHODS,
+        Value::Str(_) => STR_METHODS,
+        Value::List(_) => LIST_METHODS,
+        Value::Map(_) => MAP_METHODS,
+        Value::Range(..) => RANGE_METHODS,
+        Value::Enum(e) if &*e.enum_name == "Option" => OPTION_METHODS,
+        Value::Enum(e) if &*e.enum_name == "Result" => RESULT_METHODS,
+        _ => &["to_str"],
+    }
+}
+
+pub fn has_method(v: &Value, name: &str) -> bool {
+    methods_for(v).contains(&name)
+}
+
+pub fn is_mutating(v: &Value, name: &str) -> bool {
+    match v {
+        Value::List(_) => MUTATING_METHODS.contains(&name),
+        Value::Map(_) => matches!(name, "insert" | "remove" | "clear"),
+        _ => false,
+    }
+}
+
+/// Hints for method names people bring from other languages.
+fn alias_hint(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "length" | "size" | "count_items" => "use `.len()`",
+        "append" | "add" | "push_back" | "push_str" => "use `.push(x)` to add to the end of a list (or `+` / interpolation for strings)",
+        "to_string" | "toString" | "str" | "string" => "use `.to_str()`",
+        "to_uppercase" | "toUpperCase" | "uppercase" => "use `.upper()`",
+        "to_lowercase" | "toLowerCase" | "lowercase" => "use `.lower()`",
+        "parse" | "parse_int" | "to_i" => "use `.to_int()` (it returns a `Result`, since the text might not be a number)",
+        "parse_float" | "to_f" => "use `.to_float()` (it returns a `Result`)",
+        "includes" | "has" => "use `.contains(x)`",
+        "contains_key" | "has_key" => "use `.has(key)`",
+        "iter" | "into_iter" | "collect" | "iter_mut" | "cloned" | "clone" | "to_vec" | "to_owned" => {
+            "you don't need this in Tarn: call `.map()`, `.filter()` and friends directly on the list, and values are copied automatically"
+        }
+        "for_each" | "each" | "forEach" => "use a `for` loop: `for x in xs { ... }`",
+        "split_whitespace" => "use `.words()`",
+        "trim_end" | "trim_start" | "strip" => "use `.trim()`",
+        "unwrap_or_default" | "unwrap_or_else" => "use `.unwrap_or(value)`",
+        "sort_by_key" | "sort_unstable" => "use `.sort()` or `.sort_by(|x| key)`",
+        "rev" => "use `.reversed()`",
+        _ => return None,
+    })
+}
+
+fn no_method<T>(recv: &Value, name: &str, name_span: Span) -> R<T> {
+    let tname = recv.type_name();
+    let methods = methods_for(recv);
+    let help = if let Some(h) = alias_hint(name) {
+        h.to_string()
+    } else if let Some(s) = suggest(name, methods.iter().copied()) {
+        format!("did you mean `.{s}()`?")
+    } else {
+        let list: Vec<String> = methods.iter().map(|m| format!("`{m}`")).collect();
+        format!("`{tname}` methods are: {}", list.join(", "))
+    };
+    rt_err_help(format!("`{tname}` has no method named `{name}`"), name_span, help)
+}
+
+fn want(name: &str, args: &[Value], n: usize, span: Span) -> R<()> {
+    if args.len() != n {
+        return rt_err(
+            format!("`.{name}()` takes {n} argument{} but {} {} given", plural(n), args.len(), was_were(args.len())),
+            span,
+        );
+    }
+    Ok(())
+}
+
+fn int_arg(v: &Value, what: &str, span: Span) -> R<i64> {
+    match v {
+        Value::Int(i) => Ok(*i),
+        other => rt_err(format!("{what} must be an `int`, but got {} `{}`", other.type_name(), other.short()), span),
+    }
+}
+
+fn num_arg(v: &Value, what: &str, span: Span) -> R<f64> {
+    match v {
+        Value::Int(_) | Value::Float(_) => Ok(as_f64(v)),
+        other => rt_err(format!("{what} must be a number, but got {} `{}`", other.type_name(), other.short()), span),
+    }
+}
+
+fn str_arg(v: &Value, what: &str, span: Span) -> R<Rc<str>> {
+    match v {
+        Value::Str(s) => Ok(s.clone()),
+        other => rt_err_help(
+            format!("{what} must be a `str`, but got {} `{}`", other.type_name(), other.short()),
+            span,
+            "convert it with `.to_str()` or interpolation: \"{x}\"",
+        ),
+    }
+}
+
+fn want_bool(v: Value, method: &str, span: Span) -> R<bool> {
+    match v {
+        Value::Bool(b) => Ok(b),
+        other => rt_err(
+            format!("the function given to `.{method}()` must return `true` or `false`, but it returned {} `{}`", other.type_name(), other.short()),
+            span,
+        ),
+    }
+}
+
+// ---------------------------------------------------------------- functions
+
+pub fn call_fn(_it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<Value> {
+    match name {
+        "print" => {
+            let parts: Vec<String> = args.iter().map(|a| a.display()).collect();
+            let mut out = io::stdout().lock();
+            let _ = writeln!(out, "{}", parts.join(" "));
+            Ok(Value::Unit)
+        }
+        "panic" => {
+            let parts: Vec<String> = args.iter().map(|a| a.display()).collect();
+            let msg = if parts.is_empty() { "the program panicked".to_string() } else { parts.join(" ") };
+            rt_err(msg, span)
+        }
+        "assert" => {
+            if args.is_empty() || args.len() > 2 {
+                return rt_err("`assert` takes a condition and an optional message", span);
+            }
+            match &args[0] {
+                Value::Bool(true) => Ok(Value::Unit),
+                Value::Bool(false) => {
+                    let msg = args.get(1).map(|m| format!("assertion failed: {}", m.display())).unwrap_or_else(|| "assertion failed".into());
+                    rt_err(msg, span)
+                }
+                other => rt_err(format!("`assert` needs a `bool`, but got {} `{}`", other.type_name(), other.short()), span),
+            }
+        }
+        "assert_eq" => {
+            if args.len() < 2 || args.len() > 3 {
+                return rt_err("`assert_eq` takes two values and an optional message", span);
+            }
+            if values_equal(&args[0], &args[1]) {
+                return Ok(Value::Unit);
+            }
+            let extra = args.get(2).map(|m| format!(": {}", m.display())).unwrap_or_default();
+            rt_err(
+                format!("assertion failed{extra}\n   left: {}\n  right: {}", args[0].debug(), args[1].debug()),
+                span,
+            )
+        }
+        "type_of" => {
+            if args.len() != 1 {
+                return rt_err("`type_of` takes 1 argument", span);
+            }
+            Ok(Value::str(&args[0].type_name()))
+        }
+        "input" => {
+            if let Some(p) = args.first() {
+                print!("{}", p.display());
+                let _ = io::stdout().flush();
+            }
+            let mut line = String::new();
+            let n = io::stdin().lock().read_line(&mut line).unwrap_or(0);
+            if n == 0 {
+                return Ok(Value::none());
+            }
+            let trimmed = line.trim_end_matches(['\n', '\r']);
+            Ok(Value::some(Value::str(trimmed)))
+        }
+        "read_file" => {
+            if args.len() != 1 {
+                return rt_err("`read_file` takes 1 argument: the path", span);
+            }
+            let path = str_arg(&args[0], "the path", span)?;
+            Ok(match std::fs::read_to_string(&*path) {
+                Ok(s) => Value::ok(Value::str(&s)),
+                Err(e) => Value::err(Value::str(&format!("couldn't read {path}: {e}"))),
+            })
+        }
+        _ => rt_err(format!("unknown builtin `{name}`"), span),
+    }
+}
+
+// ---------------------------------------------------------------- methods
+
+pub fn call_method(it: &mut Interp, recv: Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    if name == "to_str" {
+        want(name, &args, 0, span)?;
+        return Ok(Value::str(&recv.display()));
+    }
+    match &recv {
+        Value::Int(n) => int_method(*n, &recv, name, args, span, name_span),
+        Value::Float(f) => float_method(*f, &recv, name, args, span, name_span),
+        Value::Str(s) => str_method(s.clone(), &recv, name, args, span, name_span),
+        Value::List(l) => list_method(it, l.clone(), &recv, name, args, span, name_span),
+        Value::Map(m) => map_method(m.clone(), &recv, name, args, span, name_span),
+        Value::Range(a, b) => match name {
+            "len" => {
+                want(name, &args, 0, span)?;
+                Ok(Value::Int((b - a).max(0)))
+            }
+            "contains" => {
+                want(name, &args, 1, span)?;
+                let x = int_arg(&args[0], "the value", span)?;
+                Ok(Value::Bool(x >= *a && x < *b))
+            }
+            "to_list" => {
+                want(name, &args, 0, span)?;
+                Ok(range_list(*a, *b))
+            }
+            _ if LIST_METHODS.contains(&name) && !MUTATING_METHODS.contains(&name) => {
+                let l = range_list(*a, *b);
+                call_method(it, l, name, args, span, name_span)
+            }
+            _ => no_method(&recv, name, name_span),
+        },
+        Value::Tuple(t) if name == "len" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Int(t.len() as i64))
+        }
+        Value::Enum(e) if &*e.enum_name == "Option" => option_method(it, e.clone(), &recv, name, args, span, name_span),
+        Value::Enum(e) if &*e.enum_name == "Result" => result_method(it, e.clone(), &recv, name, args, span, name_span),
+        _ => no_method(&recv, name, name_span),
+    }
+}
+
+fn range_list(a: i64, b: i64) -> Value {
+    Value::list((a..b).map(Value::Int).collect())
+}
+
+fn overflow<T>(span: Span) -> R<T> {
+    rt_err_help(
+        "integer overflow: the result is too big to fit in an `int`",
+        span,
+        "use a float (like `1.0`) for very large values",
+    )
+}
+
+fn int_method(n: i64, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    match name {
+        "abs" => {
+            want(name, &args, 0, span)?;
+            n.checked_abs().map(Value::Int).map_or_else(|| overflow(span), Ok)
+        }
+        "pow" => {
+            want(name, &args, 1, span)?;
+            match &args[0] {
+                Value::Float(e) => Ok(Value::Float((n as f64).powf(*e))),
+                other => {
+                    let e = int_arg(other, "the exponent", span)?;
+                    if e < 0 {
+                        return Ok(Value::Float((n as f64).powi(e as i32)));
+                    }
+                    let e = u32::try_from(e).map_err(|_| ()).or_else(|_| overflow(span))?;
+                    n.checked_pow(e).map(Value::Int).map_or_else(|| overflow(span), Ok)
+                }
+            }
+        }
+        "to_float" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Float(n as f64))
+        }
+        "min" | "max" => {
+            want(name, &args, 1, span)?;
+            let other = &args[0];
+            let ord = compare(recv, other).ok_or(()).or_else(|_| rt_err(format!("can't compare int with {}", other.type_name()), span))?;
+            let pick_self = if name == "min" { ord != Ordering::Greater } else { ord != Ordering::Less };
+            Ok(if pick_self { recv.clone() } else { other.clone() })
+        }
+        "clamp" => {
+            want(name, &args, 2, span)?;
+            let lo = int_arg(&args[0], "the low end", span)?;
+            let hi = int_arg(&args[1], "the high end", span)?;
+            if lo > hi {
+                return rt_err(format!("`.clamp({lo}, {hi})`: the low end is bigger than the high end"), span);
+            }
+            Ok(Value::Int(n.clamp(lo, hi)))
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn float_method(f: f64, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    let unary = |g: fn(f64) -> f64| -> R<Value> {
+        want(name, &args, 0, span)?;
+        Ok(Value::Float(g(f)))
+    };
+    match name {
+        "abs" => unary(f64::abs),
+        "floor" => unary(f64::floor),
+        "ceil" => unary(f64::ceil),
+        "round" => unary(f64::round),
+        "sqrt" => unary(f64::sqrt),
+        "pow" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::Float(f.powf(num_arg(&args[0], "the exponent", span)?)))
+        }
+        "to_int" => {
+            want(name, &args, 0, span)?;
+            if !f.is_finite() || f.abs() >= 9.2e18 {
+                return rt_err(format!("{} can't be turned into an `int`", fmt_float(f)), span);
+            }
+            Ok(Value::Int(f.trunc() as i64))
+        }
+        "min" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::Float(f.min(num_arg(&args[0], "the value", span)?)))
+        }
+        "max" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::Float(f.max(num_arg(&args[0], "the value", span)?)))
+        }
+        "clamp" => {
+            want(name, &args, 2, span)?;
+            let lo = num_arg(&args[0], "the low end", span)?;
+            let hi = num_arg(&args[1], "the high end", span)?;
+            if lo > hi {
+                return rt_err("`.clamp()`: the low end is bigger than the high end", span);
+            }
+            Ok(Value::Float(f.clamp(lo, hi)))
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn str_list(items: impl Iterator<Item = String>) -> Value {
+    Value::list(items.map(|s| Value::str(&s)).collect())
+}
+
+fn str_method(s: Rc<str>, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    match name {
+        "len" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Int(s.chars().count() as i64))
+        }
+        "is_empty" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(s.is_empty()))
+        }
+        "upper" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(&s.to_uppercase()))
+        }
+        "lower" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(&s.to_lowercase()))
+        }
+        "trim" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(s.trim()))
+        }
+        "split" => {
+            want(name, &args, 1, span)?;
+            let sep = str_arg(&args[0], "the separator", span)?;
+            if sep.is_empty() {
+                return Ok(str_list(s.chars().map(|c| c.to_string())));
+            }
+            Ok(str_list(s.split(&*sep).map(String::from)))
+        }
+        "lines" => {
+            want(name, &args, 0, span)?;
+            Ok(str_list(s.lines().map(String::from)))
+        }
+        "words" => {
+            want(name, &args, 0, span)?;
+            Ok(str_list(s.split_whitespace().map(String::from)))
+        }
+        "chars" => {
+            want(name, &args, 0, span)?;
+            Ok(str_list(s.chars().map(|c| c.to_string())))
+        }
+        "contains" | "starts_with" | "ends_with" => {
+            want(name, &args, 1, span)?;
+            let p = str_arg(&args[0], "the text to look for", span)?;
+            Ok(Value::Bool(match name {
+                "contains" => s.contains(&*p),
+                "starts_with" => s.starts_with(&*p),
+                _ => s.ends_with(&*p),
+            }))
+        }
+        "replace" => {
+            want(name, &args, 2, span)?;
+            let from = str_arg(&args[0], "the text to replace", span)?;
+            let to = str_arg(&args[1], "the replacement", span)?;
+            Ok(Value::str(&s.replace(&*from, &to)))
+        }
+        "repeat" => {
+            want(name, &args, 1, span)?;
+            let n = int_arg(&args[0], "the count", span)?;
+            if n < 0 {
+                return rt_err("can't repeat a string a negative number of times", span);
+            }
+            Ok(Value::str(&s.repeat(n as usize)))
+        }
+        "reversed" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(&s.chars().rev().collect::<String>()))
+        }
+        "to_int" => {
+            want(name, &args, 0, span)?;
+            Ok(match s.trim().parse::<i64>() {
+                Ok(n) => Value::ok(Value::Int(n)),
+                Err(_) => Value::err(Value::str(&format!("\"{s}\" is not a whole number"))),
+            })
+        }
+        "to_float" => {
+            want(name, &args, 0, span)?;
+            Ok(match s.trim().parse::<f64>() {
+                Ok(f) => Value::ok(Value::Float(f)),
+                Err(_) => Value::err(Value::str(&format!("\"{s}\" is not a number"))),
+            })
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn sort_values(v: &mut [Value], span: Span) -> R<()> {
+    let mut bad: Option<(String, String)> = None;
+    v.sort_by(|a, b| match compare(a, b) {
+        Some(o) => o,
+        None => {
+            if bad.is_none() {
+                bad = Some((a.type_name(), b.type_name()));
+            }
+            Ordering::Equal
+        }
+    });
+    if let Some((x, y)) = bad {
+        return rt_err_help(
+            format!("can't sort: `{x}` and `{y}` values can't be compared"),
+            span,
+            "to sort structs or other values, pick a key: `.sort_by(|p| p.age)`",
+        );
+    }
+    Ok(())
+}
+
+fn sort_by_key(it: &mut Interp, v: Vec<Value>, f: &Value, span: Span) -> R<Vec<Value>> {
+    let mut keyed = Vec::with_capacity(v.len());
+    for x in v {
+        let k = it.call_value(f.clone(), vec![x.clone()], span)?;
+        keyed.push((k, x));
+    }
+    let mut bad = false;
+    keyed.sort_by(|(a, _), (b, _)| {
+        compare(a, b).unwrap_or_else(|| {
+            bad = true;
+            Ordering::Equal
+        })
+    });
+    if bad {
+        return rt_err("can't sort: the keys can't be compared with each other", span);
+    }
+    Ok(keyed.into_iter().map(|(_, x)| x).collect())
+}
+
+fn list_method(
+    it: &mut Interp,
+    l: Rc<Vec<Value>>,
+    recv: &Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
+    let f = args.first().cloned().unwrap_or(Value::Unit);
+    match name {
+        "len" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Int(l.len() as i64))
+        }
+        "is_empty" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(l.is_empty()))
+        }
+        "contains" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::Bool(l.iter().any(|x| values_equal(x, &args[0]))))
+        }
+        "index_of" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::option(l.iter().position(|x| values_equal(x, &args[0])).map(|i| Value::Int(i as i64))))
+        }
+        "get" => {
+            want(name, &args, 1, span)?;
+            let i = int_arg(&args[0], "the index", span)?;
+            Ok(Value::option(if i >= 0 { l.get(i as usize).cloned() } else { None }))
+        }
+        "first" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::option(l.first().cloned()))
+        }
+        "last" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::option(l.last().cloned()))
+        }
+        "map" => {
+            want(name, &args, 1, span)?;
+            let mut out = Vec::with_capacity(l.len());
+            for x in l.iter() {
+                out.push(it.call_value(f.clone(), vec![x.clone()], span)?);
+            }
+            Ok(Value::list(out))
+        }
+        "filter" => {
+            want(name, &args, 1, span)?;
+            let mut out = Vec::new();
+            for x in l.iter() {
+                if want_bool(it.call_value(f.clone(), vec![x.clone()], span)?, name, span)? {
+                    out.push(x.clone());
+                }
+            }
+            Ok(Value::list(out))
+        }
+        "find" => {
+            want(name, &args, 1, span)?;
+            for x in l.iter() {
+                if want_bool(it.call_value(f.clone(), vec![x.clone()], span)?, name, span)? {
+                    return Ok(Value::some(x.clone()));
+                }
+            }
+            Ok(Value::none())
+        }
+        "any" | "all" | "count" => {
+            want(name, &args, 1, span)?;
+            let mut n = 0i64;
+            for x in l.iter() {
+                let hit = want_bool(it.call_value(f.clone(), vec![x.clone()], span)?, name, span)?;
+                match (name, hit) {
+                    ("any", true) => return Ok(Value::Bool(true)),
+                    ("all", false) => return Ok(Value::Bool(false)),
+                    ("count", true) => n += 1,
+                    _ => {}
+                }
+            }
+            Ok(match name {
+                "any" => Value::Bool(false),
+                "all" => Value::Bool(true),
+                _ => Value::Int(n),
+            })
+        }
+        "fold" => {
+            want(name, &args, 2, span)?;
+            let mut acc = args[0].clone();
+            for x in l.iter() {
+                acc = it.call_value(args[1].clone(), vec![acc, x.clone()], span)?;
+            }
+            Ok(acc)
+        }
+        "sum" => {
+            want(name, &args, 0, span)?;
+            let mut acc = Value::Int(0);
+            for x in l.iter() {
+                acc = match (&acc, x) {
+                    (Value::Int(a), Value::Int(b)) => match a.checked_add(*b) {
+                        Some(n) => Value::Int(n),
+                        None => return overflow(span),
+                    },
+                    (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => Value::Float(as_f64(&acc) + as_f64(x)),
+                    (_, other) => {
+                        return rt_err(format!("`.sum()` only works on numbers, but the list contains {} `{}`", other.type_name(), other.short()), span)
+                    }
+                };
+            }
+            Ok(acc)
+        }
+        "min" | "max" => {
+            want(name, &args, 0, span)?;
+            let mut best: Option<&Value> = None;
+            for x in l.iter() {
+                best = Some(match best {
+                    None => x,
+                    Some(b) => {
+                        let ord = compare(x, b)
+                            .ok_or(())
+                            .or_else(|_| rt_err(format!("can't compare {} with {}", x.type_name(), b.type_name()), span))?;
+                        if (name == "min" && ord == Ordering::Less) || (name == "max" && ord == Ordering::Greater) {
+                            x
+                        } else {
+                            b
+                        }
+                    }
+                });
+            }
+            Ok(Value::option(best.cloned()))
+        }
+        "sorted" => {
+            want(name, &args, 0, span)?;
+            let mut v = (*l).clone();
+            sort_values(&mut v, span)?;
+            Ok(Value::list(v))
+        }
+        "sorted_by" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::list(sort_by_key(it, (*l).clone(), &f, span)?))
+        }
+        "reversed" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::list(l.iter().rev().cloned().collect()))
+        }
+        "join" => {
+            want(name, &args, 1, span)?;
+            let sep = str_arg(&args[0], "the separator", span)?;
+            let parts: Vec<String> = l.iter().map(|x| x.display()).collect();
+            Ok(Value::str(&parts.join(&sep)))
+        }
+        "enumerate" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::list(l.iter().enumerate().map(|(i, x)| Value::tuple(vec![Value::Int(i as i64), x.clone()])).collect()))
+        }
+        "zip" => {
+            want(name, &args, 1, span)?;
+            let Value::List(other) = &args[0] else {
+                return rt_err(format!("`.zip()` needs a list, but got {}", args[0].type_name()), span);
+            };
+            Ok(Value::list(l.iter().zip(other.iter()).map(|(a, b)| Value::tuple(vec![a.clone(), b.clone()])).collect()))
+        }
+        "take" | "skip" => {
+            want(name, &args, 1, span)?;
+            let n = int_arg(&args[0], "the count", span)?.max(0) as usize;
+            let v: Vec<Value> = if name == "take" { l.iter().take(n).cloned().collect() } else { l.iter().skip(n).cloned().collect() };
+            Ok(Value::list(v))
+        }
+        "flatten" => {
+            want(name, &args, 0, span)?;
+            let mut out = Vec::new();
+            for x in l.iter() {
+                match x {
+                    Value::List(inner) => out.extend(inner.iter().cloned()),
+                    other => return rt_err(format!("`.flatten()` needs a list of lists, but found {}", other.type_name()), span),
+                }
+            }
+            Ok(Value::list(out))
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn map_method(m: Rc<Vec<(Value, Value)>>, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    let find = |k: &Value| m.iter().find(|(kk, _)| values_equal(kk, k)).map(|(_, v)| v.clone());
+    match name {
+        "len" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Int(m.len() as i64))
+        }
+        "is_empty" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(m.is_empty()))
+        }
+        "get" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::option(find(&args[0])))
+        }
+        "get_or" => {
+            want(name, &args, 2, span)?;
+            Ok(find(&args[0]).unwrap_or_else(|| args[1].clone()))
+        }
+        "has" => {
+            want(name, &args, 1, span)?;
+            Ok(Value::Bool(find(&args[0]).is_some()))
+        }
+        "keys" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::list(m.iter().map(|(k, _)| k.clone()).collect()))
+        }
+        "values" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::list(m.iter().map(|(_, v)| v.clone()).collect()))
+        }
+        "entries" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::list(m.iter().map(|(k, v)| Value::tuple(vec![k.clone(), v.clone()])).collect()))
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn option_method(
+    it: &mut Interp,
+    e: Rc<EnumVal>,
+    recv: &Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
+    let inner = e.payload.first().cloned();
+    match name {
+        "is_some" | "is_none" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(inner.is_some() == (name == "is_some")))
+        }
+        "unwrap" => {
+            want(name, &args, 0, span)?;
+            inner.map_or_else(
+                || {
+                    rt_err_help(
+                        "called `.unwrap()` on `None`",
+                        span,
+                        "handle the `None` case with `match`, `if let`, or `.unwrap_or(default)`",
+                    )
+                },
+                Ok,
+            )
+        }
+        "expect" => {
+            want(name, &args, 1, span)?;
+            inner.map_or_else(|| rt_err(args[0].display(), span), Ok)
+        }
+        "unwrap_or" => {
+            want(name, &args, 1, span)?;
+            Ok(inner.unwrap_or_else(|| args[0].clone()))
+        }
+        "map" => {
+            want(name, &args, 1, span)?;
+            match inner {
+                Some(x) => Ok(Value::some(it.call_value(args[0].clone(), vec![x], span)?)),
+                None => Ok(Value::none()),
+            }
+        }
+        "and_then" => {
+            want(name, &args, 1, span)?;
+            match inner {
+                Some(x) => it.call_value(args[0].clone(), vec![x], span),
+                None => Ok(Value::none()),
+            }
+        }
+        "ok_or" => {
+            want(name, &args, 1, span)?;
+            Ok(match inner {
+                Some(x) => Value::ok(x),
+                None => Value::err(args[0].clone()),
+            })
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+fn result_method(
+    it: &mut Interp,
+    e: Rc<EnumVal>,
+    recv: &Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
+    let is_ok = &*e.variant == "Ok";
+    let inner = e.payload[0].clone();
+    match name {
+        "is_ok" | "is_err" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(is_ok == (name == "is_ok")))
+        }
+        "unwrap" => {
+            want(name, &args, 0, span)?;
+            if is_ok {
+                Ok(inner)
+            } else {
+                rt_err_help(
+                    format!("called `.unwrap()` on an error: {}", inner.display()),
+                    span,
+                    "handle the error with `match`, pass it up with `?`, or use `.unwrap_or(default)`",
+                )
+            }
+        }
+        "expect" => {
+            want(name, &args, 1, span)?;
+            if is_ok {
+                Ok(inner)
+            } else {
+                rt_err(format!("{}: {}", args[0].display(), inner.display()), span)
+            }
+        }
+        "unwrap_or" => {
+            want(name, &args, 1, span)?;
+            Ok(if is_ok { inner } else { args[0].clone() })
+        }
+        "map" => {
+            want(name, &args, 1, span)?;
+            Ok(if is_ok { Value::ok(it.call_value(args[0].clone(), vec![inner], span)?) } else { recv.clone() })
+        }
+        "map_err" => {
+            want(name, &args, 1, span)?;
+            Ok(if is_ok { recv.clone() } else { Value::err(it.call_value(args[0].clone(), vec![inner], span)?) })
+        }
+        "ok" => {
+            want(name, &args, 0, span)?;
+            Ok(if is_ok { Value::some(inner) } else { Value::none() })
+        }
+        "err" => {
+            want(name, &args, 0, span)?;
+            Ok(if is_ok { Value::none() } else { Value::some(inner) })
+        }
+        _ => no_method(recv, name, name_span),
+    }
+}
+
+/// Methods that change the value they're called on (`xs.push(1)`).
+pub fn call_method_mut(it: &mut Interp, recv: &mut Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    match recv {
+        Value::List(l) => match name {
+            "push" => {
+                want(name, &args, 1, span)?;
+                Rc::make_mut(l).push(args.into_iter().next().expect("checked"));
+                Ok(Value::Unit)
+            }
+            "pop" => {
+                want(name, &args, 0, span)?;
+                Ok(Value::option(Rc::make_mut(l).pop()))
+            }
+            "insert" => {
+                want(name, &args, 2, span)?;
+                let i = int_arg(&args[0], "the index", span)?;
+                if i < 0 || i as usize > l.len() {
+                    return rt_err(format!("can't insert at index {i}: the list has {} item{}", l.len(), plural(l.len())), span);
+                }
+                Rc::make_mut(l).insert(i as usize, args[1].clone());
+                Ok(Value::Unit)
+            }
+            "remove" => {
+                want(name, &args, 1, span)?;
+                let i = int_arg(&args[0], "the index", span)?;
+                let at = check_index(i, l.len(), "list", span)?;
+                Ok(Rc::make_mut(l).remove(at))
+            }
+            "clear" => {
+                want(name, &args, 0, span)?;
+                Rc::make_mut(l).clear();
+                Ok(Value::Unit)
+            }
+            "sort" => {
+                want(name, &args, 0, span)?;
+                sort_values(Rc::make_mut(l).as_mut_slice(), span)?;
+                Ok(Value::Unit)
+            }
+            "sort_by" => {
+                want(name, &args, 1, span)?;
+                let items = std::mem::take(Rc::make_mut(l));
+                *Rc::make_mut(l) = sort_by_key(it, items, &args[0], span)?;
+                Ok(Value::Unit)
+            }
+            "reverse" => {
+                want(name, &args, 0, span)?;
+                Rc::make_mut(l).reverse();
+                Ok(Value::Unit)
+            }
+            "extend" => {
+                want(name, &args, 1, span)?;
+                let Value::List(other) = &args[0] else {
+                    return rt_err(format!("`.extend()` needs a list, but got {}", args[0].type_name()), span);
+                };
+                Rc::make_mut(l).extend(other.iter().cloned());
+                Ok(Value::Unit)
+            }
+            _ => no_method(recv, name, name_span),
+        },
+        Value::Map(m) => match name {
+            "insert" => {
+                want(name, &args, 2, span)?;
+                let mut args = args.into_iter();
+                let (k, v) = (args.next().expect("checked"), args.next().expect("checked"));
+                let m = Rc::make_mut(m);
+                match m.iter_mut().find(|(kk, _)| values_equal(kk, &k)) {
+                    Some(slot) => Ok(Value::some(std::mem::replace(&mut slot.1, v))),
+                    None => {
+                        m.push((k, v));
+                        Ok(Value::none())
+                    }
+                }
+            }
+            "remove" => {
+                want(name, &args, 1, span)?;
+                let m = Rc::make_mut(m);
+                match m.iter().position(|(kk, _)| values_equal(kk, &args[0])) {
+                    Some(i) => Ok(Value::some(m.remove(i).1)),
+                    None => Ok(Value::none()),
+                }
+            }
+            "clear" => {
+                want(name, &args, 0, span)?;
+                Rc::make_mut(m).clear();
+                Ok(Value::Unit)
+            }
+            _ => no_method(recv, name, name_span),
+        },
+        _ => no_method(recv, name, name_span),
+    }
+}

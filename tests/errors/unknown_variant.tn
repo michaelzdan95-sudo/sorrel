@@ -1,0 +1,4 @@
+// expect: `Color` has no variant `Gren`
+// expect: did you mean `Color::Green`?
+enum Color { Red, Green }
+let c = Color::Gren

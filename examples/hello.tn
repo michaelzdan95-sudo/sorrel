@@ -1,0 +1,27 @@
+// Tarn: Rust's ideas, without the fight.
+// Run with: tarn examples/hello.tn
+
+let name = "world"
+print("Hello, {name}!")
+
+// `let` values never change; `var` values can.
+var count = 0
+for i in 1..=5 {
+    count += i
+}
+print("1 + 2 + 3 + 4 + 5 = {count}")
+
+// Any expression can go inside `{}` in a string.
+let langs = ["Rust", "Python", "Tarn"]
+print("I know {langs.len()} languages; my favorite is {langs[2]}.")
+
+// `if` is an expression, so it gives back a value.
+let mood = if count > 10 { "great" } else { "fine" }
+print("Today feels {mood}.")
+
+// Functions: types are optional, but checked when you write them.
+fn greet(who: str, times: int) -> str {
+    "hi {who}! ".repeat(times).trim()
+}
+
+print(greet("Ada", 3))

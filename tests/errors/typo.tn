@@ -1,0 +1,4 @@
+// expect: can't find `nmaes` here
+// expect: did you mean `names`?
+let names = ["ada"]
+print(nmaes)

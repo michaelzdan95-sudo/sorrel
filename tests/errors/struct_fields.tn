@@ -1,0 +1,5 @@
+// expect: missing field `y` in `Point`
+// expect: `Point` has no field `z`
+// expect: did you mean `y`?
+struct Point { x: int, y: int }
+let p = Point { x: 1, z: 2 }

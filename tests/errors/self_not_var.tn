@@ -1,0 +1,6 @@
+// expect: can't change `self` in a method that takes `self`
+// expect: make the method take `var self`
+struct Counter { n: int }
+impl Counter {
+    fn bump(self) { self.n += 1 }
+}

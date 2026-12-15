@@ -1,0 +1,9 @@
+6 * 7 = 42
+10 / 0 -> error: can't divide 10 by zero
+2 ^ 8 -> error: unknown operator `^`
+ten + 1 -> error: "ten" is not a whole number
+100 - 58 = 42
+oops -> error: expected `number op number`, got "oops"
+ada scored 92
+no score for linus
+linus (default 0): 0

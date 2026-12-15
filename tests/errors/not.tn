@@ -1,0 +1,2 @@
+// expect: Tarn uses `not` instead of `!`
+let ok = !true

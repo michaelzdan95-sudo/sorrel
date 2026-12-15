@@ -1,0 +1,4 @@
+// expect: expected `{`, found `=`
+// expect: to compare two values, use `==`
+let x = 1
+if x = 1 { print("one") }

@@ -1,0 +1,3 @@
+// expect: can't assign a value here
+var sum = 0
+[1, 2].map(|x| sum += x)

@@ -1,0 +1,12 @@
+[package]
+name = "tarn"
+version = "0.1.0"
+edition = "2021"
+description = "Tarn: a friendly, Rust-flavored programming language"
+license = "Apache-2.0"
+
+[[bin]]
+name = "tarn"
+path = "src/main.rs"
+
+[dependencies]

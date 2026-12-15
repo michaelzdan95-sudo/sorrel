@@ -1,0 +1,66 @@
+// Structs, enums, methods and pattern matching.
+
+struct Point {
+    x: float
+    y: float
+}
+
+impl Point {
+    fn new(x: float, y: float) -> Point {
+        Point { x, y }
+    }
+
+    fn distance_to(self, other: Point) -> float {
+        let dx = self.x - other.x
+        let dy = self.y - other.y
+        (dx * dx + dy * dy).sqrt()
+    }
+}
+
+enum Shape {
+    Circle(float)
+    Rect(float, float)
+    Triangle(Point, Point, Point)
+}
+
+impl Shape {
+    fn area(self) -> float {
+        match self {
+            Circle(r) => 3.14159 * r * r
+            Rect(w, h) => w * h
+            Triangle(a, b, c) => {
+                // Heron's formula
+                let ab = a.distance_to(b)
+                let bc = b.distance_to(c)
+                let ca = c.distance_to(a)
+                let s = (ab + bc + ca) / 2
+                (s * (s - ab) * (s - bc) * (s - ca)).sqrt()
+            }
+        }
+    }
+
+    fn name(self) -> str {
+        match self {
+            Circle(_) => "circle"
+            Rect(w, h) if w == h => "square"
+            Rect(..) | Triangle(..) => "polygon"
+        }
+    }
+}
+
+let shapes = [
+    Circle(1.0),
+    Rect(2, 3),
+    Rect(4, 4),
+    Triangle(Point::new(0, 0), Point::new(4, 0), Point::new(0, 3)),
+]
+
+for s in shapes {
+    print("{s.name()}: area {s.area().round()}")
+}
+
+let total = shapes.map(|s| s.area()).sum()
+print("total area: {total.round()}")
+
+let biggest = shapes.sorted_by(|s| s.area()).last().unwrap()
+print("biggest: {biggest}")

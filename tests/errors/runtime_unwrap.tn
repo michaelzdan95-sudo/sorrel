@@ -1,0 +1,3 @@
+// expect: runtime error: called `.unwrap()` on `None`
+let x: Option<int> = None
+x.unwrap()

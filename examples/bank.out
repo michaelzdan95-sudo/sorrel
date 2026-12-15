@@ -1,0 +1,5 @@
+withdrew 30, 120 left
+error: Ada only has 120, can't take out 500
+Ada: 120 (+100 +50 -30)
+Ada: 120 (+100 +50 -30)
+Ada: 1120 (+100 +50 -30 +1000)

@@ -1,0 +1,4 @@
+// expect: runtime error: too much recursion
+// expect: base case
+fn forever(n: int) -> int { forever(n + 1) }
+forever(0)

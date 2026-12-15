@@ -1,0 +1,4 @@
+// expect: runtime error: index 5 is out of bounds: the list has 2 items
+// expect: `.get(i)` returns an `Option`
+let xs = [1, 2]
+print(xs[5])

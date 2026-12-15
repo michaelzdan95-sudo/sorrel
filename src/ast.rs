@@ -1,0 +1,412 @@
+//! The syntax tree produced by the parser.
+
+use crate::diag::Span;
+use std::fmt;
+use std::rc::Rc;
+
+#[derive(Debug, Clone)]
+pub enum TypeExpr {
+    /// `int`, `Point`, `List<int>`, `Result<int, str>`, ...
+    Name(String, Vec<TypeExpr>, Span),
+    /// `(int, str)`; `()` is the empty tuple
+    Tuple(Vec<TypeExpr>, Span),
+    /// `fn(int) -> int`: any function
+    Fn(Span),
+}
+
+impl fmt::Display for TypeExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TypeExpr::Name(n, args, _) => {
+                write!(f, "{n}")?;
+                if !args.is_empty() {
+                    write!(f, "<")?;
+                    for (i, a) in args.iter().enumerate() {
+                        if i > 0 {
+                            write!(f, ", ")?;
+                        }
+                        write!(f, "{a}")?;
+                    }
+                    write!(f, ">")?;
+                }
+                Ok(())
+            }
+            TypeExpr::Tuple(ts, _) => {
+                write!(f, "(")?;
+                for (i, t) in ts.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{t}")?;
+                }
+                write!(f, ")")
+            }
+            TypeExpr::Fn(_) => write!(f, "fn"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Param {
+    pub name: String,
+    pub ty: Option<TypeExpr>,
+    pub mutable: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelfKind {
+    /// A plain function or a static function like `Point::new`
+    None,
+    /// `fn area(self)`: reads `self`
+    Imm,
+    /// `fn grow(var self)`: may change `self`
+    Var,
+}
+
+#[derive(Debug, Clone)]
+pub struct FnDecl {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub self_kind: SelfKind,
+    pub params: Vec<Param>,
+    pub ret: Option<TypeExpr>,
+    pub body: Block,
+    pub span: Span,
+}
+
+impl FnDecl {
+    pub fn signature(&self) -> String {
+        let mut parts = Vec::new();
+        match self.self_kind {
+            SelfKind::None => {}
+            SelfKind::Imm => parts.push("self".to_string()),
+            SelfKind::Var => parts.push("var self".to_string()),
+        }
+        for p in &self.params {
+            let mut s = String::new();
+            if p.mutable {
+                s.push_str("var ");
+            }
+            s.push_str(&p.name);
+            if let Some(t) = &p.ty {
+                s.push_str(&format!(": {t}"));
+            }
+            parts.push(s);
+        }
+        let ret = self.ret.as_ref().map(|t| format!(" -> {t}")).unwrap_or_default();
+        format!("fn {}({}){}", self.name, parts.join(", "), ret)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldDecl {
+    pub name: String,
+    pub ty: Option<TypeExpr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructDecl {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub fields: Vec<FieldDecl>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct VariantDecl {
+    pub name: String,
+    pub fields: Vec<TypeExpr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumDecl {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub variants: Vec<VariantDecl>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplDecl {
+    pub type_name: String,
+    pub methods: Vec<Rc<FnDecl>>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum Stmt {
+    Let { pat: Pattern, mutable: bool, ty: Option<TypeExpr>, value: Expr, span: Span },
+    Const { name: String, value: Expr, span: Span },
+    Assign { target: Expr, op: Option<BinOp>, value: Expr, span: Span },
+    Expr { expr: Expr, semi: bool },
+    Fn(Rc<FnDecl>),
+    Struct(Rc<StructDecl>),
+    Enum(Rc<EnumDecl>),
+    Impl(Rc<ImplDecl>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+impl BinOp {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::And => "and",
+            BinOp::Or => "or",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnOp {
+    Neg,
+    Not,
+}
+
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum StrSeg {
+    Lit(String),
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub struct Closure {
+    pub params: Vec<Param>,
+    pub body: Expr,
+    /// Names the body refers to; the closure captures copies of these.
+    pub free: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Arm {
+    pub pat: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExprKind {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Str(Vec<StrSeg>),
+    Unit,
+    Ident(String),
+    /// `Type::member`, e.g. `Shape::Circle` or `Point::new`
+    Path(String, String),
+    List(Vec<Expr>),
+    Map(Vec<(Expr, Expr)>),
+    Tuple(Vec<Expr>),
+    StructLit { name: String, fields: Vec<(String, Expr, Span)> },
+    Unary(UnOp, Box<Expr>),
+    Binary(BinOp, Box<Expr>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
+    Method { recv: Box<Expr>, name: String, args: Vec<Expr>, name_span: Span },
+    Field(Box<Expr>, String, Span),
+    TupleIndex(Box<Expr>, usize, Span),
+    Index(Box<Expr>, Box<Expr>),
+    If { cond: Box<Expr>, then: Block, els: Option<Box<Expr>> },
+    IfLet { pat: Pattern, value: Box<Expr>, then: Block, els: Option<Box<Expr>> },
+    While { cond: Box<Expr>, body: Block },
+    For { pat: Pattern, iter: Box<Expr>, body: Block },
+    Loop(Block),
+    Break(Option<Box<Expr>>),
+    Continue,
+    Return(Option<Box<Expr>>),
+    Block(Block),
+    Match { subject: Box<Expr>, arms: Vec<Arm> },
+    Closure(Rc<Closure>),
+    Range { start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    /// `expr?`
+    Try(Box<Expr>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub kind: PatKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum PatKind {
+    Wild,
+    /// A name to bind; the flag says whether the binding is `var`.
+    Bind(String, bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Bool(bool),
+    Range(i64, i64, bool),
+    /// `rest` is set for `Name(..)`, which ignores the whole payload.
+    Variant { enum_name: Option<String>, variant: String, args: Vec<Pattern>, rest: bool },
+    Tuple(Vec<Pattern>),
+    Or(Vec<Pattern>),
+}
+
+impl Pattern {
+    /// Does this pattern match every value (of the right shape)?
+    pub fn irrefutable(&self) -> bool {
+        match &self.kind {
+            PatKind::Wild | PatKind::Bind(..) => true,
+            PatKind::Tuple(ps) => ps.iter().all(|p| p.irrefutable()),
+            PatKind::Or(ps) => ps.iter().any(|p| p.irrefutable()),
+            _ => false,
+        }
+    }
+
+    pub fn bindings(&self, out: &mut Vec<(String, bool)>) {
+        match &self.kind {
+            PatKind::Bind(n, m) => out.push((n.clone(), *m)),
+            PatKind::Variant { args, .. } | PatKind::Tuple(args) => {
+                for a in args {
+                    a.bindings(out);
+                }
+            }
+            PatKind::Or(alts) => {
+                if let Some(a) = alts.first() {
+                    a.bindings(out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Collect every name an expression refers to (used to decide what a closure
+/// captures). Over-collecting is harmless.
+pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
+    let add = |n: &String, out: &mut Vec<String>| {
+        if !out.contains(n) {
+            out.push(n.clone());
+        }
+    };
+    match &e.kind {
+        ExprKind::Ident(n) => add(n, out),
+        ExprKind::Str(segs) => {
+            for s in segs {
+                if let StrSeg::Expr(x) = s {
+                    collect_idents(x, out);
+                }
+            }
+        }
+        ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.iter().for_each(|x| collect_idents(x, out)),
+        ExprKind::Map(es) => {
+            for (k, v) in es {
+                collect_idents(k, out);
+                collect_idents(v, out);
+            }
+        }
+        ExprKind::StructLit { fields, .. } => fields.iter().for_each(|(_, x, _)| collect_idents(x, out)),
+        ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) | ExprKind::Try(x) => collect_idents(x, out),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+            collect_idents(a, out);
+            collect_idents(b, out);
+        }
+        ExprKind::Range { start, end, .. } => {
+            collect_idents(start, out);
+            collect_idents(end, out);
+        }
+        ExprKind::Call(f, args) => {
+            collect_idents(f, out);
+            args.iter().for_each(|x| collect_idents(x, out));
+        }
+        ExprKind::Method { recv, args, .. } => {
+            collect_idents(recv, out);
+            args.iter().for_each(|x| collect_idents(x, out));
+        }
+        ExprKind::If { cond, then, els } => {
+            collect_idents(cond, out);
+            collect_block_idents(then, out);
+            if let Some(x) = els {
+                collect_idents(x, out);
+            }
+        }
+        ExprKind::IfLet { value, then, els, .. } => {
+            collect_idents(value, out);
+            collect_block_idents(then, out);
+            if let Some(x) = els {
+                collect_idents(x, out);
+            }
+        }
+        ExprKind::While { cond, body } => {
+            collect_idents(cond, out);
+            collect_block_idents(body, out);
+        }
+        ExprKind::For { iter, body, .. } => {
+            collect_idents(iter, out);
+            collect_block_idents(body, out);
+        }
+        ExprKind::Loop(b) | ExprKind::Block(b) => collect_block_idents(b, out),
+        ExprKind::Break(Some(x)) | ExprKind::Return(Some(x)) => collect_idents(x, out),
+        ExprKind::Match { subject, arms } => {
+            collect_idents(subject, out);
+            for a in arms {
+                if let Some(g) = &a.guard {
+                    collect_idents(g, out);
+                }
+                collect_idents(&a.body, out);
+            }
+        }
+        ExprKind::Closure(c) => {
+            for n in &c.free {
+                add(n, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn collect_block_idents(b: &Block, out: &mut Vec<String>) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Let { value, .. } | Stmt::Const { value, .. } => collect_idents(value, out),
+            Stmt::Assign { target, value, .. } => {
+                collect_idents(target, out);
+                collect_idents(value, out);
+            }
+            Stmt::Expr { expr, .. } => collect_idents(expr, out),
+            _ => {}
+        }
+    }
+}

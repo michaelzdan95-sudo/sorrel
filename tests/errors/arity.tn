@@ -1,0 +1,4 @@
+// expect: `add` takes 2 arguments but 3 were given
+// expect: the signature is `fn add(a: int, b: int) -> int`
+fn add(a: int, b: int) -> int { a + b }
+add(1, 2, 3)

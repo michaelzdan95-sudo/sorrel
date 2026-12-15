@@ -1,0 +1,59 @@
+// No exceptions and no null: things that can fail return a `Result`,
+// and things that might be missing return an `Option`.
+
+enum Op {
+    Add
+    Sub
+    Mul
+    Div
+}
+
+fn parse_op(s: str) -> Result<Op, str> {
+    match s {
+        "+" => Ok(Add)
+        "-" => Ok(Sub)
+        "*" => Ok(Mul)
+        "/" => Ok(Div)
+        _ => Err("unknown operator `{s}`")
+    }
+}
+
+fn apply(op: Op, a: int, b: int) -> Result<int, str> {
+    match op {
+        Add => Ok(a + b)
+        Sub => Ok(a - b)
+        Mul => Ok(a * b)
+        Div => if b == 0 { Err("can't divide {a} by zero") } else { Ok(a / b) }
+    }
+}
+
+// `?` unwraps an `Ok`, or returns the `Err` from this function right away.
+fn calculate(line: str) -> Result<int, str> {
+    let parts = line.words()
+    if parts.len() != 3 {
+        return Err("expected `number op number`, got \"{line}\"")
+    }
+    let a = parts[0].to_int()?
+    let op = parse_op(parts[1])?
+    let b = parts[2].to_int()?
+    apply(op, a, b)
+}
+
+let inputs = ["6 * 7", "10 / 0", "2 ^ 8", "ten + 1", "100 - 58", "oops"]
+for line in inputs {
+    match calculate(line) {
+        Ok(n) => print("{line} = {n}")
+        Err(e) => print("{line} -> error: {e}")
+    }
+}
+
+// Options: `.get()` never crashes, it tells you if something is missing.
+let scores = ["ada": 92, "grace": 88]
+for who in ["ada", "linus"] {
+    if let Some(s) = scores.get(who) {
+        print("{who} scored {s}")
+    } else {
+        print("no score for {who}")
+    }
+}
+print("linus (default 0): {scores.get_or("linus", 0)}")

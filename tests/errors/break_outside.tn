@@ -1,0 +1,2 @@
+// expect: `break` can only be used inside a loop
+fn f() { break }

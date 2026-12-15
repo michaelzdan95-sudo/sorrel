@@ -1,0 +1,2 @@
+// expect: Tarn doesn't have references
+fn show(p: &str) { print(p) }

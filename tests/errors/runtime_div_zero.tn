@@ -1,0 +1,4 @@
+// expect: runtime error: division by zero
+fn half(n: int, d: int) -> int { n / d }
+print(half(4, 0))
+// expect: this happened inside `half`, called on line 3

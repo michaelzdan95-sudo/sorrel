@@ -1,0 +1,7 @@
+// expect: can't call `.inc()` on `c` because it was declared with `let`
+struct Counter { n: int }
+impl Counter {
+    fn inc(var self) { self.n += 1 }
+}
+let c = Counter { n: 0 }
+c.inc()

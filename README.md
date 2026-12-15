@@ -1,2 +1,238 @@
-# tarn-lang
-The Tarn programming language very early alpha.
+# Tarn
+
+**Rust's good ideas, without the fight.**
+
+Tarn is a small programming language that keeps what people love about Rust
+(enums, pattern matching, `Option` and `Result` instead of null and
+exceptions, immutable-by-default variables, error messages that tell you how
+to fix things) and drops the parts that make Rust hard to learn: lifetimes,
+the borrow checker, `&` and `&mut`, macros, and a dozen integer types.
+
+> Status: **very early alpha.** Tarn is a working interpreter written in Rust.
+> Expect the language to change.
+
+```rust
+enum Shape {
+    Circle(float)
+    Rect(float, float)
+}
+
+impl Shape {
+    fn area(self) -> float {
+        match self {
+            Circle(r) => 3.14159 * r * r
+            Rect(w, h) => w * h
+        }
+    }
+}
+
+let shapes = [Circle(1.0), Rect(2, 3)]
+for s in shapes {
+    print("{s} has area {s.area()}")
+}
+```
+
+## Quick start
+
+You need [Rust](https://rustup.rs) to build Tarn.
+
+```sh
+cargo build --release
+./target/release/tarn examples/hello.tn     # run a program
+./target/release/tarn check my_program.tn   # find mistakes without running
+./target/release/tarn                       # interactive REPL
+cargo test                                  # run the test suite
+```
+
+## What "easier" means
+
+### 1. Errors that teach
+
+Tarn checks your whole program before running it and reports every problem
+at once, with a hint for each:
+
+```
+error: can't call `.push()` on `names` because it was declared with `let`
+ --> app.tn:2:1
+  |
+1 | let names = ["ada", "grace"]
+  |     ----- `names` is declared here
+2 | names.push("linus")
+  | ^^^^^ this would change it
+  |
+  = help: declare it with `var` to allow changes: `var names = ...`
+```
+
+It knows the habits people bring from other languages:
+
+| You write            | Tarn says                                                    |
+| -------------------- | ------------------------------------------------------------ |
+| `let mut x = 5`      | Tarn writes `var x` instead of `let mut x`                   |
+| `fn f(p: &Point)`    | Tarn doesn't have references; values are passed directly     |
+| `println!("hi")`     | Tarn doesn't have macros; write `print(...)`                 |
+| `n: i32`             | Tarn has one integer type: `int`                             |
+| `a && b`, `!done`    | Tarn uses `and`, `or`, `not`                                 |
+| `x = null`           | Tarn has no null. Use `None` (an `Option`)                   |
+| `if x = 1 {`         | to compare two values, use `==`                              |
+| `print(nmaes)`       | can't find `nmaes`; did you mean `names`?                    |
+| `"41" + 1`           | convert it first: `text.to_int()`                            |
+| `xs.iter().map(...)` | you don't need `.iter()`; call `.map()` on the list directly |
+
+A `match` that misses a case is caught before the program runs. So are calls
+with the wrong number of arguments, misspelled struct fields, and changes to
+values that were declared as unchangeable.
+
+### 2. No borrow checker, and still no surprises
+
+Values in Tarn behave like values: assigning or passing a list, map or struct
+gives the receiver its own copy, so **changing one variable never changes
+another**. There's no aliasing to reason about, so no `&`, `&mut`, lifetimes
+or `.clone()`.
+
+```rust
+let original = [3, 1, 2]
+var copy = original
+copy.push(0)
+print(original)   // [3, 1, 2]
+```
+
+Copies are free until someone makes a change (copy-on-write), so passing big
+values around stays cheap.
+
+A method that changes its value says so with `var self`:
+
+```rust
+impl Account {
+    fn deposit(var self, amount: int) {
+        self.balance += amount
+    }
+}
+```
+
+### 3. Less ceremony
+
+- **No semicolons.** A new line ends a statement. A line starting with `.`
+  continues a method chain.
+- **String interpolation:** `"Hello, {user.name}! You have {inbox.len()} messages"`.
+- **One integer type (`int`) and one decimal type (`float`).** An `int` is
+  accepted wherever a `float` is expected. Integer overflow is an error,
+  never a silent wrap-around.
+- **Types are optional.** Leave them out while you sketch; add them when you
+  want them checked: `fn area(w: float, h: float) -> float`.
+- **Readable operators:** `and`, `or`, `not`.
+- **List and map literals:** `[1, 2, 3]`, `["ada": 36, "alan": 41]`, `[:]`.
+- **Scripts or programs:** top-level code runs directly, and `fn main()` runs
+  afterwards if you define one.
+
+## A short tour
+
+```rust
+// Variables
+let name = "Tarn"        // never changes
+var count = 0            // can change
+count += 1
+
+// Functions: the last line is the return value
+fn greet(who: str) -> str {
+    "Hello, {who}!"
+}
+
+// Control flow; `if` and `match` are expressions
+let size = if count > 10 { "big" } else { "small" }
+for i in 0..3 { print(i) }          // 0, 1, 2
+for i in 1..=3 { print(i) }         // 1, 2, 3
+while count < 5 { count += 1 }
+
+// Structs and methods
+struct Point { x: float, y: float }
+
+impl Point {
+    fn new(x: float, y: float) -> Point { Point { x, y } }
+    fn length(self) -> float { (self.x * self.x + self.y * self.y).sqrt() }
+    fn scale(var self, by: float) { self.x *= by; self.y *= by }
+}
+
+// Enums and exhaustive matching
+enum Command {
+    Move(int, int)
+    Say(str)
+    Quit
+}
+
+fn run(c: Command) -> str {
+    match c {
+        Move(x, y) if x == 0 and y == 0 => "stay"
+        Move(x, y) => "move by {x}, {y}"
+        Say(text) => "say {text}"
+        Quit => "bye"
+    }
+}
+
+// Errors are values; `?` passes them up
+fn parse_age(text: str) -> Result<int, str> {
+    let n = text.to_int()?
+    if n < 0 { return Err("age can't be negative") }
+    Ok(n)
+}
+
+// Closures and collection methods
+let evens = (1..=10).filter(|n| n % 2 == 0).map(|n| n * n)
+let total = evens.sum()
+let names = ["grace", "ada", "alan"].sorted().join(", ")
+
+// Missing values are explicit
+let ages = ["ada": 36]
+match ages.get("bob") {
+    Some(a) => print("bob is {a}")
+    None => print("no age for bob")
+}
+```
+
+See [`examples/`](examples/) for complete programs and
+[`docs/DESIGN.md`](docs/DESIGN.md) for why each choice was made.
+
+## Built-in reference
+
+**Functions:** `print`, `input`, `read_file`, `assert`, `assert_eq`, `panic`, `type_of`
+
+| Type     | Methods |
+| -------- | ------- |
+| `int`    | `abs pow to_float to_str min max clamp` |
+| `float`  | `abs floor ceil round sqrt pow to_int to_str min max clamp` |
+| `str`    | `len is_empty upper lower trim split lines words chars contains starts_with ends_with replace repeat reversed to_int to_float` |
+| `List`   | `len is_empty get first last contains index_of map filter find any all count fold sum min max sorted sorted_by reversed join enumerate zip take skip flatten`, and to change it: `push pop insert remove clear sort sort_by reverse extend` |
+| `Map`    | `len is_empty get get_or has keys values entries`, and to change it: `insert remove clear` |
+| `Option` | `is_some is_none unwrap expect unwrap_or map and_then ok_or` |
+| `Result` | `is_ok is_err unwrap expect unwrap_or map map_err ok err` |
+| `Range`  | `len contains to_list`, plus the non-changing `List` methods |
+
+Indexing: `xs[0]`, `xs[1..3]`, `text[0]`, `map["key"]`, `pair.0`.
+
+## How it's built
+
+| File | What it does |
+| ---- | ------------ |
+| `src/lexer.rs`    | Source text to tokens, including newline handling and interpolation |
+| `src/parser.rs`   | Tokens to a syntax tree (`src/ast.rs`) |
+| `src/check.rs`    | Static checks that run before the program |
+| `src/interp.rs`   | Tree-walking interpreter |
+| `src/builtins.rs` | Built-in functions and methods |
+| `src/value.rs`    | Runtime values (copy-on-write) |
+| `src/diag.rs`     | Error rendering and "did you mean" suggestions |
+| `tests/`          | Example outputs and a catalog of mistakes with the errors they must produce |
+
+To add a test for an error message, drop a file in `tests/errors/` with
+`// expect: <text>` lines naming what the error output must contain.
+
+## Roadmap
+
+1. A real static type checker with inference, so type mistakes are caught
+   before running (today, written types are checked when the code runs).
+2. Traits (shared behavior across types) and modules (multiple files).
+3. Named fields in enum variants and struct patterns.
+4. A formatter (`tarn fmt`) and a language server for editor support.
+5. A faster backend (bytecode VM, then native code).
+
+## License
+
+Apache 2.0

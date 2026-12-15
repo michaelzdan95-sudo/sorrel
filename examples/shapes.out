@@ -1,0 +1,6 @@
+circle: area 3.0
+polygon: area 6.0
+square: area 16.0
+polygon: area 6.0
+total area: 31.0
+biggest: Rect(4.0, 4.0)

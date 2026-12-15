@@ -1,0 +1,72 @@
+//! End-to-end tests that run the `tarn` binary.
+//!
+//! - Every `examples/NAME.tn` must print exactly `examples/NAME.out`.
+//! - Every `tests/errors/NAME.tn` must fail, and its error output must
+//!   contain each `// expect: ...` line from the file.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn tarn(file: &Path) -> (String, String, i32) {
+    let out = Command::new(env!("CARGO_BIN_EXE_tarn"))
+        .arg("run")
+        .arg(file)
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("failed to run tarn");
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.code().unwrap_or(-1),
+    )
+}
+
+fn files(dir: &str) -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    let mut v: Vec<PathBuf> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("can't read {}: {e}", dir.display()))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "tn"))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn examples_print_expected_output() {
+    let mut failures = Vec::new();
+    for file in files("examples") {
+        let expected = fs::read_to_string(file.with_extension("out"))
+            .unwrap_or_else(|_| panic!("missing {}", file.with_extension("out").display()));
+        let (stdout, stderr, code) = tarn(&file);
+        if code != 0 || stdout != expected {
+            failures.push(format!(
+                "{} (exit {code})\n--- expected ---\n{expected}--- got ---\n{stdout}--- stderr ---\n{stderr}",
+                file.display()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+fn mistakes_get_helpful_errors() {
+    let mut failures = Vec::new();
+    for file in files("tests/errors") {
+        let src = fs::read_to_string(&file).unwrap();
+        let expects: Vec<&str> = src.lines().filter_map(|l| l.trim().strip_prefix("// expect: ")).collect();
+        assert!(!expects.is_empty(), "{} has no `// expect:` lines", file.display());
+        let (_, stderr, code) = tarn(&file);
+        if code != 1 {
+            failures.push(format!("{}: expected exit code 1, got {code}\n{stderr}", file.display()));
+            continue;
+        }
+        for e in expects {
+            if !stderr.contains(e) {
+                failures.push(format!("{}: error output is missing `{e}`\n--- got ---\n{stderr}", file.display()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}

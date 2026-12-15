@@ -1,0 +1,4 @@
+// expect: can't change `count` because it was declared with `let`
+// expect: declare it with `var` to allow changes
+let count = 0
+count += 1

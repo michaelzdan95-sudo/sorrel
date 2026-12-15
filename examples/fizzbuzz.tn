@@ -1,0 +1,26 @@
+// Matching on a tuple of values.
+fn fizzbuzz(n: int) -> str {
+    match (n % 3, n % 5) {
+        (0, 0) => "FizzBuzz"
+        (0, _) => "Fizz"
+        (_, 0) => "Buzz"
+        _ => n.to_str()
+    }
+}
+
+print((1..=15).map(fizzbuzz).join(" "))
+
+// Recursion, and `loop` with `break value`.
+fn fib(n: int) -> int {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+print("fib(20) = {fib(20)}")
+
+var n = 27
+var steps = 0
+let peak = loop {
+    if n == 1 { break steps }
+    n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+    steps += 1
+}
+print("Collatz(27) reaches 1 after {peak} steps")

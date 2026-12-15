@@ -1,0 +1,3 @@
+// expect: functions can't see the top-level variable `limit`
+let limit = 10
+fn ok(x: int) -> bool { x < limit }

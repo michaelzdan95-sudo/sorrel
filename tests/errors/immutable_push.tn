@@ -1,0 +1,3 @@
+// expect: can't call `.push()` on `names` because it was declared with `let`
+let names = ["ada"]
+names.push("grace")
