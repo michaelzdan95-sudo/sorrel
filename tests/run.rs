@@ -34,6 +34,15 @@ fn files(dir: &str) -> Vec<PathBuf> {
 }
 
 #[test]
+fn tarn_extension_also_works() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hello.tarn");
+    // The `tarn FILE` shortcut checks the extension, so test it without `run`.
+    let out = Command::new(env!("CARGO_BIN_EXE_tarn")).arg(&file).output().expect("failed to run tarn");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hello from a .tarn file\n");
+    assert!(out.status.success());
+}
+
+#[test]
 fn examples_print_expected_output() {
     let mut failures = Vec::new();
     for file in files("examples") {

@@ -37,7 +37,9 @@ usage:
   tarn run <file.tn>      run a program
   tarn check <file.tn>    look for mistakes without running
   tarn repl               start an interactive session (also: just `tarn`)
-  tarn help               show this message"
+  tarn help               show this message
+
+Tarn files end in `.tn` (`.tarn` also works)."
     );
 }
 
@@ -60,13 +62,18 @@ fn real_main() -> i32 {
             println!("tarn {VERSION}");
             0
         }
-        Some(path) if path.ends_with(".tn") => run_file(path, false),
+        Some(path) if is_tarn_file(path) => run_file(path, false),
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             usage();
             2
         }
     }
+}
+
+/// Tarn source files use `.tn`; the longer `.tarn` is accepted too.
+fn is_tarn_file(path: &str) -> bool {
+    path.ends_with(".tn") || path.ends_with(".tarn")
 }
 
 fn use_color() -> bool {

@@ -44,6 +44,9 @@ cargo build --release
 cargo test                                  # run the test suite
 ```
 
+Tarn source files use the `.tn` extension. The longer `.tarn` extension also
+works, but `.tn` is the standard one used in the docs and examples.
+
 ## What "easier" means
 
 ### 1. Errors that teach
