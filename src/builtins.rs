@@ -8,30 +8,89 @@ use crate::diag::{suggest, Span};
 use crate::interp::{check_index, plural, rt_err, rt_err_help, was_were, Interp, R};
 use crate::value::*;
 
-const BUILTIN_FNS: &[&str] = &["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"];
+pub const BUILTIN_FNS: &[&str] = &[
+    "print",
+    "panic",
+    "assert",
+    "assert_eq",
+    "type_of",
+    "input",
+    "read_file",
+    "write_file",
+    "args",
+    "exit",
+    "random",
+    "random_float",
+    "seed_random",
+    "now",
+];
 
-pub const MUTATING_METHODS: &[&str] =
-    &["push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse", "extend"];
+pub const MUTATING_METHODS: &[&str] = &[
+    "push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse", "extend", "retain", "dedup", "swap",
+    "truncate", "shuffle",
+];
 
-const INT_METHODS: &[&str] = &["abs", "pow", "to_float", "to_str", "min", "max", "clamp"];
-const FLOAT_METHODS: &[&str] =
-    &["abs", "floor", "ceil", "round", "sqrt", "pow", "to_int", "to_str", "min", "max", "clamp"];
+const INT_METHODS: &[&str] =
+    &["abs", "pow", "to_float", "to_str", "min", "max", "clamp", "signum", "is_even", "is_odd"];
+const FLOAT_METHODS: &[&str] = &[
+    "abs",
+    "floor",
+    "ceil",
+    "round",
+    "trunc",
+    "fract",
+    "sqrt",
+    "cbrt",
+    "pow",
+    "exp",
+    "ln",
+    "log10",
+    "log2",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "hypot",
+    "signum",
+    "is_nan",
+    "is_finite",
+    "to_int",
+    "to_str",
+    "min",
+    "max",
+    "clamp",
+];
 const STR_METHODS: &[&str] = &[
     "len",
     "is_empty",
     "upper",
     "lower",
     "trim",
+    "trim_start",
+    "trim_end",
     "split",
+    "split_once",
     "lines",
     "words",
     "chars",
     "contains",
     "starts_with",
     "ends_with",
+    "strip_prefix",
+    "strip_suffix",
+    "find",
     "replace",
     "repeat",
     "reversed",
+    "is_numeric",
+    "is_alphabetic",
+    "is_alphanumeric",
+    "is_whitespace",
+    "is_uppercase",
+    "is_lowercase",
     "to_int",
     "to_float",
     "to_str",
@@ -41,10 +100,12 @@ const LIST_METHODS: &[&str] = &[
     "is_empty",
     "contains",
     "index_of",
+    "position",
     "get",
     "first",
     "last",
     "map",
+    "flat_map",
     "filter",
     "find",
     "any",
@@ -52,8 +113,11 @@ const LIST_METHODS: &[&str] = &[
     "count",
     "fold",
     "sum",
+    "product",
     "min",
     "max",
+    "min_by_key",
+    "max_by_key",
     "sorted",
     "sorted_by",
     "reversed",
@@ -62,7 +126,11 @@ const LIST_METHODS: &[&str] = &[
     "zip",
     "take",
     "skip",
+    "step_by",
+    "chunks",
+    "windows",
     "flatten",
+    "choose",
     "to_str",
     "push",
     "pop",
@@ -73,6 +141,11 @@ const LIST_METHODS: &[&str] = &[
     "sort_by",
     "reverse",
     "extend",
+    "retain",
+    "dedup",
+    "swap",
+    "truncate",
+    "shuffle",
 ];
 const MAP_METHODS: &[&str] =
     &["len", "is_empty", "get", "get_or", "has", "keys", "values", "entries", "to_str", "insert", "remove", "clear"];
@@ -141,7 +214,18 @@ pub fn alias_hint(name: &str) -> Option<&'static str> {
         }
         "for_each" | "each" | "forEach" => "use a `for` loop: `for x in xs { ... }`",
         "split_whitespace" => "use `.words()`",
-        "trim_end" | "trim_start" | "strip" => "use `.trim()`",
+        "strip" => "use `.trim()`",
+        "trimStart" | "lstrip" => "use `.trim_start()`",
+        "trimEnd" | "rstrip" => "use `.trim_end()`",
+        "indexOf" | "index" => "use `.find(text)` on a string or `.index_of(x)` on a list; both return an `Option`",
+        "isdigit" | "is_digit" | "is_ascii_digit" => "use `.is_numeric()`",
+        "isalpha" | "is_alpha" | "is_ascii_alphabetic" => "use `.is_alphabetic()`",
+        "partition" | "split_at" => "use `.split_once(sep)` (it returns an `Option` of the two parts)",
+        "removeprefix" | "trim_start_matches" => "use `.strip_prefix(text)` (it returns an `Option`)",
+        "removesuffix" | "trim_end_matches" => "use `.strip_suffix(text)` (it returns an `Option`)",
+        "unique" | "distinct" => "use `.sort()` then `.dedup()`, which removes repeats that are next to each other",
+        "shuffled" | "sample" => "use `.shuffle()` to shuffle a `var` list, or `.choose()` to pick one item",
+        "keep" | "remove_if" => "use `.retain(|x| ...)`, which keeps the items the function returns `true` for",
         "unwrap_or_default" | "unwrap_or_else" => "use `.unwrap_or(value)`",
         "sort_by_key" | "sort_unstable" => "use `.sort()` or `.sort_by(|x| key)`",
         "rev" => "use `.reversed()`",
@@ -199,6 +283,90 @@ fn str_arg(v: &Value, what: &str, span: Span) -> R<Rc<str>> {
             span,
             "convert it with `.to_str()` or interpolation: \"{x}\"",
         ),
+    }
+}
+
+fn want_fn(name: &str, args: &[Value], n: usize, what: &str, span: Span) -> R<()> {
+    if args.len() == n {
+        return Ok(());
+    }
+    rt_err(
+        format!("`{name}` takes {n} argument{} ({what}), but {} {} given", plural(n), args.len(), was_were(args.len())),
+        span,
+    )
+}
+
+/// Random numbers (xorshift64*) and the clock. The browser playground gets
+/// both from JavaScript, since WebAssembly has no clock of its own.
+mod rng {
+    use std::cell::Cell;
+
+    thread_local! {
+        static STATE: Cell<u64> = const { Cell::new(0) };
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn tarn_now() -> f64;
+        fn tarn_entropy() -> f64;
+    }
+
+    /// Seconds since 1970.
+    pub fn now() -> f64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            unsafe { tarn_now() }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+        }
+    }
+
+    fn entropy() -> u64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            (unsafe { tarn_entropy() } * 9007199254740992.0) as u64
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let t =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+            t ^ (std::process::id() as u64).rotate_left(32)
+        }
+    }
+
+    pub fn seed(n: u64) {
+        // Mix the seed so small seeds (1, 2, 3) still give unrelated sequences.
+        let mut z = n.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        STATE.with(|s| s.set((z ^ (z >> 31)) | 1));
+    }
+
+    fn next() -> u64 {
+        if STATE.with(Cell::get) == 0 {
+            seed(entropy());
+        }
+        STATE.with(|s| {
+            let mut x = s.get();
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            s.set(x);
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        })
+    }
+
+    /// A whole number from 0 up to (not including) `n`.
+    pub fn below(n: u64) -> u64 {
+        ((next() as u128 * n as u128) >> 64) as u64
+    }
+
+    /// A float from 0 up to (not including) 1.
+    pub fn float() -> f64 {
+        (next() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
@@ -288,6 +456,53 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
                 Ok(s) => Value::ok(Value::str(&s)),
                 Err(e) => Value::err(Value::str(&format!("couldn't read {path}: {e}"))),
             })
+        }
+        "write_file" => {
+            want_fn(name, &args, 2, "the path and the text", span)?;
+            let path = str_arg(&args[0], "the path", span)?;
+            let text = str_arg(&args[1], "the text", span)?;
+            Ok(match std::fs::write(&*path, text.as_bytes()) {
+                Ok(()) => Value::ok(Value::Unit),
+                Err(e) => Value::err(Value::str(&format!("couldn't write {path}: {e}"))),
+            })
+        }
+        "args" => {
+            want_fn(name, &args, 0, "nothing", span)?;
+            Ok(Value::list(it.program_args.iter().map(|a| Value::str(a)).collect()))
+        }
+        "exit" => {
+            want_fn(name, &args, 1, "the exit code", span)?;
+            let code = int_arg(&args[0], "the exit code", span)?;
+            crate::output::flush();
+            Err(crate::interp::RtError::exit(code.clamp(0, 255) as i32, span))
+        }
+        "random" => {
+            want_fn(name, &args, 1, "a range, like `random(1..=6)`", span)?;
+            let Value::Range(lo, hi) = args[0] else {
+                return rt_err_help(
+                    format!("`random` needs a range, but got {} `{}`", args[0].type_name(), args[0].short()),
+                    span,
+                    "write `random(1..=6)` for 1 to 6, or `random_float()` for a float from 0 to 1",
+                );
+            };
+            if lo >= hi {
+                return rt_err(format!("`random` needs a range with something in it, but `{lo}..{hi}` is empty"), span);
+            }
+            let width = hi.wrapping_sub(lo) as u64;
+            Ok(Value::Int(lo.wrapping_add(rng::below(width) as i64)))
+        }
+        "random_float" => {
+            want_fn(name, &args, 0, "nothing", span)?;
+            Ok(Value::Float(rng::float()))
+        }
+        "seed_random" => {
+            want_fn(name, &args, 1, "a number", span)?;
+            rng::seed(int_arg(&args[0], "the seed", span)? as u64);
+            Ok(Value::Unit)
+        }
+        "now" => {
+            want_fn(name, &args, 0, "nothing", span)?;
+            Ok(Value::Float(rng::now()))
         }
         _ => rt_err(format!("unknown builtin `{name}`"), span),
     }
@@ -388,6 +603,14 @@ fn int_method(n: i64, recv: &Value, name: &str, args: Vec<Value>, span: Span, na
             let pick_self = if name == "min" { ord != Ordering::Greater } else { ord != Ordering::Less };
             Ok(if pick_self { recv.clone() } else { other.clone() })
         }
+        "signum" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Int(n.signum()))
+        }
+        "is_even" | "is_odd" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool((n % 2 == 0) == (name == "is_even")))
+        }
         "clamp" => {
             want(name, &args, 2, span)?;
             let lo = int_arg(&args[0], "the low end", span)?;
@@ -412,6 +635,29 @@ fn float_method(f: f64, recv: &Value, name: &str, args: Vec<Value>, span: Span, 
         "ceil" => unary(f64::ceil),
         "round" => unary(f64::round),
         "sqrt" => unary(f64::sqrt),
+        "cbrt" => unary(f64::cbrt),
+        "trunc" => unary(f64::trunc),
+        "fract" => unary(f64::fract),
+        "exp" => unary(f64::exp),
+        "ln" => unary(f64::ln),
+        "log10" => unary(f64::log10),
+        "log2" => unary(f64::log2),
+        "sin" => unary(f64::sin),
+        "cos" => unary(f64::cos),
+        "tan" => unary(f64::tan),
+        "asin" => unary(f64::asin),
+        "acos" => unary(f64::acos),
+        "atan" => unary(f64::atan),
+        "signum" => unary(f64::signum),
+        "atan2" | "hypot" => {
+            want(name, &args, 1, span)?;
+            let x = num_arg(&args[0], "the value", span)?;
+            Ok(Value::Float(if name == "atan2" { f.atan2(x) } else { f.hypot(x) }))
+        }
+        "is_nan" | "is_finite" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::Bool(if name == "is_nan" { f.is_nan() } else { f.is_finite() }))
+        }
         "pow" => {
             want(name, &args, 1, span)?;
             Ok(Value::Float(f.powf(num_arg(&args[0], "the exponent", span)?)))
@@ -469,6 +715,43 @@ fn str_method(s: Rc<str>, recv: &Value, name: &str, args: Vec<Value>, span: Span
         "trim" => {
             want(name, &args, 0, span)?;
             Ok(Value::str(s.trim()))
+        }
+        "trim_start" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(s.trim_start()))
+        }
+        "trim_end" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::str(s.trim_end()))
+        }
+        "strip_prefix" | "strip_suffix" => {
+            want(name, &args, 1, span)?;
+            let p = str_arg(&args[0], "the text to remove", span)?;
+            let rest = if name == "strip_prefix" { s.strip_prefix(&*p) } else { s.strip_suffix(&*p) };
+            Ok(Value::option(rest.map(Value::str)))
+        }
+        "split_once" => {
+            want(name, &args, 1, span)?;
+            let sep = str_arg(&args[0], "the separator", span)?;
+            Ok(Value::option(s.split_once(&*sep).map(|(a, b)| Value::tuple(vec![Value::str(a), Value::str(b)]))))
+        }
+        "find" => {
+            want(name, &args, 1, span)?;
+            let p = str_arg(&args[0], "the text to look for", span)?;
+            // Positions count characters, like `len` and indexing.
+            Ok(Value::option(s.find(&*p).map(|b| Value::Int(s[..b].chars().count() as i64))))
+        }
+        "is_numeric" | "is_alphabetic" | "is_alphanumeric" | "is_whitespace" | "is_uppercase" | "is_lowercase" => {
+            want(name, &args, 0, span)?;
+            let test: fn(char) -> bool = match name {
+                "is_numeric" => |c| c.is_numeric(),
+                "is_alphabetic" => |c| c.is_alphabetic(),
+                "is_alphanumeric" => |c| c.is_alphanumeric(),
+                "is_whitespace" => |c| c.is_whitespace(),
+                "is_uppercase" => |c| c.is_uppercase(),
+                _ => |c| c.is_lowercase(),
+            };
+            Ok(Value::Bool(!s.is_empty() && s.chars().all(test)))
         }
         "split" => {
             want(name, &args, 1, span)?;
@@ -601,6 +884,110 @@ fn list_method(
         "index_of" => {
             want(name, &args, 1, span)?;
             Ok(Value::option(l.iter().position(|x| values_equal(x, &args[0])).map(|i| Value::Int(i as i64))))
+        }
+        "position" => {
+            want(name, &args, 1, span)?;
+            for (i, x) in l.iter().enumerate() {
+                if want_bool(it.call_value(f.clone(), vec![x.clone()], span)?, name, span)? {
+                    return Ok(Value::some(Value::Int(i as i64)));
+                }
+            }
+            Ok(Value::none())
+        }
+        "flat_map" => {
+            want(name, &args, 1, span)?;
+            let mut out = Vec::new();
+            for x in l.iter() {
+                match it.call_value(f.clone(), vec![x.clone()], span)? {
+                    Value::List(inner) => out.extend(inner.iter().cloned()),
+                    other => {
+                        return rt_err(
+                            format!(
+                                "the function given to `.flat_map()` must return a list, but it returned {}",
+                                other.type_name()
+                            ),
+                            span,
+                        )
+                    }
+                }
+            }
+            Ok(Value::list(out))
+        }
+        "product" => {
+            want(name, &args, 0, span)?;
+            let mut acc = Value::Int(1);
+            for x in l.iter() {
+                acc = match (&acc, x) {
+                    (Value::Int(a), Value::Int(b)) => match a.checked_mul(*b) {
+                        Some(n) => Value::Int(n),
+                        None => return overflow(span),
+                    },
+                    (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+                        Value::Float(as_f64(&acc) * as_f64(x))
+                    }
+                    (_, other) => {
+                        return rt_err(
+                            format!(
+                                "`.product()` only works on numbers, but the list contains {} `{}`",
+                                other.type_name(),
+                                other.short()
+                            ),
+                            span,
+                        )
+                    }
+                };
+            }
+            Ok(acc)
+        }
+        "min_by_key" | "max_by_key" => {
+            want(name, &args, 1, span)?;
+            let mut best: Option<(Value, Value)> = None;
+            for x in l.iter() {
+                let k = it.call_value(f.clone(), vec![x.clone()], span)?;
+                let better = match &best {
+                    None => true,
+                    Some((bk, _)) => {
+                        let ord = compare(&k, bk).ok_or(()).or_else(|_| {
+                            rt_err(format!("can't compare {} with {}", k.type_name(), bk.type_name()), span)
+                        })?;
+                        // Like Rust: the first smallest, the last largest.
+                        if name == "min_by_key" {
+                            ord == Ordering::Less
+                        } else {
+                            ord != Ordering::Less
+                        }
+                    }
+                };
+                if better {
+                    best = Some((k, x.clone()));
+                }
+            }
+            Ok(Value::option(best.map(|(_, x)| x)))
+        }
+        "step_by" => {
+            want(name, &args, 1, span)?;
+            let n = int_arg(&args[0], "the step", span)?;
+            if n <= 0 {
+                return rt_err(format!("`.step_by()` needs a step of 1 or more, but got {n}"), span);
+            }
+            Ok(Value::list(l.iter().step_by(n as usize).cloned().collect()))
+        }
+        "chunks" | "windows" => {
+            want(name, &args, 1, span)?;
+            let n = int_arg(&args[0], "the size", span)?;
+            if n <= 0 {
+                return rt_err(format!("`.{name}()` needs a size of 1 or more, but got {n}"), span);
+            }
+            let parts: Vec<Value> = if name == "chunks" {
+                l.chunks(n as usize).map(|c| Value::list(c.to_vec())).collect()
+            } else {
+                l.windows(n as usize).map(|c| Value::list(c.to_vec())).collect()
+            };
+            Ok(Value::list(parts))
+        }
+        "choose" => {
+            want(name, &args, 0, span)?;
+            Ok(Value::option(if l.is_empty() { None } else { Some(l[rng::below(l.len() as u64) as usize].clone()) }))
         }
         "get" => {
             want(name, &args, 1, span)?;
@@ -998,6 +1385,44 @@ pub fn call_method_mut(
             "reverse" => {
                 want(name, &args, 0, span)?;
                 Rc::make_mut(l).reverse();
+                Ok(Value::Unit)
+            }
+            "retain" => {
+                want(name, &args, 1, span)?;
+                let items = std::mem::take(Rc::make_mut(l));
+                let mut kept = Vec::with_capacity(items.len());
+                for x in items {
+                    if want_bool(it.call_value(args[0].clone(), vec![x.clone()], span)?, name, span)? {
+                        kept.push(x);
+                    }
+                }
+                *Rc::make_mut(l) = kept;
+                Ok(Value::Unit)
+            }
+            "dedup" => {
+                want(name, &args, 0, span)?;
+                Rc::make_mut(l).dedup_by(|a, b| values_equal(a, b));
+                Ok(Value::Unit)
+            }
+            "swap" => {
+                want(name, &args, 2, span)?;
+                let a = check_index(int_arg(&args[0], "the first index", span)?, l.len(), "list", span)?;
+                let b = check_index(int_arg(&args[1], "the second index", span)?, l.len(), "list", span)?;
+                Rc::make_mut(l).swap(a, b);
+                Ok(Value::Unit)
+            }
+            "truncate" => {
+                want(name, &args, 1, span)?;
+                let n = int_arg(&args[0], "the length", span)?.max(0) as usize;
+                Rc::make_mut(l).truncate(n);
+                Ok(Value::Unit)
+            }
+            "shuffle" => {
+                want(name, &args, 0, span)?;
+                let v = Rc::make_mut(l);
+                for i in (1..v.len()).rev() {
+                    v.swap(i, rng::below(i as u64 + 1) as usize);
+                }
                 Ok(Value::Unit)
             }
             "extend" => {

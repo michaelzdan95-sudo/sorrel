@@ -1,0 +1,5 @@
+// Prints its arguments, then exits with the number of them.
+let words = args()
+print(words.join(","))
+exit(words.len())
+print("not reached")

@@ -1010,6 +1010,20 @@ impl Parser {
             match part {
                 StrPart::Lit(s) => segs.push(StrSeg::Lit(s)),
                 StrPart::Expr(code, off) => {
+                    // A format spec, like `{x:.2}`, follows the first `:` outside brackets.
+                    let (code, spec) = match spec_colon(&code) {
+                        Some(colon) => {
+                            let text = code[colon + 1..].trim_end();
+                            let span = Span::new(off + colon, off + colon + 1 + text.len());
+                            let spec = FmtSpec::parse(text, span).ok_or_else(|| {
+                                Diagnostic::error(format!("`:{text}` isn't a format Tarn understands"), span)
+                                    .label("unknown format")
+                                    .help("formats work like Rust's: `{x:.2}` (2 decimals), `{x:>8}` (right-align in 8 columns), `{x:<8}`, `{x:^8}`, `{n:03}` (pad with zeros), `{n:+}` (always show the sign), `{s:?}` (with quotes)")
+                            })?;
+                            (code[..colon].to_string(), Some(spec))
+                        }
+                        None => (code, None),
+                    };
                     let toks = lex(&code, off)?;
                     let mut sub = Parser::new(toks);
                     sub.impl_name = self.impl_name.clone();
@@ -1020,7 +1034,7 @@ impl Parser {
                         return Err(Diagnostic::error("unexpected text inside `{...}` in this string", sub.span())
                             .help("only one expression can go between `{` and `}`; write `\\{` for a literal brace"));
                     }
-                    segs.push(StrSeg::Expr(e));
+                    segs.push(StrSeg::Expr(e, spec));
                 }
             }
         }
@@ -1355,4 +1369,28 @@ impl Parser {
         let span = alts[0].span.to(alts[alts.len() - 1].span);
         Ok(Pattern { kind: PatKind::Or(alts), span })
     }
+}
+
+/// Where the format spec starts in the code of `{...}`: the first `:` that
+/// isn't inside brackets or a string and isn't part of `::`.
+fn spec_colon(code: &str) -> Option<usize> {
+    let b = code.as_bytes();
+    let (mut depth, mut i) = (0i32, 0);
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b':' if b.get(i + 1) == Some(&b':') => i += 1,
+            b':' if depth == 0 => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }

@@ -1151,8 +1151,22 @@ impl TypeChecker {
             ExprKind::Unit => Ty::Unit,
             ExprKind::Str(segs) => {
                 for s in segs {
-                    if let StrSeg::Expr(x) = s {
-                        self.expr(x, Use::Yes);
+                    if let StrSeg::Expr(x, spec) = s {
+                        let t = self.expr(x, Use::Yes);
+                        if let Some(FmtSpec { precision: Some(p), debug: false, span, .. }) = spec {
+                            let r = self.resolve(&t);
+                            if self.known(&r) && !matches!(r, Ty::Int | Ty::Float | Ty::Str) {
+                                let shown = self.show(&r);
+                                self.err(
+                                    Diagnostic::error(
+                                        format!("`.{p}` sets how many decimals a number shows, but this is `{shown}`"),
+                                        *span,
+                                    )
+                                    .label("only for numbers and text")
+                                    .help(format!("remove the `.{p}`, or format the numbers inside one at a time")),
+                                );
+                            }
+                        }
                     }
                 }
                 Ty::Str
@@ -1718,7 +1732,7 @@ impl TypeChecker {
                     return self.call_variant(None, n, args);
                 }
                 if !self.consts.contains_key(n) && builtins::builtin_fn(n).is_some() {
-                    return self.call_builtin(n, args);
+                    return self.call_builtin(n, args, span);
                 }
             }
             ExprKind::Path(t, m) => {
@@ -1921,8 +1935,64 @@ impl TypeChecker {
         adt
     }
 
-    fn call_builtin(&mut self, name: &str, args: &[Expr]) -> Ty {
+    /// Check the arguments of a built-in function with a fixed signature.
+    fn builtin_args(&mut self, name: &str, args: &[Expr], params: &[(&str, Ty)], ret: Ty, span: Span) -> Ty {
+        if args.len() != params.len() {
+            let n = params.len();
+            let names: Vec<String> = params.iter().map(|(p, t)| format!("{p}: {}", self.show(t))).collect();
+            self.err(
+                Diagnostic::error(
+                    format!(
+                        "`{name}` takes {n} argument{} but {} {} given",
+                        plural(n),
+                        args.len(),
+                        was_were(args.len())
+                    ),
+                    span,
+                )
+                .note(format!(
+                    "the signature is `fn {name}({}){}`",
+                    names.join(", "),
+                    match ret {
+                        Ty::Unit => String::new(),
+                        Ty::Never => " -> never".to_string(),
+                        _ => format!(" -> {}", self.show(&ret)),
+                    }
+                )),
+            );
+            for a in args {
+                self.expr(a, Use::Yes);
+            }
+            return ret;
+        }
+        for (a, (p, t)) in args.iter().zip(params) {
+            let at = self.expr_expect(a, t);
+            if !self.coerce(t, &at) {
+                let (ts, ats) = (self.show(t), self.show(&at));
+                let mut d =
+                    Diagnostic::error(format!("`{name}` expects `{p}` to be `{ts}`, but this is `{ats}`"), a.span)
+                        .label(format!("this is `{ats}`"));
+                if name == "random" && matches!(self.resolve(&at), Ty::Int) {
+                    d = d.help("pass a range: `random(1..=6)` gives a number from 1 to 6");
+                } else {
+                    d = self.with_hint(d, t, &at);
+                }
+                self.err(d);
+            }
+        }
+        ret
+    }
+
+    fn call_builtin(&mut self, name: &str, args: &[Expr], span: Span) -> Ty {
         match name {
+            "write_file" => {
+                self.builtin_args(name, args, &[("path", Ty::Str), ("text", Ty::Str)], res(Ty::Unit, Ty::Str), span)
+            }
+            "args" => self.builtin_args(name, args, &[], list(Ty::Str), span),
+            "exit" => self.builtin_args(name, args, &[("code", Ty::Int)], Ty::Never, span),
+            "random" => self.builtin_args(name, args, &[("range", Ty::Range)], Ty::Int, span),
+            "random_float" | "now" => self.builtin_args(name, args, &[], Ty::Float, span),
+            "seed_random" => self.builtin_args(name, args, &[("seed", Ty::Int)], Ty::Unit, span),
             "assert" => {
                 if let Some((c, rest)) = args.split_first() {
                     self.cond(c, "assert");
@@ -2236,7 +2306,8 @@ impl TypeChecker {
             }
         };
         Some(match (r, name) {
-            (Ty::Int, "abs") => self.ret0(name, args, span, Ty::Int),
+            (Ty::Int, "abs" | "signum") => self.ret0(name, args, span, Ty::Int),
+            (Ty::Int, "is_even" | "is_odd") => self.ret0(name, args, span, Ty::Bool),
             (Ty::Int, "to_float") => self.ret0(name, args, span, Ty::Float),
             (Ty::Int | Ty::Float, "pow" | "min" | "max") => {
                 let base = r.clone();
@@ -2255,7 +2326,16 @@ impl TypeChecker {
                 self.args(name, args, vec![Val(Ty::Int), Val(Ty::Int)], span);
                 Ty::Int
             }
-            (Ty::Float, "abs" | "floor" | "ceil" | "round" | "sqrt") => self.ret0(name, args, span, Ty::Float),
+            (
+                Ty::Float,
+                "abs" | "floor" | "ceil" | "round" | "trunc" | "fract" | "sqrt" | "cbrt" | "exp" | "ln" | "log10"
+                | "log2" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "signum",
+            ) => self.ret0(name, args, span, Ty::Float),
+            (Ty::Float, "atan2" | "hypot") => {
+                self.args(name, args, vec![Val(Ty::Float)], span);
+                Ty::Float
+            }
+            (Ty::Float, "is_nan" | "is_finite") => self.ret0(name, args, span, Ty::Bool),
             (Ty::Float, "to_int") => self.ret0(name, args, span, Ty::Int),
             (Ty::Float, "clamp") => {
                 self.args(name, args, vec![Val(Ty::Float), Val(Ty::Float)], span);
@@ -2263,7 +2343,25 @@ impl TypeChecker {
             }
             (Ty::Str, "len") => self.ret0(name, args, span, Ty::Int),
             (Ty::Str, "is_empty") => self.ret0(name, args, span, Ty::Bool),
-            (Ty::Str, "upper" | "lower" | "trim" | "reversed") => self.ret0(name, args, span, Ty::Str),
+            (Ty::Str, "upper" | "lower" | "trim" | "trim_start" | "trim_end" | "reversed") => {
+                self.ret0(name, args, span, Ty::Str)
+            }
+            (
+                Ty::Str,
+                "is_numeric" | "is_alphabetic" | "is_alphanumeric" | "is_whitespace" | "is_uppercase" | "is_lowercase",
+            ) => self.ret0(name, args, span, Ty::Bool),
+            (Ty::Str, "strip_prefix" | "strip_suffix") => {
+                self.args(name, args, vec![Val(Ty::Str)], span);
+                opt(Ty::Str)
+            }
+            (Ty::Str, "split_once") => {
+                self.args(name, args, vec![Val(Ty::Str)], span);
+                opt(Ty::Tuple(vec![Ty::Str, Ty::Str]))
+            }
+            (Ty::Str, "find") => {
+                self.args(name, args, vec![Val(Ty::Str)], span);
+                opt(Ty::Int)
+            }
             (Ty::Str, "lines" | "words" | "chars") => self.ret0(name, args, span, list(Ty::Str)),
             (Ty::Str, "split") => {
                 self.args(name, args, vec![Val(Ty::Str)], span);
@@ -2408,6 +2506,45 @@ impl TypeChecker {
                 self.args(name, args, vec![Val(t.clone())], span);
                 opt(Ty::Int)
             }
+            "position" => {
+                self.args(name, args, vec![pred()], span);
+                opt(Ty::Int)
+            }
+            "flat_map" => {
+                let u = self.fresh();
+                let out = self.args(name, args, vec![Func(vec![t], list(u))], span);
+                match out.map(|o| self.resolve(&o[0])) {
+                    Some(Ty::List(inner)) => list(*inner),
+                    _ => list(Ty::Any),
+                }
+            }
+            "min_by_key" | "max_by_key" => {
+                let k = self.fresh();
+                self.args(name, args, vec![Func(vec![t.clone()], k)], span);
+                opt(t)
+            }
+            "step_by" | "truncate" => {
+                self.args(name, args, vec![Val(Ty::Int)], span);
+                if name == "truncate" {
+                    Ty::Unit
+                } else {
+                    lt
+                }
+            }
+            "chunks" | "windows" => {
+                self.args(name, args, vec![Val(Ty::Int)], span);
+                list(lt)
+            }
+            "choose" => self.ret0(name, args, span, opt(t)),
+            "retain" => {
+                self.args(name, args, vec![pred()], span);
+                Ty::Unit
+            }
+            "dedup" | "shuffle" => self.ret0(name, args, span, Ty::Unit),
+            "swap" => {
+                self.args(name, args, vec![Val(Ty::Int), Val(Ty::Int)], span);
+                Ty::Unit
+            }
             "get" => {
                 self.args(name, args, vec![Val(Ty::Int)], span);
                 opt(t)
@@ -2442,23 +2579,24 @@ impl TypeChecker {
                     None => Ty::Any,
                 }
             }
-            "sum" => {
+            "sum" | "product" => {
                 self.args(name, args, Vec::new(), span);
                 match self.resolve(&t) {
                     Ty::Int => Ty::Int,
                     Ty::Float => Ty::Float,
                     Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
                     other => {
-                        self.err(
-                            Diagnostic::error(
-                                format!(
-                                    "`.sum()` only works on lists of numbers, but this is a `List<{}>`",
-                                    self.show(&other)
-                                ),
-                                span,
-                            )
-                            .help("to join text, use `.join(\"\")`"),
+                        let mut d = Diagnostic::error(
+                            format!(
+                                "`.{name}()` only works on lists of numbers, but this is a `List<{}>`",
+                                self.show(&other)
+                            ),
+                            span,
                         );
+                        if name == "sum" && matches!(other, Ty::Str) {
+                            d = d.help("to join text, use `.join(\"\")`");
+                        }
+                        self.err(d);
                         Ty::Any
                     }
                 }

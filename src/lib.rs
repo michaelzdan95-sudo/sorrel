@@ -72,7 +72,14 @@ pub fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
 ///
 /// `path` is the file's location, used to find the modules it `use`s; it is
 /// `None` where there is no file system. Module files are added to `src`.
-pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, check_only: bool, color: bool) -> i32 {
+/// `args` is what the program's `args()` returns.
+pub fn run_source(
+    src: &mut Source,
+    path: Option<&std::path::Path>,
+    args: &[String],
+    check_only: bool,
+    color: bool,
+) -> i32 {
     let prog = match parser::parse_program(&src.text, 0) {
         Ok(p) => p,
         Err(d) => {
@@ -101,10 +108,12 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, check_only: 
         return 0;
     }
     let mut it = interp::Interp::new();
+    it.program_args = args.to_vec();
     let result = it.run_program(&prog);
     output::flush();
     match result {
         Ok(()) => 0,
+        Err(e) if e.exit.is_some() => e.exit.unwrap_or(0),
         Err(e) => {
             report(&[runtime_diag(e, src)], src, color);
             1

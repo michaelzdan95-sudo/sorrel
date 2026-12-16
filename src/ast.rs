@@ -269,7 +269,72 @@ pub struct Expr {
 #[derive(Debug, Clone)]
 pub enum StrSeg {
     Lit(String),
-    Expr(Expr),
+    /// `{x}`, or `{x:.2}` with a format spec.
+    Expr(Expr, Option<FmtSpec>),
+}
+
+/// The part after `:` in `"{x:>8.2}"`, as in Rust:
+/// `[[fill]align][+][0][width][.precision][?]`.
+#[derive(Debug, Clone, Default)]
+pub struct FmtSpec {
+    pub fill: Option<char>,
+    /// `<`, `^` or `>`.
+    pub align: Option<char>,
+    pub plus: bool,
+    pub zero: bool,
+    pub width: usize,
+    pub precision: Option<usize>,
+    /// `?`: show strings with quotes, as in error messages.
+    pub debug: bool,
+    pub span: Span,
+}
+
+impl FmtSpec {
+    /// Parse the text after the `:`. `None` if it isn't a valid spec.
+    pub fn parse(text: &str, span: Span) -> Option<FmtSpec> {
+        let mut f = FmtSpec { span, ..FmtSpec::default() };
+        let cs: Vec<char> = text.chars().collect();
+        let mut i = 0;
+        let is_align = |c: char| matches!(c, '<' | '^' | '>');
+        if cs.len() >= 2 && is_align(cs[1]) {
+            f.fill = Some(cs[0]);
+            f.align = Some(cs[1]);
+            i = 2;
+        } else if !cs.is_empty() && is_align(cs[0]) {
+            f.align = Some(cs[0]);
+            i = 1;
+        }
+        if cs.get(i) == Some(&'+') {
+            f.plus = true;
+            i += 1;
+        }
+        if cs.get(i) == Some(&'0') {
+            f.zero = true;
+            i += 1;
+        }
+        let digits = |i: &mut usize| -> Option<usize> {
+            let start = *i;
+            while cs.get(*i).is_some_and(|c| c.is_ascii_digit()) {
+                *i += 1;
+            }
+            if *i == start {
+                return None;
+            }
+            cs[start..*i].iter().collect::<String>().parse().ok()
+        };
+        if let Some(w) = digits(&mut i) {
+            f.width = w;
+        }
+        if cs.get(i) == Some(&'.') {
+            i += 1;
+            f.precision = Some(digits(&mut i)?);
+        }
+        if cs.get(i) == Some(&'?') {
+            f.debug = true;
+            i += 1;
+        }
+        (i == cs.len() && i > 0).then_some(f)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -424,7 +489,7 @@ pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
         ExprKind::Ident(n) => add(n, out),
         ExprKind::Str(segs) => {
             for s in segs {
-                if let StrSeg::Expr(x) = s {
+                if let StrSeg::Expr(x, _) = s {
                     collect_idents(x, out);
                 }
             }

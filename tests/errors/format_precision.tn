@@ -1,0 +1,3 @@
+let prices = [4.5, 2.25]
+print("prices: {prices:.2}")
+// expect: error: `.2` sets how many decimals a number shows, but this is `List<float>`

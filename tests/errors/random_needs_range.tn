@@ -1,0 +1,3 @@
+let roll = random(6)
+// expect: error: `random` expects `range` to be `Range`, but this is `int`
+// expect: `random(1..=6)` gives a number from 1 to 6

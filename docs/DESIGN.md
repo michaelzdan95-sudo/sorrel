@@ -136,6 +136,21 @@ interpolation, `.join()` and `.to_str()` use it, also for values inside
 lists, maps and options. Rust needs `impl fmt::Display` with a formatter
 argument; one method that returns text covers the common case.
 
+### A standard library you don't have to install
+
+Rust keeps randomness, time formatting and more in crates, so a first dice
+game starts with editing `Cargo.toml`. Tarn has `random(1..=6)`,
+`random_float()`, `now()`, `args()` and `write_file()` built in. Method names
+follow Rust (`trim_start`, `split_once`, `strip_prefix`, `retain`,
+`max_by_key`, `chunks`), so what you learn carries over; the differences are
+that methods work on the list directly (no `.iter()` / `.collect()`) and
+anything that might fail returns an `Option` or `Result`.
+
+Interpolated strings take Rust's format specs after a `:` (`"{x:.2}"`,
+`"{name:>10}"`), so there's no separate `format!` to learn. A spec that
+doesn't make sense for the value, like decimals on a list, is caught before
+the program runs.
+
 ### `use` loads a whole file; no `mod` or `pub`
 
 Rust needs `mod geometry;` in a parent file, `pub` on every item and a

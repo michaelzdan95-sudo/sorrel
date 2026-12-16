@@ -1,0 +1,59 @@
+// A small report: formatting numbers and text in columns, plus a
+// simulation with random numbers.
+
+struct Student {
+    name: str
+    scores: List<int>
+}
+
+impl Student {
+    fn average(self) -> float {
+        self.scores.sum().to_float() / self.scores.len().to_float()
+    }
+}
+
+fn grade(avg: float) -> str {
+    if avg >= 90.0 {
+        "A"
+    } else if avg >= 80.0 {
+        "B"
+    } else if avg >= 70.0 {
+        "C"
+    } else {
+        "D"
+    }
+}
+
+fn main() {
+    let class = [
+        Student { name: "Ada", scores: [95, 88, 92] },
+        Student { name: "Grace", scores: [78, 85, 80] },
+        Student { name: "Linus", scores: [65, 72, 70] },
+        Student { name: "Margaret", scores: [99, 97, 100] },
+    ]
+
+    // `{x:<10}` pads to 10 columns, `{x:>6.1}` right-aligns with 1 decimal.
+    print("{"name":<10}{"average":>8}  grade")
+    print("-".repeat(25))
+    for s in class {
+        let avg = s.average()
+        print("{s.name:<10}{avg:>8.1}  {grade(avg)}")
+    }
+
+    let best = class.max_by_key(|s| s.average()).unwrap()
+    print("\ntop of the class: {best.name}")
+
+    // Roll two dice 1000 times and count the totals. `seed_random` makes the
+    // rolls the same every run; leave it out for different rolls each time.
+    seed_random(2024)
+    var counts: Map<int, int> = [:]
+    for _ in 0..1000 {
+        let total = random(1..=6) + random(1..=6)
+        counts[total] = counts.get_or(total, 0) + 1
+    }
+    print("\ntwo dice, 1000 rolls:")
+    for total in 2..=12 {
+        let n = counts.get_or(total, 0)
+        print("{total:>2} {"#".repeat(n / 5)} {n}")
+    }
+}

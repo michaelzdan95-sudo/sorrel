@@ -1,0 +1,5 @@
+fn pick(lo, hi) {
+    random(lo..hi)
+}
+print(pick(5, 5))
+// expect: runtime error: `random` needs a range with something in it, but `5..5` is empty

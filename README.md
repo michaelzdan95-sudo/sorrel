@@ -134,7 +134,8 @@ impl Account {
 
 - **No semicolons.** A new line ends a statement. A line starting with `.`
   continues a method chain.
-- **String interpolation:** `"Hello, {user.name}! You have {inbox.len()} messages"`.
+- **String interpolation:** `"Hello, {user.name}! You have {inbox.len()} messages"`,
+  with Rust's format specs when you need them: `"{price:.2}"`, `"{name:<10}"`.
 - **One integer type (`int`) and one decimal type (`float`).** An `int` is
   accepted wherever a `float` is expected. Integer overflow is an error,
   never a silent wrap-around.
@@ -263,20 +264,44 @@ See [`examples/`](examples/) for complete programs and
 
 ## Built-in reference
 
-**Functions:** `print`, `input`, `read_file`, `assert`, `assert_eq`, `panic`, `type_of`
+| Function | What it does |
+| -------- | ------------ |
+| `print(a, b, ...)` | Print values separated by spaces |
+| `input(prompt)` | Read a line: `Option<str>`, `None` at the end of input |
+| `read_file(path)` / `write_file(path, text)` | `Result<str, str>` / `Result<(), str>` |
+| `args()` | The words after the file name: `tarn main.tn a b` gives `["a", "b"]` |
+| `exit(code)` | Stop the program with an exit code |
+| `random(1..=6)` / `random_float()` | A random `int` in the range / a `float` from 0 to 1 |
+| `seed_random(n)` | Make the random numbers the same on every run |
+| `now()` | Seconds since 1970, as a `float` (subtract two to time something) |
+| `assert(cond)`, `assert_eq(a, b)`, `panic(msg)` | Stop with an error |
+| `type_of(x)` | The type's name, as text |
 
 | Type     | Methods |
 | -------- | ------- |
-| `int`    | `abs pow to_float to_str min max clamp` |
-| `float`  | `abs floor ceil round sqrt pow to_int to_str min max clamp` |
-| `str`    | `len is_empty upper lower trim split lines words chars contains starts_with ends_with replace repeat reversed to_int to_float` |
-| `List`   | `len is_empty get first last contains index_of map filter find any all count fold sum min max sorted sorted_by reversed join enumerate zip take skip flatten`, and to change it: `push pop insert remove clear sort sort_by reverse extend` |
+| `int`    | `abs pow signum is_even is_odd to_float to_str min max clamp` |
+| `float`  | `abs floor ceil round trunc fract sqrt cbrt pow exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum is_nan is_finite to_int to_str min max clamp` |
+| `str`    | `len is_empty upper lower trim trim_start trim_end split split_once lines words chars contains starts_with ends_with strip_prefix strip_suffix find replace repeat reversed is_numeric is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_int to_float` |
+| `List`   | `len is_empty get first last contains index_of position map flat_map filter find any all count fold sum product min max min_by_key max_by_key sorted sorted_by reversed join enumerate zip take skip step_by chunks windows flatten choose`, and to change it: `push pop insert remove clear sort sort_by reverse extend retain dedup swap truncate shuffle` |
 | `Map`    | `len is_empty get get_or has keys values entries`, and to change it: `insert remove clear` |
 | `Option` | `is_some is_none unwrap expect unwrap_or map and_then ok_or` |
 | `Result` | `is_ok is_err unwrap expect unwrap_or map map_err ok err` |
 | `Range`  | `len contains to_list`, plus the non-changing `List` methods |
 
 Indexing: `xs[0]`, `xs[1..3]`, `text[0]`, `map["key"]`, `pair.0`.
+
+Format specs go after a `:` in `{...}`, as in Rust's `format!`:
+
+| Spec | Example | Result |
+| ---- | ------- | ------ |
+| `.N` decimals | `"{3.14159:.2}"` | `3.14` |
+| `<N` `>N` `^N` align in N columns | `"[{"ab":>4}]"` | `[  ab]` |
+| fill character | `"{"ab":*^6}"` | `**ab**` |
+| `0N` pad with zeros | `"{7:03}"` | `007` |
+| `+` always show the sign | `"{5:+}"` | `+5` |
+| `?` with quotes | `"{"hi":?}"` | `"hi"` |
+
+They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-aligned.
 
 ## How it's built
 

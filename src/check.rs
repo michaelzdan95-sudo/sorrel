@@ -502,9 +502,7 @@ impl Checker {
         out.extend(self.fns.keys().cloned());
         out.extend(self.consts.iter().cloned());
         out.extend(self.variant_owner.keys().cloned());
-        out.extend(
-            ["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"].iter().map(|s| s.to_string()),
-        );
+        out.extend(builtins::BUILTIN_FNS.iter().map(|s| s.to_string()));
         out
     }
 
@@ -733,7 +731,7 @@ impl Checker {
             }
             ExprKind::Str(segs) => {
                 for s in segs {
-                    if let StrSeg::Expr(x) = s {
+                    if let StrSeg::Expr(x, _) = s {
                         self.check_expr(x);
                     }
                 }

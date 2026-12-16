@@ -1,0 +1,3 @@
+write_file("notes.txt")
+// expect: error: `write_file` takes 2 arguments but 1 was given
+// expect: the signature is `fn write_file(path: str, text: str) -> Result<(), str>`

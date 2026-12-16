@@ -19,8 +19,8 @@ fn usage() {
         "Tarn {VERSION}: a friendly, Rust-flavored programming language
 
 usage:
-  tarn <file.tn>          run a program
-  tarn run <file.tn>      run a program
+  tarn <file.tn> [args]   run a program; `args()` returns the words after the file name
+  tarn run <file.tn> [args]
   tarn check <file.tn>    look for mistakes without running
   tarn repl               start an interactive session (also: just `tarn`)
   tarn help               show this message
@@ -34,7 +34,7 @@ fn real_main() -> i32 {
     match args.first().map(String::as_str) {
         None | Some("repl") => repl(),
         Some(cmd @ ("run" | "check")) => match args.get(1) {
-            Some(path) => run_file(path, cmd == "check"),
+            Some(path) => run_file(path, &args[2..], cmd == "check"),
             None => {
                 eprintln!("usage: tarn {cmd} <file.tn>");
                 2
@@ -48,7 +48,7 @@ fn real_main() -> i32 {
             println!("tarn {VERSION}");
             0
         }
-        Some(path) if is_tarn_file(path) => run_file(path, false),
+        Some(path) if is_tarn_file(path) => run_file(path, &args[1..], false),
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             usage();
@@ -66,7 +66,7 @@ fn use_color() -> bool {
     io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
-fn run_file(path: &str, check_only: bool) -> i32 {
+fn run_file(path: &str, program_args: &[String], check_only: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -75,7 +75,7 @@ fn run_file(path: &str, check_only: bool) -> i32 {
         }
     };
     let mut src = Source::new(path, text);
-    tarn::run_source(&mut src, Some(std::path::Path::new(path)), check_only, use_color())
+    tarn::run_source(&mut src, Some(std::path::Path::new(path)), program_args, check_only, use_color())
 }
 
 /// Is this REPL input unfinished (an open bracket or string)?
@@ -151,6 +151,12 @@ fn repl() -> i32 {
                 continue;
             }
         };
+        if let Some(ast::Stmt::Use { span, .. }) = prog.stmts.iter().find(|s| matches!(s, ast::Stmt::Use { .. })) {
+            let d = tarn::diag::Diagnostic::error("`use` doesn't work in the REPL yet", *span)
+                .help("run a file instead: `tarn main.tn`");
+            report(&[d], &src, use_color());
+            continue;
+        }
         for v in vars.iter_mut() {
             v.2 = it.var_value(&v.0);
         }
@@ -164,6 +170,7 @@ fn repl() -> i32 {
                     println!("{}", v.debug());
                 }
             }
+            Err(e) if e.exit.is_some() => return e.exit.unwrap_or(0),
             Err(e) => {
                 report(&[runtime_diag(e, &src)], &src, use_color());
             }
@@ -179,6 +186,7 @@ fn repl() -> i32 {
                 | ast::Stmt::Struct(_)
                 | ast::Stmt::Enum(_)
                 | ast::Stmt::Impl(_)
+                | ast::Stmt::Trait(_)
                 | ast::Stmt::Const { .. } => items.push(s.clone()),
                 _ => {}
             }

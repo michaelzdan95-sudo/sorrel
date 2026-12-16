@@ -6,7 +6,11 @@ const code = readFileSync(process.argv[2], "utf8");
 let inst;
 const dec = new TextDecoder();
 const { instance } = await WebAssembly.instantiate(wasm, {
-  env: { tarn_emit: (s, p, l) => (s ? process.stderr : process.stdout).write(dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l))) },
+  env: {
+    tarn_emit: (s, p, l) => (s ? process.stderr : process.stdout).write(dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l))),
+    tarn_now: () => Date.now() / 1000,
+    tarn_entropy: () => Math.random(),
+  },
 });
 inst = instance;
 const bytes = new TextEncoder().encode(code);

@@ -1,0 +1,52 @@
+// The standard library: numbers, text, lists, randomness, formatting.
+// numbers
+print(7.is_odd(), 4.is_even(), (-3).signum())
+let x = 2.0
+print("{x.sin():.4} {x.cos():.4} {x.ln():.4} {x.exp():.3} {8.0.cbrt()} {3.0.hypot(4.0)} {1.0.atan2(1.0):.4} {2.75.fract()} {-2.75.trunc()}")
+print((0.0 / 0.0).is_nan(), (1.0 / 0.0).is_finite())
+// strings
+let line = "  name = Ada Lovelace  "
+print("[{line.trim_start()}] [{line.trim_end()}]")
+match line.trim().split_once(" = ") {
+    Some((k, v)) => print("key {k:?} value {v:?}")
+    None => print("no =")
+}
+print("v1.2".strip_prefix("v"), "v1.2".strip_prefix("x"), "photo.png".strip_suffix(".png"))
+print("héllo world".find("world"), "abc".find("z"))
+print("123".is_numeric(), "12a".is_numeric(), "".is_numeric(), "abc".is_alphabetic(), "ABC".is_uppercase(), " \t".is_whitespace())
+// lists
+let xs = [3, 1, 4, 1, 5, 9, 2, 6]
+print(xs.position(|x| x > 4), xs.product(), xs.min_by_key(|x| (x - 5).abs()), xs.max_by_key(|x| x % 5))
+print(xs.flat_map(|x| [x, x * 10]).take(4))
+print(xs.chunks(3), xs.windows(3).len(), (0..10).step_by(3))
+var ys = xs
+ys.retain(|x| x != 1)
+ys.swap(0, 1)
+ys.truncate(4)
+print(ys)
+var zs = [1, 1, 2, 2, 2, 3, 1]
+zs.dedup()
+print(zs)
+// randomness
+seed_random(42)
+let a = [random(1..=6), random(1..=6), random(1..=6)]
+seed_random(42)
+let b = [random(1..=6), random(1..=6), random(1..=6)]
+assert_eq(a, b)
+assert(a.all(|r| r >= 1 and r <= 6))
+let f = random_float()
+assert(f >= 0.0 and f < 1.0)
+var deck = (1..=10).to_list()
+deck.shuffle()
+assert_eq(deck.sorted(), (1..=10).to_list())
+assert(deck.choose().is_some())
+assert([].choose().is_none())
+let t0 = now()
+assert(t0 > 1700000000.0)
+assert_eq(args(), [])
+let words = ["pear", "fig", "banana"]
+for w in words {
+    print("{w:>8}|{w.len():<3}|")
+}
+exit(0)
+print("not reached")

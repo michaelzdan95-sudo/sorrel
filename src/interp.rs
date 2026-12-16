@@ -21,6 +21,14 @@ pub struct RtError {
     pub help: Option<String>,
     /// (function name, where it was called from), innermost first.
     pub trace: Vec<(String, Span)>,
+    /// Set by `exit(code)`: not an error, the program asked to stop.
+    pub exit: Option<i32>,
+}
+
+impl RtError {
+    pub fn exit(code: i32, span: Span) -> Ctrl {
+        Ctrl::Error(Box::new(RtError { message: String::new(), span, help: None, trace: Vec::new(), exit: Some(code) }))
+    }
 }
 
 pub enum Ctrl {
@@ -33,11 +41,17 @@ pub enum Ctrl {
 pub type R<T> = Result<T, Ctrl>;
 
 pub fn rt_err<T>(message: impl Into<String>, span: Span) -> R<T> {
-    Err(Ctrl::Error(Box::new(RtError { message: message.into(), span, help: None, trace: Vec::new() })))
+    Err(Ctrl::Error(Box::new(RtError { message: message.into(), span, help: None, trace: Vec::new(), exit: None })))
 }
 
 pub fn rt_err_help<T>(message: impl Into<String>, span: Span, help: impl Into<String>) -> R<T> {
-    Err(Ctrl::Error(Box::new(RtError { message: message.into(), span, help: Some(help.into()), trace: Vec::new() })))
+    Err(Ctrl::Error(Box::new(RtError {
+        message: message.into(),
+        span,
+        help: Some(help.into()),
+        trace: Vec::new(),
+        exit: None,
+    })))
 }
 
 pub fn plural(n: usize) -> &'static str {
@@ -100,6 +114,8 @@ pub struct Interp {
     /// Does any type define its own `to_str`? (If not, printing takes a
     /// faster path.)
     custom_to_str: bool,
+    /// What `args()` returns: the words after the file name on the command line.
+    pub program_args: Vec<String>,
 }
 
 impl Default for Interp {
@@ -123,6 +139,7 @@ impl Interp {
             frames: vec![Frame { scopes: vec![Vec::new()] }],
             depth: 0,
             custom_to_str: false,
+            program_args: Vec::new(),
         };
         it.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
         it.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
@@ -195,6 +212,38 @@ impl Interp {
         let mut s = String::new();
         self.write_value(v, &mut s, false, span)?;
         Ok(s)
+    }
+
+    /// The text for `"{v:spec}"`, like `"{price:.2}"` or `"{name:>10}"`.
+    pub fn format_with(&mut self, v: &Value, spec: &FmtSpec, span: Span) -> R<String> {
+        let num = matches!(v, Value::Int(_) | Value::Float(_));
+        let mut body = match (v, spec.precision) {
+            (Value::Int(n), Some(p)) => format!("{:.p$}", *n as f64),
+            (Value::Float(f), Some(p)) => format!("{f:.p$}"),
+            (Value::Str(s), Some(p)) if !spec.debug => s.chars().take(p).collect(),
+            _ if spec.debug => v.debug(),
+            _ => self.display(v, span)?,
+        };
+        if spec.plus && num && !body.starts_with('-') {
+            body.insert(0, '+');
+        }
+        let len = body.chars().count();
+        if len >= spec.width {
+            return Ok(body);
+        }
+        let pad = spec.width - len;
+        if spec.zero && num && spec.align.is_none() {
+            let sign_len = if body.starts_with(['-', '+']) { 1 } else { 0 };
+            body.insert_str(sign_len, &"0".repeat(pad));
+            return Ok(body);
+        }
+        let fill = spec.fill.unwrap_or(' ').to_string();
+        let (left, right) = match spec.align.unwrap_or(if num { '>' } else { '<' }) {
+            '<' => (0, pad),
+            '^' => (pad / 2, pad - pad / 2),
+            _ => (pad, 0),
+        };
+        Ok(format!("{}{body}{}", fill.repeat(left), fill.repeat(right)))
     }
 
     fn custom_text(&mut self, v: &Value, span: Span) -> R<Option<String>> {
@@ -570,7 +619,12 @@ impl Interp {
                 for seg in segs {
                     match seg {
                         StrSeg::Lit(l) => s.push_str(l),
-                        StrSeg::Expr(x) => {
+                        StrSeg::Expr(x, Some(spec)) => {
+                            let v = self.eval(x)?;
+                            let t = self.format_with(&v, spec, x.span)?;
+                            s.push_str(&t);
+                        }
+                        StrSeg::Expr(x, None) => {
                             let v = self.eval(x)?;
                             if self.custom_to_str {
                                 let t = self.display(&v, x.span)?;
@@ -1590,8 +1644,11 @@ fn into_error(c: Ctrl, span: Span) -> RtError {
             span,
             help: None,
             trace: Vec::new(),
+            exit: None,
         },
-        Ctrl::Return(_) => RtError { message: "unexpected `return`".into(), span, help: None, trace: Vec::new() },
+        Ctrl::Return(_) => {
+            RtError { message: "unexpected `return`".into(), span, help: None, trace: Vec::new(), exit: None }
+        }
     }
 }
 

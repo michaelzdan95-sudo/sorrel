@@ -19,6 +19,8 @@ examples = [
     ("Errors as values: Result and ?", "examples/errors.tn"),
     ("Words: maps and closures", "examples/words.tn"),
     ("Bank: methods with var self", "examples/bank.tn"),
+    ("Traits: shared behavior", "examples/traits.tn"),
+    ("Report: formatting and random numbers", "examples/report.tn"),
     ("FizzBuzz and recursion", "examples/fizzbuzz.tn"),
     ("Mistakes: see the error messages", "playground/mistakes.tn"),
 ]

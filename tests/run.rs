@@ -46,6 +46,15 @@ fn tarn_extension_also_works() {
 }
 
 #[test]
+fn args_and_exit() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/args_exit.tn");
+    let out = Command::new(env!("CARGO_BIN_EXE_tarn")).arg(&file).args(["a", "b c"]).output().expect("failed to run tarn");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "a,b c\n");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
 fn examples_print_expected_output() {
     let mut failures = Vec::new();
     for file in files("examples") {

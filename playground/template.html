@@ -184,7 +184,7 @@ onmessage = async (e) => {
   inst = await WebAssembly.instantiate(mod, { env: { tarn_emit: (s, p, l) => {
     buf[s] += dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l));
     if (performance.now() - last > 50) flush();
-  } } });
+  }, tarn_now: () => Date.now() / 1000, tarn_entropy: () => Math.random() } });
   const x = inst.exports, src = new TextEncoder().encode(code);
   const p = x.tarn_alloc(src.length);
   new Uint8Array(x.memory.buffer, p, src.length).set(src);
