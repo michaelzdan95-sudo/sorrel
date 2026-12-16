@@ -60,7 +60,8 @@ python3 playground/build.py                # writes playground/dist/index.html
 ```
 
 The result is a single HTML file with Tarn, the examples and a phone-friendly
-editor (with syntax coloring and a Format button) inside it. Open it in any
+editor (with syntax coloring and a Format button) inside it. When the code
+has `#[test]` functions, the Check button becomes Test. Open it in any
 browser, or host it anywhere. In the browser `input()`, `read_file()`,
 `write_file()` and `use` aren't available, and recursion is limited to 350
 nested calls (a browser has a much smaller stack than a native program).

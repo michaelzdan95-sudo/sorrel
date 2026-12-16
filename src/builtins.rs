@@ -426,7 +426,18 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
                 return Ok(Value::Unit);
             }
             let extra = args.get(2).map(|m| format!(": {}", m.display())).unwrap_or_default();
-            rt_err(format!("assertion failed{extra}\n   left: {}\n  right: {}", args[0].debug(), args[1].debug()), span)
+            let message =
+                format!("assertion failed{extra}\n   left: {}\n  right: {}", args[0].debug(), args[1].debug());
+            // `87` vs `87.5`: most likely a whole-number division.
+            let fraction = |v: &Value| matches!(v, Value::Float(f) if f.fract() != 0.0);
+            match (&args[0], &args[1]) {
+                (Value::Int(_), b) | (b, Value::Int(_)) if fraction(b) => rt_err_help(
+                    message,
+                    span,
+                    "one side is a whole number: dividing two `int`s drops the remainder. Convert first, like `a.to_float() / b`",
+                ),
+                _ => rt_err(message, span),
+            }
         }
         "type_of" => {
             if args.len() != 1 {

@@ -1,0 +1,38 @@
+// Tests: mark a function with #[test], then run `tarn test testing.tn`
+// (in the playground, press Test). A normal run skips the tests.
+
+fn word_count(text: str) -> int {
+    text.words().len()
+}
+
+fn parse_score(s: str) -> Result<int, str> {
+    match s.trim().to_int() {
+        Ok(n) if n >= 0 and n <= 100 => Ok(n)
+        Ok(n) => Err("{n} is not between 0 and 100")
+        Err(_) => Err("`{s}` is not a number")
+    }
+}
+
+#[test]
+fn counts_words() {
+    assert_eq(word_count("the quick brown fox"), 4)
+    assert_eq(word_count("   "), 0)
+}
+
+// A test can return a Result, so `?` works inside it.
+#[test]
+fn parses_scores() -> Result<(), str> {
+    assert_eq(parse_score(" 42 ")?, 42)
+    assert(parse_score("150").is_err())
+    Ok(())
+}
+
+// This one fails on purpose, to show what a failure looks like.
+#[test]
+fn average_is_exact() {
+    let scores = [90, 85]
+    assert_eq(scores.sum() / scores.len(), 87.5)
+}
+
+print("{word_count("hello tarn world")} words")
+print(parse_score("x"))

@@ -22,6 +22,7 @@ examples = [
     ("Traits: shared behavior", "examples/traits.tn"),
     ("Report: formatting and random numbers", "examples/report.tn"),
     ("FizzBuzz and recursion", "examples/fizzbuzz.tn"),
+    ("Testing: #[test] functions (press Test)", "examples/testing.tn"),
     ("Mistakes: see the error messages", "playground/mistakes.tn"),
 ]
 data = [{"name": n, "code": (root / p).read_text()} for n, p in examples]

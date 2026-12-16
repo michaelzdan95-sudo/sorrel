@@ -16,4 +16,4 @@ inst = instance;
 const bytes = new TextEncoder().encode(code);
 const ptr = inst.exports.tarn_alloc(bytes.length);
 new Uint8Array(inst.exports.memory.buffer, ptr, bytes.length).set(bytes);
-process.exitCode = inst.exports.tarn_run(ptr, bytes.length, process.argv[3] === "check" ? 1 : 0);
+process.exitCode = inst.exports.tarn_run(ptr, bytes.length, { check: 1, test: 2 }[process.argv[3]] ?? 0);
