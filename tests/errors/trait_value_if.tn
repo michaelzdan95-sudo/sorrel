@@ -1,0 +1,14 @@
+trait Shape {
+    fn area(self) -> float
+}
+struct Sq {
+    s: float
+}
+impl Shape for Sq {
+    fn area(self) -> float { self.s }
+}
+fn pick(n: int) -> Shape {
+    if n > 0 { Sq { s: 3.0 } } else { "no" }
+}
+// expect: this should give `Shape`, but the `else` gives `str`
+// expect: `str` doesn't implement `Shape`

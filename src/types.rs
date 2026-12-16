@@ -126,6 +126,11 @@ enum Arg {
 
 pub struct TypeChecker {
     diags: Vec<Diagnostic>,
+    /// The type the expression about to be checked should have, when that
+    /// type involves a trait (`List<Shape>`). Set by `expr_expect` and taken
+    /// at once by `expr_inner`, so it only reaches that one expression; lists,
+    /// maps, `if`, `match` and blocks pass it on to their parts.
+    want: Option<Ty>,
     /// While above zero, errors are dropped (used when inferring a
     /// function's return type ahead of checking it for real).
     quiet: usize,
@@ -158,6 +163,7 @@ pub struct TypeChecker {
 /// earlier REPL entries; a variable's type comes from its current value.
 pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check::PreludeVar]) -> Vec<Diagnostic> {
     let mut c = TypeChecker {
+        want: None,
         diags: Vec::new(),
         quiet: 0,
         subst: Vec::new(),
@@ -469,6 +475,30 @@ impl TypeChecker {
             }
             _ => false,
         }
+    }
+
+    /// Like `join`, but when the context wants a trait type (`want`), two
+    /// different types that both fit it give that type.
+    fn join_want(&mut self, a: &Ty, b: &Ty, want: Option<&Ty>) -> Option<Ty> {
+        if let Some(w) = want {
+            if self.coerce(w, a) && self.coerce(w, b) {
+                return Some(w.clone());
+            }
+        }
+        self.join(a, b)
+    }
+
+    /// `expr`, passing on what the context wants (see `TypeChecker::want`).
+    fn expr_want(&mut self, e: &Expr, u: Use, want: Option<&Ty>) -> Ty {
+        match want {
+            Some(w) if u != Use::No => self.expr_expect(e, w),
+            _ => self.expr(e, u),
+        }
+    }
+
+    /// `block`, passing what the context wants on to its last expression.
+    fn block_want(&mut self, b: &Block, u: Use, want: Option<&Ty>) -> Ty {
+        self.block_inner(b, u, want)
     }
 
     /// The type of two branches that should agree. `None` if they don't.
@@ -785,7 +815,8 @@ impl TypeChecker {
             None => decl.name.clone(),
         };
         self.fn_stack.push(FnCtx { name: name.clone(), ret: ret.clone(), returns: Vec::new() });
-        let body_ty = self.block(&decl.body, if ret.is_some() { Use::Yes } else { Use::Soft });
+        let want = ret.clone().filter(|r| self.has_dyn(r));
+        let body_ty = self.block_want(&decl.body, if ret.is_some() { Use::Yes } else { Use::Soft }, want.as_ref());
         let ctx = self.fn_stack.pop().expect("fn ctx");
         let out = match ret {
             Some(r) => {
@@ -914,13 +945,20 @@ impl TypeChecker {
     // ---------------------------------------------------------------- statements
 
     fn block(&mut self, b: &Block, u: Use) -> Ty {
+        self.block_inner(b, u, None)
+    }
+
+    fn block_inner(&mut self, b: &Block, u: Use, want: Option<&Ty>) -> Ty {
         self.scopes.push(Vec::new());
         let mut ty = Ty::Unit;
         let mut diverges = false;
         let n = b.stmts.len();
         for (i, s) in b.stmts.iter().enumerate() {
             let last = i + 1 == n;
-            let t = self.stmt(s, if last { u } else { Use::No });
+            let t = match (s, want) {
+                (Stmt::Expr { expr, semi: false }, Some(w)) if last && u != Use::No => self.expr_expect(expr, w),
+                _ => self.stmt(s, if last { u } else { Use::No }),
+            };
             if matches!(self.resolve(&t), Ty::Never) {
                 diverges = true;
             }
@@ -1179,22 +1217,18 @@ impl TypeChecker {
 
     /// Like `expr`, but a closure learns its parameter types from `expected`.
     fn expr_expect(&mut self, e: &Expr, expected: &Ty) -> Ty {
-        if let (ExprKind::List(xs), Ty::List(el)) = (&e.kind, self.resolve(expected)) {
-            if !xs.is_empty() && matches!(self.resolve(&el), Ty::Dyn(_)) {
-                for x in xs {
-                    let xt = self.expr_expect(x, &el);
-                    if !self.coerce(&el, &xt) {
-                        let (es, xs) = (self.show(&el), self.show(&xt));
-                        let d = Diagnostic::error(format!("this list holds `{es}` values, but this is `{xs}`"), x.span)
-                            .label(format!("this is `{xs}`"));
-                        let d = self.trait_hint(d, &el, &xt);
-                        self.err(d);
-                    }
-                }
-                let t = list((*el).clone());
-                self.types_at.insert((e.span.start, e.span.end), t.clone());
-                return t;
-            }
+        let passes_on = matches!(
+            e.kind,
+            ExprKind::List(_)
+                | ExprKind::Map(_)
+                | ExprKind::If { .. }
+                | ExprKind::IfLet { .. }
+                | ExprKind::Match { .. }
+                | ExprKind::Block(_)
+        );
+        if passes_on && self.has_dyn(expected) {
+            self.want = Some(expected.clone());
+            return self.expr(e, Use::Yes);
         }
         if let ExprKind::Closure(c) = &e.kind {
             if let Ty::Fn(ps, _) = self.resolve(expected) {
@@ -1208,7 +1242,49 @@ impl TypeChecker {
         self.expr(e, Use::Yes)
     }
 
+    /// Does this type mention a trait type anywhere (`List<Map<str, Shape>>`)?
+    fn has_dyn(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Dyn(_) => true,
+            Ty::List(x) => self.has_dyn(&x),
+            Ty::Map(k, v) => self.has_dyn(&k) || self.has_dyn(&v),
+            Ty::Tuple(xs) | Ty::Adt(_, xs) => xs.iter().any(|x| self.has_dyn(x)),
+            _ => false,
+        }
+    }
+
+    /// Items of a list or map literal, checked against the type `want`
+    /// says they should have. Returns false (after reporting) on a mismatch.
+    fn want_item(&mut self, x: &Expr, want: &Ty, what: &str) {
+        let xt = self.expr_expect(x, want);
+        if !self.coerce(want, &xt) {
+            let (ws, xs) = (self.show(want), self.show(&xt));
+            let d = Diagnostic::error(format!("this {what} holds `{ws}` values, but this is `{xs}`"), x.span)
+                .label(format!("this is `{xs}`"));
+            let d = self.trait_hint(d, want, &xt);
+            self.err(d);
+        }
+    }
+
     fn expr_inner(&mut self, e: &Expr, u: Use) -> Ty {
+        let want = self.want.take();
+        match (&e.kind, want.as_ref().map(|w| self.resolve(w))) {
+            (ExprKind::List(xs), Some(Ty::List(el))) if !xs.is_empty() => {
+                for x in xs {
+                    self.want_item(x, &el, "list");
+                }
+                return list((*el).clone());
+            }
+            (ExprKind::Map(es), Some(Ty::Map(kt, vt))) if !es.is_empty() => {
+                for (k, v) in es {
+                    self.want_item(k, &kt, "map");
+                    self.want_item(v, &vt, "map");
+                }
+                return Ty::Map(kt, vt);
+            }
+            _ => {}
+        }
+        let want = want.as_ref();
         match &e.kind {
             ExprKind::Int(_) => Ty::Int,
             ExprKind::Float(_) => Ty::Float,
@@ -1353,18 +1429,18 @@ impl TypeChecker {
             ExprKind::Index(inner, idx) => self.index(inner, idx, e.span),
             ExprKind::If { cond, then, els } => {
                 self.cond(cond, "if");
-                let tt = self.block(then, u);
-                let et = els.as_ref().map(|x| (self.expr(x, u), x.span));
-                self.branches(tt, et, u, e.span)
+                let tt = self.block_want(then, u, want);
+                let et = els.as_ref().map(|x| (self.expr_want(x, u, want), x.span));
+                self.branches(tt, et, u, e.span, want)
             }
             ExprKind::IfLet { pat, value, then, els } => {
                 let vt = self.expr(value, Use::Yes);
                 self.scopes.push(Vec::new());
                 self.pattern(pat, &vt);
-                let tt = self.block(then, u);
+                let tt = self.block_want(then, u, want);
                 self.scopes.pop();
-                let et = els.as_ref().map(|x| (self.expr(x, u), x.span));
-                self.branches(tt, et, u, e.span)
+                let et = els.as_ref().map(|x| (self.expr_want(x, u, want), x.span));
+                self.branches(tt, et, u, e.span, want)
             }
             ExprKind::While { cond, body } => {
                 self.cond(cond, "while");
@@ -1411,7 +1487,7 @@ impl TypeChecker {
                 self.ret(v.as_deref(), e.span);
                 Ty::Never
             }
-            ExprKind::Block(b) => self.block(b, u),
+            ExprKind::Block(b) => self.block_want(b, u, want),
             ExprKind::Match { subject, arms } => {
                 let st = self.expr(subject, Use::Yes);
                 let mut out: Option<(Ty, Span)> = None;
@@ -1421,7 +1497,7 @@ impl TypeChecker {
                     if let Some(g) = &arm.guard {
                         self.cond(g, "if");
                     }
-                    let bt = self.expr(&arm.body, u);
+                    let bt = self.expr_want(&arm.body, u, want);
                     self.scopes.pop();
                     if u == Use::No {
                         continue;
@@ -1429,7 +1505,7 @@ impl TypeChecker {
                     out = Some(match out {
                         None => (bt, arm.body.span),
                         Some((acc, first)) => {
-                            match self.join(&acc, &bt) {
+                            match self.join_want(&acc, &bt, want) {
                                 Some(j) => (j, first),
                                 None => {
                                     if u == Use::Yes {
@@ -1474,15 +1550,22 @@ impl TypeChecker {
     }
 
     /// The type of an `if`/`else`, given each branch's type.
-    fn branches(&mut self, then: Ty, els: Option<(Ty, Span)>, u: Use, span: Span) -> Ty {
+    fn branches(&mut self, then: Ty, els: Option<(Ty, Span)>, u: Use, span: Span, want: Option<&Ty>) -> Ty {
         if u == Use::No {
             return Ty::Unit;
         }
         match els {
-            Some((et, esp)) => match self.join(&then, &et) {
+            Some((et, esp)) => match self.join_want(&then, &et, want) {
                 Some(t) => t,
                 None => {
-                    if u == Use::Yes {
+                    let then_fits = u == Use::Yes && want.is_some_and(|w| self.coerce(w, &then));
+                    if let Some(w) = want.filter(|_| then_fits) {
+                        let (ws, b) = (self.show(w), self.show(&et));
+                        let d = Diagnostic::error(format!("this should give `{ws}`, but the `else` gives `{b}`"), esp)
+                            .label(format!("this is `{b}`"));
+                        let d = self.trait_hint(d, w, &et);
+                        self.err(d);
+                    } else if u == Use::Yes {
                         let (a, b) = (self.show(&then), self.show(&et));
                         self.err(
                             Diagnostic::error(format!("`if` and `else` give different types: `{a}` and `{b}`"), esp)

@@ -1,0 +1,22 @@
+// Values of different types that share a trait, wherever the context says
+// the trait type is wanted: function results, maps, nested lists, if, match.
+trait Shape { fn area(self) -> float }
+struct Sq { s: float }
+struct Ci { r: float }
+impl Shape for Sq { fn area(self) -> float { self.s } }
+impl Shape for Ci { fn area(self) -> float { self.r } }
+fn all() -> List<Shape> { [Sq { s: 1.0 }, Ci { r: 2.0 }] }
+fn pick(n: int) -> Shape { if n > 0 { Sq { s: 3.0 } } else { Ci { r: 4.0 } } }
+fn by_name(n: str) -> Option<Shape> {
+    match n {
+        "sq" => Some(Sq { s: 5.0 })
+        "ci" => Some(Ci { r: 6.0 })
+        _ => None
+    }
+}
+let m: Map<str, Shape> = ["a": Sq { s: 1.0 }, "b": Ci { r: 1.0 }]
+let n: List<List<Shape>> = [[Sq { s: 1.0 }, Ci { r: 1.0 }]]
+let s: Shape = match 2 { 1 => Sq { s: 7.0 }, _ => { let r = 8.0
+    Ci { r: r } } }
+print(all().map(|x| x.area()), pick(1).area(), pick(0).area(), m["b"].area(), n[0][1].area(), s.area())
+if let Some(x) = by_name("ci") { print(x.area()) }

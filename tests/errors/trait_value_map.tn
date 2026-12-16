@@ -1,0 +1,11 @@
+trait Shape {
+    fn area(self) -> float
+}
+struct Sq {
+    s: float
+}
+impl Shape for Sq {
+    fn area(self) -> float { self.s }
+}
+let m: Map<str, Shape> = ["a": Sq { s: 1.0 }, "b": true]
+// expect: this map holds `Shape` values, but this is `bool`
