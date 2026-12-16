@@ -109,11 +109,16 @@ fn scan(src: &str) -> Vec<Token<'_>> {
                     while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                         i += 1;
                     }
-                    if matches!(b[i - 1], b'e' | b'E') && matches!(b.get(i), Some(b'+' | b'-')) {
+                }
+                // An exponent with a sign: `1e-5`, `2.5E+3`.
+                if !after_dot
+                    && matches!(b[i - 1], b'e' | b'E')
+                    && matches!(b.get(i), Some(b'+' | b'-'))
+                    && b.get(i + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    i += 1;
+                    while i < b.len() && b[i].is_ascii_digit() {
                         i += 1;
-                        while i < b.len() && b[i].is_ascii_digit() {
-                            i += 1;
-                        }
                     }
                 }
                 Kind::Num
@@ -263,10 +268,19 @@ fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> Stri
                 Role::ImportClose
             }
             (Kind::Punct, "<") => {
+                // `MAX<y` compares a constant; `List<int>` and `Pair<T>` name types.
+                let constant = |w: &str| w.len() > 1 && !w.chars().any(|c| c.is_lowercase());
+                let type_next = toks.get(i + 1).is_some_and(|n| {
+                    (n.kind == Kind::Word
+                        && (n.text.starts_with(|c: char| c.is_uppercase())
+                            || matches!(n.text, "int" | "float" | "str" | "bool" | "fn")))
+                        || n.text == "("
+                });
                 let generic = t.gap == 0
+                    && type_next
                     && prev.is_some_and(|(p, _)| {
                         p.kind == Kind::Word
-                            && (p.text.starts_with(|c: char| c.is_uppercase())
+                            && ((p.text.starts_with(|c: char| c.is_uppercase()) && !constant(p.text))
                                 || p.text == "impl"
                                 || (i >= 2 && toks[i - 2].text == "fn"))
                     });
@@ -424,5 +438,8 @@ pub fn format(src: &str) -> Option<String> {
         };
         key(a) == key(b)
     };
-    same(src, &out).then_some(out)
+    // Code that parsed must still parse: this catches a token split that the
+    // comparison above allows (`>=` written as `> =`) in the wrong place.
+    let parses = |s: &str| crate::parser::parse_program(s, 0).is_ok();
+    (same(src, &out) && (!parses(src) || parses(&out))).then_some(out)
 }
