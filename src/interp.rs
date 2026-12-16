@@ -9,6 +9,12 @@ use crate::diag::{suggest, Span};
 use crate::fxhash::FxMap;
 use crate::value::*;
 
+#[path = "compile.rs"]
+mod compile;
+
+/// Compiled code: see `compile`.
+pub type Code = Rc<dyn Fn(&mut Interp) -> R<Value>>;
+
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_DEPTH: usize = 5000;
 // Browsers give WebAssembly a small call stack (about 1 MB).
@@ -83,6 +89,14 @@ struct StructInfo {
     kinds: Vec<TypeKind>,
 }
 
+/// Where the parts of a method call `recv.name(args)` are in the source.
+#[derive(Clone, Copy)]
+struct MethodSpans {
+    recv: Span,
+    call: Span,
+    name: Span,
+}
+
 enum Seg {
     Field(String),
     Index(Value),
@@ -121,6 +135,9 @@ pub struct Interp {
     /// Top-level functions by the number `resolve` gave them, filled in as
     /// they're first called.
     fn_cache: Vec<Option<Rc<FnDecl>>>,
+    /// Goes up whenever definitions change (each REPL entry), so code
+    /// compiled for the old ones is compiled again.
+    generation: u64,
     /// Does any `impl` add methods to `int`, `float`, `str` or `bool`?
     prim_methods: bool,
     /// Does any type define its own `to_str`? (If not, printing takes a
@@ -155,6 +172,7 @@ impl Interp {
             top: crate::resolve::TopLevel::default(),
             depth: 0,
             fn_cache: Vec::new(),
+            generation: 0,
             custom_to_str: false,
             prim_methods: false,
             program_args: Vec::new(),
@@ -177,6 +195,7 @@ impl Interp {
     fn register_items(&mut self, stmts: &[Stmt]) {
         // A REPL entry can define a function again.
         self.fn_cache.clear();
+        self.generation += 1;
         for s in stmts {
             if let Stmt::Trait(t) = s {
                 self.traits.insert(t.name.clone(), t.clone());
@@ -381,7 +400,8 @@ impl Interp {
         self.register_items(&prog.stmts);
         self.make_top_room();
         for s in &prog.stmts {
-            match self.exec_stmt(s) {
+            let code = compile::stmt(self, s);
+            match code(self) {
                 Ok(_) => {}
                 Err(Ctrl::Return(_)) => return Ok(()),
                 Err(c) => return Err(into_error(c, prog.span)),
@@ -442,7 +462,8 @@ impl Interp {
         self.make_top_room();
         let mut last = Value::Unit;
         for s in &prog.stmts {
-            match self.exec_stmt(s) {
+            let code = compile::stmt(self, s);
+            match code(self) {
                 Ok(v) => last = v,
                 Err(Ctrl::Return(v)) => return Ok(v),
                 Err(c) => return Err(into_error(c, prog.span)),
@@ -518,7 +539,7 @@ impl Interp {
                     *self.slot_mut(*slot) = v;
                     return Ok(Value::Unit);
                 }
-                self.exec_let(pat, ty.as_ref(), value, v)
+                self.exec_let(pat, ty.as_ref(), value.span, v)
             }
             Stmt::Const { name, value, .. } => {
                 let v = self.eval(value)?;
@@ -536,14 +557,14 @@ impl Interp {
     }
 
     #[inline(never)]
-    fn exec_let(&mut self, pat: &Pattern, ty: Option<&TypeExpr>, value: &Expr, mut v: Value) -> R<Value> {
+    fn exec_let(&mut self, pat: &Pattern, ty: Option<&TypeExpr>, value_span: Span, mut v: Value) -> R<Value> {
         if let Some(t) = ty {
             v = match self.conform(v, t) {
                 Ok(v) => v,
                 Err(v) => {
                     return rt_err(
                         format!("this should be `{t}`, but it's {} `{}`", v.type_name(), v.short()),
-                        value.span,
+                        value_span,
                     )
                 }
             };
@@ -904,20 +925,7 @@ impl Interp {
             ExprKind::StructLit { name, fields, base, .. } => self.make_struct(name, fields, base.as_deref(), e.span),
             ExprKind::Unary(op, inner) => {
                 let v = self.eval(inner)?;
-                match (op, v) {
-                    (UnOp::Neg, Value::Int(n)) => match n.checked_neg() {
-                        Some(n) => Ok(Value::Int(n)),
-                        None => rt_err("integer overflow", e.span),
-                    },
-                    (UnOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
-                    (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
-                    (UnOp::Neg, v) => rt_err(format!("can't negate a `{}` value", v.type_name()), e.span),
-                    (UnOp::Not, v) => rt_err_help(
-                        format!("`not` needs a `bool`, but this is {} `{}`", v.type_name(), v.short()),
-                        e.span,
-                        "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `not xs.is_empty()`",
-                    ),
-                }
+                self.unary(*op, v, e.span)
             }
             ExprKind::Binary(BinOp::And, l, r) => {
                 if !self.eval_cond(l, "and")? {
@@ -1013,48 +1021,54 @@ impl Interp {
             ExprKind::Range { start, end, inclusive } => {
                 let a = self.eval(start)?;
                 let b = self.eval(end)?;
-                match (a, b) {
-                    (Value::Int(a), Value::Int(b)) => {
-                        // Ranges are stored with an exclusive end, which can't go past the largest int.
-                        let b = if *inclusive {
-                            match b.checked_add(1) {
-                                Some(b) => b,
-                                None => {
-                                    return rt_err_help(
-                                        "`..=` can't end at the largest `int`",
-                                        e.span,
-                                        format!("end the range one lower, or use `..{b}` and handle {b} separately"),
-                                    )
-                                }
-                            }
-                        } else {
-                            b
-                        };
-                        Ok(Value::Range(a, b))
-                    }
-                    (a, b) => rt_err(
-                        format!("ranges need whole numbers, but got {} and {}", a.type_name(), b.type_name()),
-                        e.span,
-                    ),
-                }
+                self.make_range(a, b, *inclusive, e.span)
             }
             ExprKind::Try(inner) => {
                 let v = self.eval(inner)?;
-                let Value::Enum(en) = &v else {
-                    return rt_err_help(
-                        format!("`?` only works on `Option` or `Result` values, but this is {}", v.type_name()),
-                        e.span,
-                        "`?` unwraps `Some(x)`/`Ok(x)` to `x`, and returns early with `None`/`Err(e)`",
-                    );
+                try_value(v, e.span)
+            }
+        }
+    }
+
+    fn unary(&self, op: UnOp, v: Value, span: Span) -> R<Value> {
+        match (op, v) {
+            (UnOp::Neg, Value::Int(n)) => match n.checked_neg() {
+                Some(n) => Ok(Value::Int(n)),
+                None => rt_err("integer overflow", span),
+            },
+            (UnOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
+            (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+            (UnOp::Neg, v) => rt_err(format!("can't negate a `{}` value", v.type_name()), span),
+            (UnOp::Not, v) => rt_err_help(
+                format!("`not` needs a `bool`, but this is {} `{}`", v.type_name(), v.short()),
+                span,
+                "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `not xs.is_empty()`",
+            ),
+        }
+    }
+
+    fn make_range(&self, a: Value, b: Value, inclusive: bool, span: Span) -> R<Value> {
+        match (a, b) {
+            (Value::Int(a), Value::Int(b)) => {
+                // Ranges are stored with an exclusive end, which can't go past the largest int.
+                let b = if inclusive {
+                    match b.checked_add(1) {
+                        Some(b) => b,
+                        None => {
+                            return rt_err_help(
+                                "`..=` can't end at the largest `int`",
+                                span,
+                                format!("end the range one lower, or use `..{b}` and handle {b} separately"),
+                            )
+                        }
+                    }
+                } else {
+                    b
                 };
-                match (&*en.enum_name, &*en.variant) {
-                    ("Option", "Some") | ("Result", "Ok") => Ok(en.payload[0].clone()),
-                    ("Option", "None") | ("Result", "Err") => Err(Ctrl::Return(v.clone())),
-                    _ => rt_err(
-                        format!("`?` only works on `Option` or `Result` values, but this is {}", en.enum_name),
-                        e.span,
-                    ),
-                }
+                Ok(Value::Range(a, b))
+            }
+            (a, b) => {
+                rt_err(format!("ranges need whole numbers, but got {} and {}", a.type_name(), b.type_name()), span)
             }
         }
     }
@@ -1078,20 +1092,20 @@ impl Interp {
             }
             return match self.binary(*op, lv, rv, e.span)? {
                 Value::Bool(b) => Ok(b),
-                v => self.cond_error(v, e, what),
+                v => self.cond_error(v, e.span, what),
             };
         }
         match self.eval(e)? {
             Value::Bool(b) => Ok(b),
-            v => self.cond_error(v, e, what),
+            v => self.cond_error(v, e.span, what),
         }
     }
 
     #[inline(never)]
-    fn cond_error(&self, v: Value, e: &Expr, what: &str) -> R<bool> {
+    fn cond_error(&self, v: Value, span: Span, what: &str) -> R<bool> {
         rt_err_help(
             format!("`{what}` needs `true` or `false`, but this is {} `{}`", v.type_name(), v.short()),
-            e.span,
+            span,
             "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`",
         )
     }
@@ -1452,12 +1466,11 @@ impl Interp {
                     _ => unreachable!(),
                 }))
             }
-            (Str(a), Str(b)) if op == BinOp::Add => {
-                let mut s = String::with_capacity(a.len() + b.len());
+            (Str(a), Str(b)) if op == BinOp::Add => Value::build_str(|s| {
                 s.push_str(a);
                 s.push_str(b);
-                Ok(Value::str(&s))
-            }
+                Ok(())
+            }),
             (List(a), List(b)) if op == BinOp::Add => {
                 let mut v = (**a).clone();
                 v.extend(b.iter().cloned());
@@ -1666,6 +1679,37 @@ impl Interp {
         self.call_frame(decl, owner.as_ref(), frame, span)
     }
 
+    /// A function's body, compiled the first time it's called.
+    #[inline(always)]
+    fn fn_code(&self, decl: &FnDecl) -> Code {
+        if let Some((g, c)) = &*decl.code.0.borrow() {
+            if *g == self.generation {
+                return c.clone();
+            }
+        }
+        self.compile_fn(decl)
+    }
+
+    #[inline(never)]
+    fn compile_fn(&self, decl: &FnDecl) -> Code {
+        let c: Code = Rc::from(compile::block(self, &decl.body));
+        *decl.code.0.borrow_mut() = Some((self.generation, c.clone()));
+        c
+    }
+
+    /// A closure's body, compiled the first time it's called.
+    #[inline]
+    fn closure_code(&self, decl: &Closure) -> Code {
+        if let Some((g, c)) = &*decl.code.0.borrow() {
+            if *g == self.generation {
+                return c.clone();
+            }
+        }
+        let c: Code = Rc::from(compile::expr(self, &decl.body));
+        *decl.code.0.borrow_mut() = Some((self.generation, c.clone()));
+        c
+    }
+
     /// Run `decl` with `self` (for a method) and the arguments already on the
     /// stack from `frame` on. Removes the frame afterwards.
     fn call_frame(
@@ -1699,7 +1743,8 @@ impl Interp {
                 }
             }
         }
-        let r = self.run_frame(frame, decl.nslots, span, |it| it.exec_block(&decl.body));
+        let code = self.fn_code(decl);
+        let r = self.run_frame(frame, decl.nslots, span, |it| code(it));
         let final_self = if decl.self_kind == SelfKind::Var && self.stack.len() > frame {
             Some(std::mem::replace(&mut self.stack[frame], Value::Unit))
         } else {
@@ -1708,17 +1753,55 @@ impl Interp {
         self.stack.truncate(frame);
         let v = match r? {
             Ok(v) | Err(Ctrl::Return(v)) => v,
-            Err(Ctrl::Error(mut e)) => {
-                e.trace.push((qual_name(decl, owner), span));
-                return Err(Ctrl::Error(e));
-            }
-            Err(Ctrl::Break(_)) | Err(Ctrl::Continue) => {
-                return rt_err("`break` or `continue` used outside of a loop", span)
-            }
+            Err(c) => return Err(call_failed(decl, owner, c, span)),
         };
-        let mut v = v;
+        let v = self.check_return(decl, owner, v)?;
+        Ok((v, final_self))
+    }
+
+    /// Call a function, or a method that takes `self` (not `var self`),
+    /// with `self` and the arguments already on the stack from `frame` on.
+    /// The same as `call_frame`, minus what only unusual calls need.
+    #[inline]
+    fn call_fn(&mut self, decl: &Rc<FnDecl>, owner: Option<&Rc<str>>, frame: usize, span: Span) -> R<Value> {
+        let first = frame + usize::from(decl.self_kind != SelfKind::None);
+        let mut quick = self.depth < MAX_DEPTH && decl.self_kind != SelfKind::Var;
+        for i in 0..decl.params.len() {
+            quick &= fits(decl.kinds.get(i), decl.params[i].ty.as_ref(), &mut self.stack[first + i]);
+        }
+        if !quick {
+            return self.call_frame(decl, owner, frame, span).map(|r| r.0);
+        }
+        let code = self.fn_code(decl);
+        let need = frame + decl.nslots as usize;
+        if self.stack.len() < need {
+            self.stack.resize(need, Value::Unit);
+        }
+        self.depth += 1;
+        let outer = std::mem::replace(&mut self.base, frame);
+        let r = code(self);
+        self.base = outer;
+        self.depth -= 1;
+        self.stack.truncate(frame);
+        let v = match r {
+            Ok(v) | Err(Ctrl::Return(v)) => v,
+            Err(c) => return Err(call_failed(decl, owner, c, span)),
+        };
+        self.check_return(decl, owner, v)
+    }
+
+    /// A function's result, checked against its declared return type.
+    #[inline]
+    fn check_return(&self, decl: &FnDecl, owner: Option<&Rc<str>>, mut v: Value) -> R<Value> {
+        if fits(decl.kinds.last(), decl.ret.as_ref(), &mut v) {
+            return Ok(v);
+        }
+        self.check_return_slow(decl, owner, v)
+    }
+
+    #[inline(never)]
+    fn check_return_slow(&self, decl: &FnDecl, owner: Option<&Rc<str>>, v: Value) -> R<Value> {
         let v = match &decl.ret {
-            Some(_) if fits_quickly(decl.kinds.get(decl.params.len()), &mut v) => v,
             Some(t) => match self.conform(v, t) {
                 Ok(v) => v,
                 Err(v) => {
@@ -1741,7 +1824,7 @@ impl Interp {
             },
             None => v,
         };
-        Ok((v, final_self))
+        Ok(v)
     }
 
     fn call_closure(&mut self, decl: &Rc<Closure>, captured: &[Value], args: Vec<Value>, span: Span) -> R<Value> {
@@ -1780,7 +1863,8 @@ impl Interp {
             };
             self.stack.push(a);
         }
-        let r = self.run_frame(frame, decl.nslots, span, |it| it.eval(&decl.body));
+        let code = self.closure_code(decl);
+        let r = self.run_frame(frame, decl.nslots, span, |it| code(it));
         self.stack.truncate(frame);
         match r? {
             Ok(v) | Err(Ctrl::Return(v)) => Ok(match &decl.ret {
@@ -1874,7 +1958,22 @@ impl Interp {
         for a in args {
             argv.push(self.eval(a)?);
         }
+        let spans = MethodSpans { recv: recv_e.span, call: span, name: name_span };
+        self.method_rest(place, recv, name, argv, spans)
+    }
 
+    /// The rest of a method call, once the receiver and the arguments are
+    /// known. `place` is where the receiver is stored, if it's a variable
+    /// (or part of one), so methods that change it can.
+    fn method_rest(
+        &mut self,
+        place: Option<Place>,
+        recv: Value,
+        name: &str,
+        argv: Vec<Value>,
+        spans: MethodSpans,
+    ) -> R<Value> {
+        let MethodSpans { recv: recv_span, call: span, name: name_span } = spans;
         // Trait methods implemented for a built-in type: `impl Describe for int`.
         let prim = match &recv {
             _ if !self.prim_methods => None,
@@ -1926,10 +2025,10 @@ impl Interp {
                             drop(recv);
                             // Move the value out while the method runs so it isn't shared
                             // (and therefore isn't copied when changed).
-                            let taken = std::mem::replace(self.place_mut(&p, recv_e.span, false)?, Value::Unit);
+                            let taken = std::mem::replace(self.place_mut(&p, recv_span, false)?, Value::Unit);
                             let (v, new_self) = self.call_user(&decl, Some(t.clone()), Some(taken), argv, span)?;
                             if let Some(ns) = new_self {
-                                *self.place_mut(&p, recv_e.span, false)? = ns;
+                                *self.place_mut(&p, recv_span, false)? = ns;
                             }
                             Ok(v)
                         }
@@ -1966,9 +2065,9 @@ impl Interp {
             return match place {
                 Some(p) => {
                     drop(recv);
-                    let mut taken = std::mem::replace(self.place_mut(&p, recv_e.span, false)?, Value::Unit);
+                    let mut taken = std::mem::replace(self.place_mut(&p, recv_span, false)?, Value::Unit);
                     let r = builtins::call_method_mut(self, &mut taken, name, argv, span, name_span);
-                    *self.place_mut(&p, recv_e.span, false)? = taken;
+                    *self.place_mut(&p, recv_span, false)? = taken;
                     r
                 }
                 None => {
@@ -2058,6 +2157,9 @@ impl Interp {
                     | ("bool", Value::Bool(_))
                     | ("float", Value::Float(_)) => return Ok(v),
                     ("float", Value::Int(i)) => return Ok(Value::Float(*i as f64)),
+                    // A struct or enum of exactly this type.
+                    (n, Value::Struct(s)) if same_name(&s.name, n) => return Ok(v),
+                    (n, Value::Enum(e)) if same_name(&e.enum_name, n) => return Ok(v),
                     _ => {}
                 }
             }
@@ -2084,17 +2186,30 @@ fn mentions_float(t: &TypeExpr) -> bool {
 
 /// Does `v` fit a parameter or return type of this kind? Converts an int
 /// for a `float`. `false` means "check it the slow way", not "it doesn't fit".
-#[inline]
+#[inline(always)]
 fn fits_quickly(kind: Option<&TypeKind>, v: &mut Value) -> bool {
     match (kind, &*v) {
         (Some(TypeKind::Int), Value::Int(_))
         | (Some(TypeKind::Str), Value::Str(_))
         | (Some(TypeKind::Bool), Value::Bool(_))
-        | (Some(TypeKind::Float), Value::Float(_)) => true,
+        | (Some(TypeKind::Float), Value::Float(_))
+        | (Some(TypeKind::Any), _) => true,
         (Some(TypeKind::Float), Value::Int(n)) => {
             *v = Value::Float(*n as f64);
             true
         }
+        _ => false,
+    }
+}
+
+/// `fits_quickly`, and also a struct of exactly the type `ty` names.
+#[inline(always)]
+fn fits(kind: Option<&TypeKind>, ty: Option<&TypeExpr>, v: &mut Value) -> bool {
+    if fits_quickly(kind, v) {
+        return true;
+    }
+    match (ty, &*v) {
+        (Some(TypeExpr::Name(n, args, _)), Value::Struct(s)) => args.is_empty() && same_name(&s.name, n),
         _ => false,
     }
 }
@@ -2112,11 +2227,44 @@ fn same_name(a: &str, b: &str) -> bool {
     a.iter().zip(b).all(|(x, y)| x == y)
 }
 
+/// What a call that stopped early (with an error, or a stray `break`)
+/// passes on to its caller.
+#[inline(never)]
+fn call_failed(decl: &FnDecl, owner: Option<&Rc<str>>, c: Ctrl, span: Span) -> Ctrl {
+    match c {
+        Ctrl::Error(mut e) => {
+            e.trace.push((qual_name(decl, owner), span));
+            Ctrl::Error(e)
+        }
+        Ctrl::Return(v) => Ctrl::Return(v),
+        Ctrl::Break(_) | Ctrl::Continue => match rt_err::<()>("`break` or `continue` used outside of a loop", span) {
+            Err(c) => c,
+            Ok(()) => unreachable!(),
+        },
+    }
+}
+
 /// A function's name as error messages show it: `area` or `Shape::area`.
 fn qual_name(decl: &FnDecl, owner: Option<&Rc<str>>) -> String {
     match owner {
         Some(o) => format!("{o}::{}", decl.name),
         None => decl.name.clone(),
+    }
+}
+
+/// `v?`: the value inside `Some`/`Ok`, or return early with `None`/`Err`.
+fn try_value(v: Value, span: Span) -> R<Value> {
+    let Value::Enum(en) = &v else {
+        return rt_err_help(
+            format!("`?` only works on `Option` or `Result` values, but this is {}", v.type_name()),
+            span,
+            "`?` unwraps `Some(x)`/`Ok(x)` to `x`, and returns early with `None`/`Err(e)`",
+        );
+    };
+    match (&*en.enum_name, &*en.variant) {
+        ("Option", "Some") | ("Result", "Ok") => Ok(en.payload[0].clone()),
+        ("Option", "None") | ("Result", "Err") => Err(Ctrl::Return(v.clone())),
+        _ => rt_err(format!("`?` only works on `Option` or `Result` values, but this is {}", en.enum_name), span),
     }
 }
 

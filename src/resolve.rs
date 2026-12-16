@@ -125,7 +125,7 @@ impl Resolver<'_> {
         for p in &f.params {
             scope.declare(&p.name);
         }
-        let kind = |t: Option<&TypeExpr>| t.map_or(TypeKind::Other, TypeKind::of);
+        let kind = |t: Option<&TypeExpr>| t.map_or(TypeKind::Any, TypeKind::of);
         f.kinds = f.params.iter().map(|p| kind(p.ty.as_ref())).chain([kind(f.ret.as_ref())]).collect();
         self.fns.push(scope);
         self.block(&mut f.body);

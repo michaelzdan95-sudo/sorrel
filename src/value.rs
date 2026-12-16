@@ -286,6 +286,24 @@ impl Value {
         Value::Str(Rc::from(s))
     }
 
+    /// A string built by `fill`, using a buffer kept for the purpose, so
+    /// building a string makes no copy on the way.
+    pub fn build_str<E>(fill: impl FnOnce(&mut String) -> Result<(), E>) -> Result<Value, E> {
+        thread_local! {
+            static BUF: std::cell::Cell<String> = const { std::cell::Cell::new(String::new()) };
+        }
+        // Take the buffer out while filling it: building one string can
+        // build another (to show a value), which then gets a fresh buffer.
+        let mut s = BUF.with(|b| b.take());
+        s.clear();
+        let r = fill(&mut s);
+        let v = r.map(|()| Value::str(&s));
+        if s.capacity() <= 4096 {
+            BUF.with(|b| b.set(s));
+        }
+        v
+    }
+
     pub fn list(v: Vec<Value>) -> Value {
         Value::List(Rc::new(v))
     }
@@ -372,9 +390,7 @@ impl Value {
         match self {
             Value::Unit => out.push_str("()"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Value::Int(n) => {
-                let _ = write!(out, "{n}");
-            }
+            Value::Int(n) => write_int(out, *n),
             Value::Float(f) => out.push_str(&fmt_float(*f)),
             Value::Str(s) => {
                 if quoted {
@@ -572,4 +588,23 @@ mod size {
     fn value_is_small() {
         assert_eq!(std::mem::size_of::<super::Value>(), 24);
     }
+}
+
+/// Write a whole number in decimal, without the general formatting machinery.
+pub fn write_int(out: &mut String, n: i64) {
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    let mut m = n.unsigned_abs();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (m % 10) as u8;
+        m /= 10;
+        if m == 0 {
+            break;
+        }
+    }
+    if n < 0 {
+        out.push('-');
+    }
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or_default());
 }

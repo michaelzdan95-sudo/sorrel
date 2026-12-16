@@ -113,6 +113,28 @@ pub struct FnDecl {
     /// Set by `resolve`: the `TypeKind` of each parameter's type, then of
     /// the return type, so a call can check its values quickly.
     pub kinds: Vec<TypeKind>,
+    /// Set by the interpreter when the function is first called.
+    pub code: CodeCell,
+}
+
+/// A function body turned into Rust closures by `interp::compile`, with
+/// the interpreter generation it was made in (a REPL entry that defines
+/// things again starts a new generation, and the code is made again).
+#[derive(Default)]
+pub struct CodeCell(pub std::cell::RefCell<Option<(u64, crate::interp::Code)>>);
+
+impl Clone for CodeCell {
+    /// A copy of a function starts without code: it may be changed before
+    /// it runs.
+    fn clone(&self) -> Self {
+        CodeCell::default()
+    }
+}
+
+impl std::fmt::Debug for CodeCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CodeCell")
+    }
 }
 
 /// A declared type, as far as a quick check at run time needs to know.
@@ -126,6 +148,8 @@ pub enum TypeKind {
     Float,
     /// Any other type: checked the slow way.
     Other,
+    /// No type written: anything goes.
+    Any,
 }
 
 impl TypeKind {
@@ -405,6 +429,8 @@ pub struct Closure {
     /// outside slots copied into the first slots when the closure is made.
     pub nslots: u32,
     pub captures: Vec<u32>,
+    /// Set by the interpreter when the closure is first called.
+    pub code: CodeCell,
 }
 
 #[derive(Debug, Clone)]

@@ -548,6 +548,7 @@ impl Parser {
                 test: false,
                 nslots: 0,
                 kinds: Vec::new(),
+                code: CodeCell::default(),
             });
         }
         if !self.at(&Tok::LBrace) {
@@ -571,6 +572,7 @@ impl Parser {
             test: false,
             nslots: 0,
             kinds: Vec::new(),
+            code: CodeCell::default(),
         })
     }
 
@@ -1423,6 +1425,7 @@ impl Parser {
                 span,
                 nslots: 0,
                 captures: Vec::new(),
+                code: CodeCell::default(),
             })),
             span,
         })
