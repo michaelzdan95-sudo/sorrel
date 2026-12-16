@@ -138,12 +138,13 @@ fn hash_value(v: &Value, h: &mut impl Hasher) {
     }
 }
 
+type VariantFields = std::cell::RefCell<HashMap<(Rc<str>, Rc<str>), Rc<[String]>>>;
+
 thread_local! {
     /// Field names of enum variants declared with named fields, so
     /// `Circle { radius: 2.0 }` prints that way (the value itself only
     /// stores the payload in order).
-    static VARIANT_FIELDS: std::cell::RefCell<HashMap<(Rc<str>, Rc<str>), Rc<[String]>>> =
-        std::cell::RefCell::new(HashMap::new());
+    static VARIANT_FIELDS: VariantFields = std::cell::RefCell::new(HashMap::new());
 }
 
 pub fn register_variant_fields(enum_name: &str, variant: &str, names: &[String]) {
