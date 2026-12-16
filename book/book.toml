@@ -1,0 +1,10 @@
+[book]
+title = "The Tarn Programming Language"
+authors = ["The Tarn contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+# Tarn code isn't Rust: don't offer to run it on the Rust playground.
+[output.html.playground]
+runnable = false

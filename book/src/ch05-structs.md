@@ -1,0 +1,373 @@
+# Structs
+
+A *struct* groups related values under one name, with a name for each part.
+Where a tuple says "an `int` and a `str`", a struct says "a song with a
+title and a number of plays". This chapter shows how to define structs, how
+to give them methods, and how to control the way they're printed.
+
+## Defining and creating structs
+
+`struct` lists the fields and their types, one per line (or separated by
+commas on one line):
+
+```tarn
+struct Song {
+    title: str
+    artist: str
+    plays: int
+}
+
+let song = Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
+print(song.title, "by", song.artist)
+print(song)
+```
+
+```output
+Clair de Lune by Debussy
+Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
+```
+
+To create a struct value, give a value for every field, in any order. Dot
+syntax reads a field. `print` shows the whole struct with its field names,
+which is handy while writing a program; later in this chapter we'll see how
+to choose a nicer form.
+
+When a variable has the same name as a field, you can write it once:
+
+```tarn
+struct Song {
+    title: str
+    artist: str
+    plays: int
+}
+
+let title = "Gymnopédie No. 1"
+let artist = "Satie"
+let song = Song { title, artist, plays: 0 }
+print(song.title)
+```
+
+```output
+Gymnopédie No. 1
+```
+
+Tarn checks struct values before running. Forget a field, or misspell one,
+and you'll hear about it:
+
+```tarn,error
+struct Song {
+    title: str
+    artist: str
+    plays: int
+}
+
+let song = Song { title: "Clair de Lune", artist: "Debussy" }
+print(song.tilte)
+```
+
+```output
+error: missing field `plays` in `Song`
+ --> main.tn:7:12
+  |
+7 | let song = Song { title: "Clair de Lune", artist: "Debussy" }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: every field needs a value when you create a struct
+
+error: `Song` has no field `tilte`
+ --> main.tn:8:12
+  |
+8 | print(song.tilte)
+  |            ^^^^^
+  |
+  = help: did you mean `title`?
+
+found 2 problems; nothing was run
+```
+
+## Changing fields
+
+A struct in a `var` variable can have its fields changed. In a `let`
+variable it can't, field by field or as a whole:
+
+```tarn
+struct Song {
+    title: str
+    artist: str
+    plays: int
+}
+
+var song = Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
+song.plays += 1
+print(song.plays)
+```
+
+```output
+13
+```
+
+To make a new value that's like an existing one with a few fields changed,
+copy it and change the copy. Because of the rule from Chapter 4, the
+original stays as it was:
+
+```tarn
+struct Song {
+    title: str
+    artist: str
+    plays: int
+}
+
+let original = Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
+var cover = original
+cover.artist = "Isao Tomita"
+cover.plays = 0
+
+print(original.artist, original.plays)
+print(cover.artist, cover.plays)
+```
+
+```output
+Debussy 12
+Isao Tomita 0
+```
+
+## Methods
+
+Functions that belong to a type go in an `impl` block for it. Their first
+parameter is `self`, the value the method is called on:
+
+```tarn
+struct Room {
+    name: str
+    width: float
+    length: float
+}
+
+impl Room {
+    fn area(self) -> float {
+        self.width * self.length
+    }
+
+    fn fits(self, other: Room) -> bool {
+        self.width >= other.width and self.length >= other.length
+    }
+}
+
+let hall = Room { name: "hall", width: 3, length: 8 }
+let rug = Room { name: "rug", width: 2, length: 3.5 }
+print(hall.area(), rug.area())
+print(hall.fits(rug), rug.fits(hall))
+```
+
+```output
+24.0 7.0
+true false
+```
+
+Methods keep the operations of a type next to its definition, and make
+calls read naturally: `hall.fits(rug)` instead of `fits(hall, rug)`.
+
+A method that changes its value takes `var self` instead of `self`, as
+Chapter 4 explained:
+
+```tarn
+struct Room {
+    name: str
+    width: float
+    length: float
+}
+
+impl Room {
+    fn area(self) -> float {
+        self.width * self.length
+    }
+
+    fn extend(var self, extra: float) {
+        self.length += extra
+    }
+}
+
+var kitchen = Room { name: "kitchen", width: 3, length: 4 }
+kitchen.extend(1.5)
+print(kitchen.area())
+```
+
+```output
+16.5
+```
+
+Forget the `var` and Tarn says what to change:
+
+```tarn,error
+struct Room {
+    name: str
+    width: float
+    length: float
+}
+
+impl Room {
+    fn extend(self, extra: float) {
+        self.length += extra
+    }
+}
+```
+
+```output
+error: can't change `self` in a method that takes `self`
+ --> main.tn:9:9
+  |
+9 |         self.length += extra
+  |         ^^^^^^^^^^^ this would change `self`
+  |
+  = help: make the method take `var self` instead, so it's allowed to change `self`
+
+found 1 problem; nothing was run
+```
+
+### Functions without `self`
+
+A function in an `impl` block that doesn't take `self` belongs to the type
+rather than to a value. Call it with `::`. The most common use is a `new`
+function that builds a value:
+
+```tarn
+struct Room {
+    name: str
+    width: float
+    length: float
+}
+
+impl Room {
+    fn new(name: str, width: float, length: float) -> Room {
+        Room { name, width, length }
+    }
+
+    fn square(name: str, side: float) -> Room {
+        Room::new(name, side, side)
+    }
+
+    fn area(self) -> float {
+        self.width * self.length
+    }
+}
+
+let study = Room::square("study", 3)
+print(study.name, study.area())
+```
+
+```output
+study 9.0
+```
+
+You can have as many `impl` blocks for a type as you like, and they can be
+anywhere in the file.
+
+## Choosing how a struct is printed
+
+`print(song)` shows every field. To show a struct some other way, give it a
+`to_str` method that returns a string. `print`, `"{...}"` and anything else
+that turns a value into text will use it:
+
+```tarn
+struct Money {
+    cents: int
+}
+
+impl Money {
+    fn to_str(self) -> str {
+        "${self.cents / 100}.{self.cents % 100:02}"
+    }
+}
+
+let price = Money { cents: 1999 }
+print(price)
+print("Total: {price}")
+print([Money { cents: 5 }, Money { cents: 250 }])
+```
+
+```output
+$19.99
+Total: $19.99
+[$0.05, $2.50]
+```
+
+The `:02` format spec pads the cents to two digits with zeros. To see the
+fields anyway, for example while debugging, use the `?` spec: `"{price:?}"`.
+
+## Structs inside structs
+
+A field can hold any type, including lists and other structs:
+
+```tarn
+struct Song {
+    title: str
+    seconds: int
+}
+
+struct Playlist {
+    name: str
+    songs: List<Song>
+}
+
+impl Playlist {
+    fn add(var self, title: str, seconds: int) {
+        self.songs.push(Song { title, seconds })
+    }
+
+    fn length(self) -> str {
+        let total = self.songs.map(|s| s.seconds).sum()
+        "{total / 60}:{total % 60:02}"
+    }
+}
+
+var mix = Playlist { name: "Evening", songs: [] }
+mix.add("Clair de Lune", 300)
+mix.add("Gymnopédie No. 1", 185)
+print("{mix.name}: {mix.songs.len()} songs, {mix.length()}")
+```
+
+```output
+Evening: 2 songs, 8:05
+```
+
+## Generic structs
+
+A struct can leave some of its types open, to be filled in when it's used.
+The open types are listed in angle brackets after the name:
+
+```tarn
+struct Pair<T> {
+    first: T
+    second: T
+}
+
+impl<T> Pair<T> {
+    fn swapped(self) -> Pair<T> {
+        Pair { first: self.second, second: self.first }
+    }
+}
+
+let words = Pair { first: "left", second: "right" }
+let numbers = Pair { first: 1, second: 2 }
+print(words.swapped(), numbers.swapped())
+```
+
+```output
+Pair { first: "right", second: "left" } Pair { first: 2, second: 1 }
+```
+
+Chapter 9 covers generic types and functions in more detail.
+
+## Summary
+
+- `struct Name { field: Type ... }` defines a struct; `Name { field: value }`
+  creates one, with every field given.
+- Fields are read with `.field` and changed only through a `var`.
+- To change a copy, assign it to a `var` and change that; the original
+  stays the same.
+- Methods go in `impl Name { ... }`. They take `self` to read and `var self`
+  to change. Functions without `self` are called as `Name::function()`.
+- A `to_str` method controls how a value is printed.
+
+Structs combine values that all exist together. The next chapter is about
+values that can be one of several different kinds: enums.

@@ -66,6 +66,22 @@ browser, or host it anywhere. In the browser `input()`, `read_file()`,
 `write_file()` and `use` aren't available, and recursion is limited to 350
 nested calls (a browser has a much smaller stack than a native program).
 
+## The book
+
+*The Tarn Programming Language* teaches the whole language, from a first
+program to a complete to-do app split across several files, in the style of
+the Rust book. Its source is in [`book/src/`](book/src/SUMMARY.md), one
+Markdown file per chapter.
+
+Every example in the book is run by the test suite, and the output shown
+under it must match what Tarn really prints:
+
+```sh
+cargo test --test book            # run every example in the book
+python3 book/update_outputs.py    # after a change, rewrite the outputs shown
+python3 book/build.py             # writes book/dist/index.html, a single page
+```
+
 ## What "easier" means
 
 ### 1. Errors that teach

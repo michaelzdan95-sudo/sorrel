@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Tarn Programming Language</title>
+<meta name="claude:search" content="An online book that teaches the Tarn programming language, a friendly Rust-flavored language, from first program to a complete command-line project. Readers follow fourteen chapters and three reference appendices with colored code examples and their real output, navigating from a chapter sidebar. It is laid out like an official language guide or programming handbook, opening with an illustration of a mountain lake.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0c1519);--ink:light-dark(#17222a,#e2e9ec);--muted:light-dark(#566872,#97a8b0);
+--lake:light-dark(#0b6273,#5cc6d2);--deep:#0b3440;--line:light-dark(#dce4e7,#22323a);
+--code:light-dark(#f2f6f7,#111e24);--out:light-dark(#fbfcfc,#0f191e);--side:light-dark(#f6f9fa,#0f1a1f);
+--err:light-dark(#b8322b,#ff8278);--ok:light-dark(#22743f,#6fd08f);--note:light-dark(#1f5fb4,#80b4ff);
+--k:light-dark(#0b6273,#5cc6d2);--s:light-dark(#8f4a00,#f0b36b);--n:light-dark(#1f5fb4,#8cb8ff);--t:light-dark(#7a3aa8,#cf9cf5);--c:light-dark(#6c7c85,#7d8e96);--l:light-dark(#a0225b,#f58fb8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.62 "Source Serif 4",Georgia,serif;overflow-x:clip}
+a{color:var(--lake);text-underline-offset:2px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none}
+code{font-size:.86em;background:var(--code);padding:.1em .3em;border-radius:4px;overflow-wrap:anywhere}
+pre code{background:none;padding:0}
+h1,h2,h3,.bar,.hero,nav,.lab,th,button{font-family:Archivo,"Helvetica Neue",Arial,sans-serif}
+
+/* opening band */
+.hero{background:var(--deep);color:#f2f7f8;position:relative;overflow:hidden}
+.hero .in{max-width:1240px;margin:0 auto;padding:clamp(28px,5vw,64px) max(5vw,16px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 16px;font-weight:800;letter-spacing:-.01em}
+.hero p{margin:0 0 22px;color:#c9dde2;max-width:34em}
+.hero .go{display:inline-block;background:#f2f7f8;color:var(--deep);font-weight:700;padding:12px 20px;border-radius:8px;text-decoration:none;min-height:44px}
+.hero .go:focus-visible,.hero .alt:focus-visible{outline:3px solid #8fe3ec;outline-offset:3px}
+.hero .alt{color:#f2f7f8;margin-left:14px;font-weight:500}
+.hero svg{width:100%;height:auto;display:block;border-radius:10px}
+@media(max-width:760px){.hero .in{grid-template-columns:minmax(0,1fr)}.hero svg{display:none}}
+
+/* top bar (narrow screens) */
+.bar{display:none;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px max(4vw,16px);align-items:center;gap:12px}
+.bar b{font-weight:700;font-size:15px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar button{font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--side);color:var(--ink);cursor:pointer}
+
+/* layout */
+.wrap{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:280px minmax(0,1fr);gap:clamp(24px,4vw,56px);padding:0 max(4vw,16px)}
+nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding:28px 0 40px;font-size:15px}
+nav ol,nav ul{list-style:none;margin:0;padding:0}
+nav>ol>li>a{display:flex;gap:10px;padding:7px 10px;border-radius:7px;color:var(--ink);text-decoration:none;font-weight:600;line-height:1.3}
+nav>ol>li>a .n{color:var(--muted);font-weight:500;min-width:1.4em;text-align:right}
+nav a:hover{background:var(--side)}
+nav ul{display:none;margin:2px 0 8px 2.6em;border-left:2px solid var(--line)}
+nav li.on>ul{display:block}
+nav li.on>a{background:var(--side);color:var(--lake)}
+nav ul a{display:block;padding:4px 10px;color:var(--muted);text-decoration:none;line-height:1.35;font-size:14px}
+nav ul a.here{color:var(--lake);border-left:2px solid var(--lake);margin-left:-2px}
+nav .gap{height:1px;background:var(--line);margin:12px 10px}
+main{max-width:46em;padding:28px 0 80px}
+
+@media(max-width:1000px){
+  .bar{display:flex}
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  nav{display:none;position:fixed;inset:61px 0 0 0;z-index:6;background:var(--bg);max-height:none;padding:16px max(4vw,16px) 40px;border-top:1px solid var(--line)}
+  body.open nav{display:block}
+  body.open{overflow:hidden}
+}
+
+/* chapter text */
+.chapter{padding-top:12px;border-top:1px solid var(--line);margin-top:56px}
+.chapter:first-child{border-top:0;margin-top:0}
+main h1{font-size:clamp(32px,4vw,44px);line-height:1.08;font-weight:800;margin:28px 0 20px;letter-spacing:-.01em}
+main h1 .num{display:block;font-size:15px;font-weight:600;color:var(--lake);margin-bottom:10px;letter-spacing:0}
+main h2{font-size:clamp(23px,2.6vw,28px);line-height:1.2;font-weight:700;margin:44px 0 12px}
+main h3{font-size:20px;line-height:1.25;font-weight:700;margin:32px 0 8px}
+main p,main li{max-width:40em}
+main ul,main ol{padding-left:1.4em}
+main li{margin:4px 0}
+blockquote{margin:20px 0;padding:14px 20px;border-left:4px solid var(--lake);background:var(--side);border-radius:0 8px 8px 0}
+blockquote p{margin:0}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:16px 0}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;font-weight:700;color:var(--muted)}
+.scroll{overflow-x:auto}
+
+/* code */
+.code,.out,.sh{margin:18px 0;border-radius:10px;overflow:hidden}
+.code{background:var(--code)}
+.code.bad{box-shadow:inset 3px 0 0 var(--err)}
+.lab{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:13px;color:var(--muted);padding:6px 8px 0 16px;min-height:34px}
+.lab .bad{color:var(--err);font-weight:600}
+.lab .file{font-family:"JetBrains Mono",monospace;color:var(--ink);font-weight:600}
+.lab code{font-size:12.5px}
+pre{margin:0;padding:12px 16px 16px;overflow-x:auto;font-size:14px;line-height:1.55;tab-size:4}
+.copy{font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--muted);border-radius:6px;padding:4px 10px;min-height:30px;cursor:pointer}
+.copy:hover,.copy:focus-visible{color:var(--ink);border-color:var(--lake)}
+.out{background:var(--out);border:1px solid var(--line);margin-top:-8px}
+.code+.out{border-top-left-radius:0;border-top-right-radius:0}
+.sh{background:var(--deep);color:#e4eef0}
+.sh pre{padding:14px 16px}
+.sh .p{color:#8fe3ec}
+.sh .oe{color:#ff9b93}.sh .oh{color:#8fdfa6}.sh .on{color:#9cc4ff}
+.k{color:var(--k);font-weight:600}.s{color:var(--s)}.n{color:var(--n)}.t{color:var(--t)}.c{color:var(--c);font-style:italic}.l{color:var(--l)}.a{color:var(--muted)}
+.s .in{color:var(--ink)}
+.oe{color:var(--err);font-weight:600}.oh{color:var(--ok)}.on{color:var(--note)}.og{color:var(--muted)}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:15px;padding:24px 0 48px}
+:focus-visible{outline:3px solid var(--lake);outline-offset:2px}
+@media(max-width:600px){body{font-size:16.5px}pre{font-size:13px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-size:12.5px}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="hero">
+  <div class="in">
+    <div>
+      <h1>The Tarn Programming Language</h1>
+      <p>A book for learning Tarn, a small language that keeps Rust's safety and drops the hard parts. It starts from your first program and ends with a complete command-line tool. Every example in it is run by Tarn's test suite, and the output shown is what Tarn really prints.</p>
+      <a class="go" href="#introduction">Start reading</a><a class="alt" href="#appendix-c-rust">Coming from Rust?</a>
+    </div>
+    <svg viewBox="0 0 600 380" role="img" aria-label="A small mountain lake, a tarn, below rocky peaks, with the peaks reflected in the still water">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16566a"/><stop offset="1" stop-color="#9fd0d6"/></linearGradient>
+        <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f5566"/><stop offset="1" stop-color="#082c36"/></linearGradient>
+        <clipPath id="lake"><path d="M40 262 C 120 236 470 232 568 258 C 590 300 520 352 300 356 C 110 356 18 312 40 262 Z"/></clipPath>
+      </defs>
+      <rect width="600" height="380" fill="url(#sky)"/>
+      <circle cx="470" cy="78" r="26" fill="#f4efd8" opacity=".9"/>
+      <path d="M0 230 L70 150 L120 190 L190 96 L250 170 L300 128 L360 196 L420 120 L490 182 L540 140 L600 196 L600 270 L0 270 Z" fill="#5d8590" opacity=".55"/>
+      <path d="M0 262 L60 200 L110 222 L180 120 L232 176 L262 150 L330 226 L400 150 L452 196 L520 168 L600 230 L600 280 L0 280 Z" fill="#33505a"/>
+      <path d="M180 120 L210 152 L196 150 L188 160 L172 146 L160 150 Z" fill="#eef4f5"/>
+      <path d="M400 150 L424 172 L410 170 L402 178 L390 168 L380 172 Z" fill="#eef4f5"/>
+      <path d="M180 120 L232 176 L262 150 L240 186 L200 150 Z" fill="#26404a"/>
+      <path d="M400 150 L452 196 L430 200 L404 168 Z" fill="#26404a"/>
+      <path d="M0 300 L0 262 L60 236 L120 252 L170 240 L40 290 Z" fill="#2a3f36"/>
+      <path d="M600 296 L600 250 L540 238 L480 252 L560 286 Z" fill="#2a3f36"/>
+      <path d="M40 262 C 120 236 470 232 568 258 C 590 300 520 352 300 356 C 110 356 18 312 40 262 Z" fill="url(#water)"/>
+      <g clip-path="url(#lake)" opacity=".5">
+        <path d="M0 254 L60 316 L110 294 L180 396 L232 340 L262 366 L330 290 L400 366 L452 320 L520 348 L600 286 L600 240 L0 240 Z" fill="#2b6c7a"/>
+        <path d="M180 396 L210 364 L196 366 L188 356 L172 370 L160 366 Z" fill="#cfe6ea" opacity=".7"/>
+        <path d="M400 366 L424 344 L410 346 L402 338 L390 348 L380 344 Z" fill="#cfe6ea" opacity=".7"/>
+      </g>
+      <g stroke="#bfe3e8" stroke-width="2" stroke-linecap="round" opacity=".55">
+        <path d="M140 300 H 220"/><path d="M330 318 H 440"/><path d="M230 336 H 290"/>
+      </g>
+      <path d="M0 380 L0 320 C 40 300 70 330 120 344 C 200 366 400 368 480 344 C 530 330 570 306 600 318 L600 380 Z" fill="#1d2f2a"/>
+      <path d="M86 344 l8 -34 l8 34 Z M100 350 l7 -26 l7 26 Z M500 342 l9 -38 l9 38 Z M516 348 l7 -24 l7 24 Z" fill="#14231f"/>
+    </svg>
+  </div>
+</header>
+<div class="bar"><b id="where">The Tarn Programming Language</b><button id="toc" type="button" aria-expanded="false" aria-controls="nav">Contents</button></div>
+<div class="wrap">
+  <nav id="nav" aria-label="Chapters">
+    <ol>
+{{NAV}}
+    </ol>
+  </nav>
+  <main>
+{{CHAPTERS}}
+    <footer>The Tarn Programming Language. The book's source is in the <code>book/</code> folder of the Tarn repository, and <code>python3 book/build.py</code> rebuilds this page from it.</footer>
+  </main>
+</div>
+<script>
+{
+  const body = document.body, btn = document.getElementById('toc'), nav = document.getElementById('nav');
+  const where = document.getElementById('where');
+  const items = [...nav.querySelectorAll(':scope > ol > li')];
+  // Separate the appendices from the chapters.
+  const firstApp = items.find(li => li.dataset.id.startsWith('appendix'));
+  if (firstApp) firstApp.insertAdjacentHTML('beforebegin', '<li class="gap" aria-hidden="true"></li>');
+  const setOpen = open => { body.classList.toggle('open', open); btn.setAttribute('aria-expanded', open); };
+  btn.addEventListener('click', () => setOpen(!body.classList.contains('open')));
+  nav.addEventListener('click', e => { if (e.target.closest('a')) setOpen(false); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
+
+  // Copy buttons.
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.copy');
+    if (!b) return;
+    const text = b.closest('.code').querySelector('pre').textContent;
+    navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Select and copy'; });
+    setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+  });
+
+  // Show where the reader is: the chapter and section in the sidebar.
+  const chapters = [...document.querySelectorAll('.chapter')];
+  const heads = [...document.querySelectorAll('main h2')];
+  let cur = null, curSub = null;
+  const mark = () => {
+    if (body.classList.contains('open')) return;
+    const y = 90;
+    let ch = chapters[0];
+    for (const c of chapters) if (c.getBoundingClientRect().top <= y) ch = c;
+    if (ch !== cur) {
+      cur = ch;
+      for (const li of items) li.classList.toggle('on', li.dataset.id === ch.dataset.id);
+      const h = ch.querySelector('h1');
+      where.textContent = h ? h.textContent.replace(/^Chapter \d+/, '') : '';
+      const on = nav.querySelector('li.on > a');
+      if (on && innerWidth > 1000) {
+        const r = on.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > innerHeight) on.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    let sub = null;
+    for (const h of heads) if (h.closest('.chapter') === ch && h.getBoundingClientRect().top <= y) sub = h.id;
+    if (sub !== curSub) {
+      curSub = sub;
+      for (const a of nav.querySelectorAll('ul a')) a.classList.toggle('here', a.getAttribute('href') === '#' + sub);
+    }
+  };
+  let queued = false;
+  addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; mark(); }); } }, { passive: true });
+  addEventListener('hashchange', mark);
+  mark();
+}
+</script>
+</body>
+</html>
