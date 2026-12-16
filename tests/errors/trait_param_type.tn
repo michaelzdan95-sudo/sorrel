@@ -1,0 +1,4 @@
+trait Grow { fn grow(self, by: int) -> Self }
+struct Sq { s: float }
+impl Grow for Sq { fn grow(self, by: str) -> Sq { self } }
+// expect: error: `grow` doesn't match its signature in the trait `Grow`

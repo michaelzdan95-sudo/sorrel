@@ -481,7 +481,26 @@ impl Checker {
                     self.err(d);
                 }
                 Some(t) => {
-                    if t.self_kind != m.self_kind || t.params.len() != m.params.len() {
+                    // A type left out on either side matches anything. `Self`
+                    // in the trait (stored as the trait's name) can be the
+                    // implementing type.
+                    let shown = |x: Option<&TypeExpr>, unit: bool| -> Option<String> {
+                        match x {
+                            Some(x) => Some(x.to_string()),
+                            None if unit => Some("()".to_string()),
+                            None => None,
+                        }
+                    };
+                    let same =
+                        |a: Option<&TypeExpr>, b: Option<&TypeExpr>, unit: bool| match (shown(a, unit), shown(b, unit))
+                        {
+                            (Some(x), Some(y)) => x == y || replace_word(&x, &tname, ty) == y,
+                            _ => true,
+                        };
+                    let types_match =
+                        t.params.iter().zip(&m.params).all(|(a, b)| same(a.ty.as_ref(), b.ty.as_ref(), false))
+                            && same(t.ret.as_ref(), m.ret.as_ref(), true);
+                    if t.self_kind != m.self_kind || t.params.len() != m.params.len() || !types_match {
                         self.err(
                             Diagnostic::error(
                                 format!("`{}` doesn't match its signature in the trait `{tname}`", m.name),
@@ -1527,4 +1546,20 @@ impl Checker {
             );
         }
     }
+}
+
+/// `s` with each whole-word `word` replaced by `with`.
+fn replace_word(s: &str, word: &str, with: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find(word) {
+        let before_ok = !rest[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let after = &rest[i + word.len()..];
+        let after_ok = !after.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        out.push_str(&rest[..i]);
+        out.push_str(if before_ok && after_ok { with } else { word });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }

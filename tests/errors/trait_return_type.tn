@@ -1,0 +1,5 @@
+trait Shape { fn area(self) -> float }
+struct Sq { s: float }
+impl Shape for Sq { fn area(self) -> str { "big" } }
+// expect: error: `area` doesn't match its signature in the trait `Shape`
+// expect: the trait says `fn area(self) -> float`
