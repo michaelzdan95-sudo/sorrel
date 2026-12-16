@@ -1,0 +1,31 @@
+// Field defaults and `..base`.
+struct Config {
+    host: str = "localhost"
+    port: int = 8080
+    ratio: float = 1
+    tags: List<str> = []
+    debug: bool = false
+}
+let a = Config {}
+let b = Config { port: 3000, debug: true }
+let c = Config { host: "example.com", ..b }
+print(a)
+print(b)
+print(c)
+
+// Each value gets its own copy of a default.
+var t = Config {}
+t.tags.push("x")
+print(t.tags, Config {}.tags)
+
+// `..base` copies the fields you don't set; the original doesn't change.
+struct Song { title: str, plays: int }
+let s = Song { title: "Tarn", plays: 1 }
+let more = Song { plays: s.plays + 1, ..s }
+print(more, s)
+
+// Generic structs work too.
+struct Bag<T> { items: List<T> = [], label: str = "bag" }
+let empty: Bag<int> = Bag { label: "ints" }
+let full = Bag { items: [1, 2], ..empty }
+print(empty, full)

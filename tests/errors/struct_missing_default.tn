@@ -1,0 +1,4 @@
+// expect: missing field `plays` in `Song`
+// expect: give `plays` a value, or a default in the struct: `plays: int = 0`
+struct Song { title: str, plays: int }
+print(Song { title: "x" })

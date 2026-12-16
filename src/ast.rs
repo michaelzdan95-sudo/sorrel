@@ -142,6 +142,8 @@ pub struct FieldDecl {
     pub name: String,
     pub ty: Option<TypeExpr>,
     pub span: Span,
+    /// `port: int = 8080`: used when a struct value leaves the field out.
+    pub default: Option<Expr>,
 }
 
 #[derive(Debug, Clone)]
@@ -389,6 +391,8 @@ pub enum ExprKind {
         enum_name: Option<String>,
         name: String,
         fields: Vec<(String, Expr, Span)>,
+        /// `..base` at the end: the fields not given are copied from it.
+        base: Option<Box<Expr>>,
     },
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
@@ -542,7 +546,12 @@ pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
                 collect_idents(v, out);
             }
         }
-        ExprKind::StructLit { fields, .. } => fields.iter().for_each(|(_, x, _)| collect_idents(x, out)),
+        ExprKind::StructLit { fields, base, .. } => {
+            fields.iter().for_each(|(_, x, _)| collect_idents(x, out));
+            if let Some(b) = base {
+                collect_idents(b, out);
+            }
+        }
         ExprKind::Unary(_, x)
         | ExprKind::Field(x, ..)
         | ExprKind::TupleIndex(x, ..)

@@ -1,0 +1,5 @@
+// expect: `..` copies fields from a `Song`, but this is `Album`
+struct Song { title: str, plays: int }
+struct Album { title: str, plays: int }
+let a = Album { title: "x", plays: 1 }
+print(Song { title: "y", ..a })

@@ -109,7 +109,14 @@ impl Rewriter<'_> {
             Stmt::Fn(f) => self.func(f),
             Stmt::Impl(d) => Rc::make_mut(d).methods.iter_mut().for_each(|f| self.func(f)),
             Stmt::Trait(d) => Rc::make_mut(d).methods.iter_mut().for_each(|f| self.func(f)),
-            Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => {}
+            Stmt::Struct(d) => {
+                for f in &mut Rc::make_mut(d).fields {
+                    if let Some(v) = &mut f.default {
+                        self.expr(v);
+                    }
+                }
+            }
+            Stmt::Enum(_) | Stmt::Use { .. } => {}
         }
     }
 
@@ -198,9 +205,12 @@ impl Rewriter<'_> {
                     self.expr(v);
                 }
             }
-            ExprKind::StructLit { fields, .. } => {
+            ExprKind::StructLit { fields, base, .. } => {
                 for (_, x, _) in fields.iter_mut() {
                     self.expr(x);
+                }
+                if let Some(b) = base {
+                    self.expr(b);
                 }
                 self.struct_lit(e);
             }
@@ -272,8 +282,16 @@ impl Rewriter<'_> {
 
     /// `Circle { radius: 2.0 }` becomes `Circle(2.0)`.
     fn struct_lit(&mut self, e: &mut Expr) {
-        let ExprKind::StructLit { enum_name, name, fields } = &mut e.kind else { return };
+        let ExprKind::StructLit { enum_name, name, fields, base } = &mut e.kind else { return };
         let Some((owner, names)) = self.lookup(enum_name.as_deref(), name) else { return };
+        if let Some(b) = base {
+            self.diags.push(
+                Diagnostic::error("`..` only works in struct values, not enum variants", b.span)
+                    .label("can't copy fields from here")
+                    .help(format!("give every field of `{name}` a value")),
+            );
+            return;
+        }
         let qualified = enum_name.is_some();
         let mut args: Vec<Option<Expr>> = vec![None; names.len()];
         let mut ok = true;

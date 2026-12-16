@@ -855,7 +855,20 @@ impl Checker {
                     self.check_fn(m);
                 }
             }
-            Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => {}
+            Stmt::Struct(d) => {
+                for f in &d.fields {
+                    let Some(v) = &f.default else { continue };
+                    self.check_expr(v);
+                    if !self.is_constant(v) {
+                        self.err(
+                            Diagnostic::error(format!("the default value of field `{}` must be a constant", f.name), v.span)
+                                .label("not a constant")
+                                .help(format!("use a value written out in full, like `8080`, `\"hello\"`, `[]` or `None`; to compute one, write a function like `fn new() -> {}` in `impl {}` that builds the value", d.name, d.name)),
+                        );
+                    }
+                }
+            }
+            Stmt::Enum(_) | Stmt::Use { .. } => {}
         }
     }
 
@@ -930,10 +943,15 @@ impl Checker {
                     self.check_expr(v);
                 }
             }
-            ExprKind::StructLit { enum_name, name, fields } => match enum_name {
-                Some(en) => self.check_variant_lit(en, name, fields, e.span),
-                None => self.check_struct_lit(name, fields, e.span),
-            },
+            ExprKind::StructLit { enum_name, name, fields, base } => {
+                if let Some(b) = base {
+                    self.check_expr(b);
+                }
+                match enum_name {
+                    Some(en) => self.check_variant_lit(en, name, fields, e.span),
+                    None => self.check_struct_lit(name, fields, base.is_some(), e.span),
+                }
+            }
             ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) => self.check_expr(x),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.check_expr(a);
@@ -1164,7 +1182,7 @@ impl Checker {
         self.err(d);
     }
 
-    fn check_struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)], span: Span) {
+    fn check_struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)], has_base: bool, span: Span) {
         self.check_import(name, span);
         for (_, x, _) in fields {
             self.check_expr(x);
@@ -1174,6 +1192,16 @@ impl Checker {
                 let declared: Vec<&str> = decl.fields.iter().map(|f| f.name.as_str()).collect();
                 let missing: Vec<&str> =
                     declared.iter().copied().filter(|f| !fields.iter().any(|(n, _, _)| n == f)).collect();
+                // Fields with a default value, or copied with `..base`, may be left out.
+                let required: Vec<&str> = if has_base {
+                    Vec::new()
+                } else {
+                    missing
+                        .iter()
+                        .copied()
+                        .filter(|m| decl.fields.iter().any(|f| f.name == *m && f.default.is_none()))
+                        .collect()
+                };
                 let mut seen = HashSet::new();
                 for (f, _, fsp) in fields {
                     if !seen.insert(f.clone()) {
@@ -1191,14 +1219,14 @@ impl Checker {
                         self.err(d);
                     }
                 }
-                if !missing.is_empty() {
-                    let list: Vec<String> = missing.iter().map(|m| format!("`{m}`")).collect();
+                if !required.is_empty() {
+                    let list: Vec<String> = required.iter().map(|m| format!("`{m}`")).collect();
                     self.err(
                         Diagnostic::error(
-                            format!("missing field{} {} in `{name}`", plural(missing.len()), list.join(", ")),
+                            format!("missing field{} {} in `{name}`", plural(required.len()), list.join(", ")),
                             span,
                         )
-                        .help("every field needs a value when you create a struct"),
+                        .help(default_hint(&decl, required[0])),
                     );
                 }
             }
@@ -1720,4 +1748,22 @@ pub fn arg_error(
                 .help("put the arguments without names first, in order, then the named ones")
         }
     }
+}
+
+/// "give `plays` a value, or a default in the struct: `plays: int = 0`"
+fn default_hint(decl: &StructDecl, field: &str) -> String {
+    let ty = decl.fields.iter().find(|f| f.name == field).and_then(|f| f.ty.as_ref());
+    let Some(ty) = ty else { return format!("give `{field}` a value") };
+    let shown = ty.to_string();
+    let value = match shown.split('<').next().unwrap_or("") {
+        "int" => "0",
+        "float" => "0.0",
+        "str" => "\"\"",
+        "bool" => "false",
+        "List" => "[]",
+        "Map" => "[:]",
+        "Option" => "None",
+        _ => return format!("give `{field}` a value"),
+    };
+    format!("give `{field}` a value, or a default in the struct: `{field}: {shown} = {value}`")
 }

@@ -1,0 +1,2 @@
+// expect: the default value of field `port` should be `int`, but this is `str`
+struct Config { port: int = "80" }

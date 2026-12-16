@@ -1056,8 +1056,27 @@ impl TypeChecker {
                 }
                 Ty::Unit
             }
-            // Constants were checked first; types have nothing to check.
-            Stmt::Const { .. } | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => Ty::Unit,
+            Stmt::Struct(d) => {
+                let gen = Self::any_generics(&d.generics);
+                for f in &d.fields {
+                    let (Some(v), Some(t)) = (&f.default, &f.ty) else { continue };
+                    let ft = self.lower(t, &gen);
+                    let vt = self.expr_expect(v, &ft);
+                    if !self.coerce(&ft, &vt) {
+                        let (fs, vs) = (self.show(&ft), self.show(&vt));
+                        let diag = Diagnostic::error(
+                            format!("the default value of field `{}` should be `{fs}`, but this is `{vs}`", f.name),
+                            v.span,
+                        )
+                        .label(format!("this is `{vs}`"));
+                        let diag = self.with_hint(diag, &ft, &vt);
+                        self.err(diag);
+                    }
+                }
+                Ty::Unit
+            }
+            // Constants were checked first; enums have nothing to check.
+            Stmt::Const { .. } | Stmt::Enum(_) | Stmt::Use { .. } => Ty::Unit,
         }
     }
 
@@ -1481,7 +1500,7 @@ impl TypeChecker {
                 Ty::Map(Box::new(kt), Box::new(vt))
             }
             ExprKind::Tuple(xs) => Ty::Tuple(xs.iter().map(|x| self.expr(x, Use::Yes)).collect()),
-            ExprKind::StructLit { name, fields, .. } => self.struct_lit(name, fields),
+            ExprKind::StructLit { name, fields, base, .. } => self.struct_lit(name, fields, base.as_deref()),
             ExprKind::Unary(UnOp::Neg, x) => {
                 let t = self.expr(x, Use::Yes);
                 match self.resolve(&t) {
@@ -3090,10 +3109,13 @@ impl TypeChecker {
         }
     }
 
-    fn struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)]) -> Ty {
+    fn struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)], base: Option<&Expr>) -> Ty {
         let Some(info) = self.structs.get(name) else {
             for (_, x, _) in fields {
                 self.expr(x, Use::Yes);
+            }
+            if let Some(b) = base {
+                self.expr(b, Use::Yes);
             }
             return Ty::Any;
         };
@@ -3114,6 +3136,16 @@ impl TypeChecker {
                         .label(format!("this is `{xs}`"));
                 let d = self.with_hint(d, &ft, &xt);
                 self.err(d);
+            }
+        }
+        if let Some(b) = base {
+            let bt = self.expr_expect(b, &adt);
+            if !self.coerce(&adt, &bt) {
+                let (want, got) = (self.show(&adt), self.show(&bt));
+                self.err(
+                    Diagnostic::error(format!("`..` copies fields from a `{want}`, but this is `{got}`"), b.span)
+                        .label(format!("this is `{got}`")),
+                );
             }
         }
         adt

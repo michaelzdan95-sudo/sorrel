@@ -1,8 +1,0 @@
-struct S {
-    title: str
-    plays: int
-}
-let a = S { title: "x", plays: 1 }
-let b = S { plays: 5, ..a }
-// expect: Tarn doesn't have `..` in struct values
-// expect: `var new = a` then `new.plays = ...`

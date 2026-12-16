@@ -1,0 +1,4 @@
+// expect: `..` must come last in a struct value
+struct Song { title: str, plays: int }
+let s = Song { title: "x", plays: 1 }
+print(Song { ..s, plays: 2 })

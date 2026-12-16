@@ -718,7 +718,7 @@ impl Interp {
                 }
                 Ok(Value::tuple(out))
             }
-            ExprKind::StructLit { name, fields, .. } => self.make_struct(name, fields, e.span),
+            ExprKind::StructLit { name, fields, base, .. } => self.make_struct(name, fields, base.as_deref(), e.span),
             ExprKind::Unary(op, inner) => {
                 let v = self.eval(inner)?;
                 match (op, v) {
@@ -968,23 +968,45 @@ impl Interp {
         rt_err(format!("can't find a type named `{ty}`"), span)
     }
 
-    fn make_struct(&mut self, name: &str, fields: &[(String, Expr, Span)], span: Span) -> R<Value> {
+    fn make_struct(
+        &mut self,
+        name: &str,
+        fields: &[(String, Expr, Span)],
+        base: Option<&Expr>,
+        span: Span,
+    ) -> R<Value> {
         let Some(decl) = self.structs.get(name).cloned() else {
             return rt_err(format!("can't find a struct named `{name}`"), span);
         };
-        for (fname, _, fsp) in fields {
-            if !decl.fields.iter().any(|f| &f.name == fname) {
+        // Fields run in the order written, then `..base`.
+        let mut given: Vec<Option<(Value, Span)>> = vec![None; decl.fields.len()];
+        for (fname, expr, fsp) in fields {
+            let Some(i) = decl.fields.iter().position(|f| &f.name == fname) else {
                 return rt_err(format!("`{name}` has no field `{fname}`"), *fsp);
-            }
-        }
-        let mut vals = Vec::with_capacity(decl.fields.len());
-        for f in &decl.fields {
-            let Some((_, expr, _)) = fields.iter().find(|(n, _, _)| n == &f.name) else {
-                return rt_err(format!("missing field `{}` in `{name}`", f.name), span);
             };
-            let mut v = self.eval(expr)?;
-            if let Some(t) = &f.ty {
-                v = match self.conform(v, t) {
+            given[i] = Some((self.eval(expr)?, expr.span));
+        }
+        let base = match base {
+            Some(b) => match self.eval(b)? {
+                Value::Struct(s) if &*s.name == name => Some(s),
+                other => {
+                    return rt_err(format!("`..` copies fields from a `{name}`, but got {}", other.type_name()), b.span)
+                }
+            },
+            None => None,
+        };
+        let mut vals = Vec::with_capacity(decl.fields.len());
+        for (i, f) in decl.fields.iter().enumerate() {
+            let (v, vspan) = match given[i].take() {
+                Some(g) => g,
+                None => match (&base, &f.default) {
+                    (Some(b), _) => (b.fields[i].1.clone(), span),
+                    (None, Some(d)) => (self.eval(d)?, d.span),
+                    (None, None) => return rt_err(format!("missing field `{}` in `{name}`", f.name), span),
+                },
+            };
+            let v = match &f.ty {
+                Some(t) => match self.conform(v, t) {
                     Ok(v) => v,
                     Err(v) => {
                         return rt_err(
@@ -994,11 +1016,12 @@ impl Interp {
                                 v.type_name(),
                                 v.short()
                             ),
-                            expr.span,
+                            vspan,
                         )
                     }
-                };
-            }
+                },
+                None => v,
+            };
             vals.push((Rc::from(f.name.as_str()), v));
         }
         Ok(Value::Struct(Rc::new(StructVal { name: name.into(), fields: vals })))

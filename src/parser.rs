@@ -663,7 +663,8 @@ impl Parser {
         while !self.eat(&Tok::RBrace) {
             let (fname, fsp) = self.expect_ident("a field name")?;
             let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
-            fields.push(FieldDecl { name: fname, ty, span: fsp });
+            let default = if self.eat(&Tok::Eq) { Some(self.parse_expr()?) } else { None };
+            fields.push(FieldDecl { name: fname, ty, span: fsp, default });
             if !self.eat(&Tok::Comma) && !self.at(&Tok::Newline) && !self.at(&Tok::RBrace) {
                 return Err(self.unexpected("`,` or a new line"));
             }
@@ -1301,21 +1302,21 @@ impl Parser {
         self.expect(&Tok::LBrace, "`{`")?;
         let old = std::mem::replace(&mut self.no_struct, false);
         let mut fields = Vec::new();
+        let mut base = None;
         self.skip_newlines();
         while !self.at(&Tok::RBrace) {
             if self.at(&Tok::DotDot) {
-                let start = self.span();
+                // `..base` copies the remaining fields from another value.
                 self.advance();
-                let base = match self.peek() {
-                    Tok::Ident(b) => b.clone(),
-                    _ => "other".into(),
-                };
-                let set = fields.first().map_or("field".to_string(), |(f, _, _): &(String, Expr, Span)| f.clone());
-                return Err(Diagnostic::error("Tarn doesn't have `..` in struct values", start.to(self.span()))
-                    .label("copying the other fields this way isn't supported")
-                    .help(format!(
-                        "copy the value and change what differs: `var new = {base}` then `new.{set} = ...` (`{base}` itself won't change)"
-                    )));
+                base = Some(Box::new(self.parse_expr()?));
+                self.eat(&Tok::Comma);
+                self.skip_newlines();
+                if !self.at(&Tok::RBrace) {
+                    return Err(Diagnostic::error("`..` must come last in a struct value", self.span())
+                        .label("a field after `..`")
+                        .help("list the fields you set first, then `..other` to copy the rest"));
+                }
+                break;
             }
             let (fname, fsp) = self.expect_ident("a field name")?;
             let value = if self.eat(&Tok::Colon) {
@@ -1331,7 +1332,7 @@ impl Parser {
         }
         let end = self.advance();
         self.no_struct = old;
-        Ok(Expr { kind: ExprKind::StructLit { enum_name, name, fields }, span: sp.to(end) })
+        Ok(Expr { kind: ExprKind::StructLit { enum_name, name, fields, base }, span: sp.to(end) })
     }
 
     fn parse_closure(&mut self) -> PResult<Expr> {

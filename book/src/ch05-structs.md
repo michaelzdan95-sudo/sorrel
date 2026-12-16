@@ -72,7 +72,7 @@ error: missing field `plays` in `Song`
 7 | let song = Song { title: "Clair de Lune", artist: "Debussy" }
   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = help: every field needs a value when you create a struct
+  = help: give `plays` a value, or a default in the struct: `plays: int = 0`
 
 error: `Song` has no field `tilte`
  --> main.tn:8:12

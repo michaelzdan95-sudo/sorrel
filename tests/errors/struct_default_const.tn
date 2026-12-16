@@ -1,0 +1,4 @@
+// expect: the default value of field `id` must be a constant
+// expect: write a function like `fn new() -> User` in `impl User`
+fn next_id() -> int { 1 }
+struct User { id: int = next_id() }

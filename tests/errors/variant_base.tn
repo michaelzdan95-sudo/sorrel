@@ -1,0 +1,4 @@
+// expect: `..` only works in struct values, not enum variants
+enum Shape { Rect { w: int, h: int } }
+let r = Shape::Rect { w: 1, h: 2 }
+print(Shape::Rect { w: 5, ..r })
