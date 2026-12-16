@@ -828,7 +828,7 @@ impl Checker {
                     self.err(
                         Diagnostic::error("this pattern might not match", pat.span)
                             .label("`let` patterns must always match")
-                            .help("use `if let` or `match` to handle values that might not have this shape"),
+                            .help("add an `else` that leaves when it doesn't match (`let ... else { return }`), or use `if let` or `match`"),
                     );
                 }
                 let mut binds = Vec::new();

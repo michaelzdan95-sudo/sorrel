@@ -1,0 +1,23 @@
+// `let ... else`: bind names from a pattern, or leave.
+fn first_word(s: str) -> str {
+    let Some(w) = s.words().first() else {
+        return "(empty)"
+    }
+    w.upper()
+}
+
+fn split_pair(s: str) -> Result<(str, int), str> {
+    let Some((k, v)) = s.split_once("=") else { return Err("no = in {s}") }
+    let Ok(n) = v.to_int() else { return Err("not a number: {v}") }
+    Ok((k, n))
+}
+
+print(first_word("hi there"), first_word("  "))
+print(split_pair("a=1"), split_pair("a"), split_pair("a=x"))
+for s in ["1", "x", "3"] {
+    let Ok(n) = s.to_int() else { continue }
+    print(n)
+}
+var Some(count) = Some(1) else { panic("none") }
+count += 1
+print(count)

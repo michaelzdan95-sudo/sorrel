@@ -364,7 +364,65 @@ impl Parser {
         }
         self.advance();
         let value = self.parse_expr()?;
+        if self.at(&Tok::Else) {
+            return self.parse_let_else(kw, pat, mutable, ty, value);
+        }
         Ok(Stmt::Let { span: kw.to(value.span), pat, mutable, ty, value })
+    }
+
+    /// `let Some(x) = value else { return }` becomes
+    /// `let x = match value { Some(x) => x, _ => { return } }`, with a tuple
+    /// for several names.
+    fn parse_let_else(
+        &mut self,
+        kw: Span,
+        pat: Pattern,
+        mutable: bool,
+        ty: Option<TypeExpr>,
+        value: Expr,
+    ) -> PResult<Stmt> {
+        let else_sp = self.advance();
+        if let Some(t) = ty {
+            return Err(Diagnostic::error("`let ... else` can't have a type after the pattern", t.span()).help(
+                "the pattern's names get their types from the value; to check them, add a type to a separate `let`",
+            ));
+        }
+        if !self.at(&Tok::LBrace) {
+            return Err(Diagnostic::error("`let ... else` needs a block after `else`", self.span())
+                .label("expected `{` here")
+                .help("for example: `let Some(x) = value else { return }`"));
+        }
+        let block = self.parse_block()?;
+        if !leaves(&block) {
+            return Err(Diagnostic::error("the `else` block of a `let ... else` must leave", block.span)
+                .label("this block carries on")
+                .help("end it with `return`, `break`, `continue` or `panic(...)`, since there's no value for the names in the pattern"));
+        }
+        let span = kw.to(block.span);
+        let mut binds = Vec::new();
+        pat.bindings(&mut binds);
+        let psp = pat.span;
+        let ident = |n: &str| Expr { kind: ExprKind::Ident(n.to_string()), span: psp };
+        let bind = |n: &str| Pattern { kind: PatKind::Bind(n.to_string(), mutable), span: psp };
+        let (outer, result) = match binds.len() {
+            0 => (Pattern { kind: PatKind::Wild, span: psp }, Expr { kind: ExprKind::Unit, span: psp }),
+            1 => (bind(&binds[0].0), ident(&binds[0].0)),
+            _ => (
+                Pattern { kind: PatKind::Tuple(binds.iter().map(|(n, _)| bind(n)).collect()), span: psp },
+                Expr { kind: ExprKind::Tuple(binds.iter().map(|(n, _)| ident(n)).collect()), span: psp },
+            ),
+        };
+        let bspan = block.span;
+        let arms = vec![
+            Arm { pat, guard: None, body: result },
+            Arm {
+                pat: Pattern { kind: PatKind::Wild, span: else_sp },
+                guard: None,
+                body: Expr { kind: ExprKind::Block(block), span: bspan },
+            },
+        ];
+        let value = Expr { kind: ExprKind::Match { subject: Box::new(value), arms }, span };
+        Ok(Stmt::Let { span, pat: outer, mutable, ty: None, value })
     }
 
     fn parse_generics(&mut self) -> PResult<Vec<String>> {
@@ -1615,4 +1673,17 @@ fn spec_colon(code: &str) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+/// Does this block always leave (by `return`, `break`, `continue`, `panic`
+/// or `exit`) instead of finishing with a value?
+fn leaves(b: &Block) -> bool {
+    let Some(Stmt::Expr { expr, .. }) = b.stmts.last() else { return false };
+    match &expr.kind {
+        ExprKind::Return(_) | ExprKind::Break(_) | ExprKind::Continue => true,
+        ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Ident(n) if n == "panic" || n == "exit"),
+        ExprKind::Block(inner) => leaves(inner),
+        ExprKind::If { then, els: Some(e), .. } => leaves(then) && matches!(&e.kind, ExprKind::Block(b) if leaves(b)),
+        _ => false,
+    }
 }

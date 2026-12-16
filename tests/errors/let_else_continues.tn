@@ -1,0 +1,3 @@
+let Some(v) = Some(1) else { print("none") }
+// expect: error: the `else` block of a `let ... else` must leave
+// expect: end it with `return`, `break`, `continue` or `panic(...)`
