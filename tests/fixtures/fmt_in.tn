@@ -50,3 +50,8 @@ const MAX = 10
 let tiny = 1e-5
 if MAX<tiny and tiny>=2E+3 { print("big") }
 use lib::palette::{ Color,mix }
+
+struct Team {
+    members: List<str>
+        lead: str
+}

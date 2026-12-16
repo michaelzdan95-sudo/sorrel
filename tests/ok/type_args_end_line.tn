@@ -2,8 +2,8 @@
 // next line.
 struct Game {
     players: List<str>
-        scores: Map<str, List<int>>
-        turn: int
+    scores: Map<str, List<int>>
+    turn: int
 }
 
 enum Shape {

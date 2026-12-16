@@ -250,8 +250,10 @@ fn ends_value(t: &Token, role: Role) -> bool {
     }
 }
 
-/// Lay out one line of tokens (no newlines in it).
-fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> String {
+/// Lay out one line of tokens (no newlines in it). Also says whether the
+/// line ends by closing type arguments (`players: List<Player>`), which
+/// isn't a `>` comparison waiting for the next line.
+fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> (String, bool) {
     let mut out = String::new();
     let mut roles: Vec<Role> = Vec::with_capacity(toks.len());
     let mut import = false;
@@ -323,7 +325,13 @@ fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> Stri
             out.push_str(t.text);
         }
     }
-    out
+    let ends_type = toks
+        .iter()
+        .zip(&roles)
+        .rev()
+        .find(|(t, _)| t.kind != Kind::Comment)
+        .is_some_and(|(_, r)| *r == Role::GenericClose);
+    (out, ends_type)
 }
 
 fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
@@ -379,6 +387,7 @@ pub fn format(src: &str) -> Option<String> {
     let mut pipes = false;
     let mut blank_pending = false;
     let mut prev_last: Option<Token> = None;
+    let mut prev_ends_type = false;
     for line in lines {
         if line.is_empty() {
             blank_pending = true;
@@ -393,7 +402,7 @@ pub fn format(src: &str) -> Option<String> {
             let first = &line[0];
             // A method chain, or an expression continued from the line before.
             let continues = (first.kind == Kind::Punct && first.text == ".")
-                || prev_last.as_ref().is_some_and(|p| is_binary(p) || p.text == "=>");
+                || (!prev_ends_type && prev_last.as_ref().is_some_and(|p| is_binary(p) || p.text == "=>"));
             base + usize::from(continues)
         };
         let after_open = prev_last.as_ref().is_some_and(|p| is_open(p));
@@ -403,7 +412,8 @@ pub fn format(src: &str) -> Option<String> {
         blank_pending = false;
         out.push_str(&"    ".repeat(indent));
         generics.clear();
-        out.push_str(&layout_line(line, &mut generics, &mut pipes));
+        let (text, ends_type) = layout_line(line, &mut generics, &mut pipes);
+        out.push_str(&text);
         out.push('\n');
         // Brackets opened on this line indent the lines inside by one level,
         // however many open at once (`foo(|x| {`).
@@ -415,6 +425,7 @@ pub fn format(src: &str) -> Option<String> {
             }
         }
         prev_last = line.iter().rev().find(|t| t.kind != Kind::Comment).cloned().or(prev_last);
+        prev_ends_type = ends_type;
         pipes = false;
     }
     let same = |a: &str, b: &str| {
