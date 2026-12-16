@@ -357,18 +357,20 @@ impl Interp {
         }
         if let Some(main) = self.fns.get("main").cloned() {
             match self.call_user(&main, None, None, Vec::new(), main.span) {
-                // Like Rust: `main` returning `Err(e)` reports `e` and fails.
+                // Like Rust: `main` returning `Err(e)` shows `e` and fails. It's
+                // a message for whoever runs the program, so no source snippet.
                 Ok((Value::Enum(e), _)) if &*e.enum_name == "Result" && &*e.variant == "Err" => {
                     let shown = match e.payload.first() {
                         Some(v) => self.display(v, main.span).map_err(|c| into_error(c, main.span))?,
                         None => String::new(),
                     };
+                    crate::output::err(&format!("error: {shown}\n"));
                     return Err(RtError {
-                        message: shown,
+                        message: String::new(),
                         span: main.span,
-                        help: Some("`main` returned this error".into()),
+                        help: None,
                         trace: Vec::new(),
-                        exit: None,
+                        exit: Some(1),
                     });
                 }
                 Ok(_) => {}

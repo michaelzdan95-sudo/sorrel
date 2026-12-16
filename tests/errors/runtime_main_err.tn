@@ -3,5 +3,4 @@ fn main() -> Result<(), str> {
     print(n)
     Ok(())
 }
-// expect: runtime error: "x" is not a whole number
-// expect: `main` returned this error
+// expect: error: "x" is not a whole number
