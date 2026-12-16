@@ -1,0 +1,3 @@
+let xs = [1, 2]
+print(xs.map(|(a, b)| a))
+// expect: error: this pattern matches a tuple, but the value is `int`

@@ -1121,8 +1121,23 @@ impl Parser {
     fn parse_closure(&mut self) -> PResult<Expr> {
         let sp = self.advance();
         let mut params = Vec::new();
+        // `|(a, b)| ...` destructures its argument: it becomes
+        // `|arg| { let (a, b) = arg; ... }`.
+        let mut destructure: Vec<(Pattern, String)> = Vec::new();
         if !self.eat(&Tok::Pipe) {
             loop {
+                if self.at(&Tok::LParen) {
+                    let pat = self.parse_pattern_single(false)?;
+                    let name = format!("(argument {})", params.len() + 1);
+                    let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
+                    params.push(Param { name: name.clone(), ty, mutable: false, span: pat.span });
+                    destructure.push((pat, name));
+                    if self.eat(&Tok::Comma) {
+                        continue;
+                    }
+                    self.expect(&Tok::Pipe, "`|` to end the closure's parameters")?;
+                    break;
+                }
                 let mutable = self.eat(&Tok::Var);
                 let (name, psp) = self.expect_ident("a parameter name")?;
                 let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
@@ -1137,7 +1152,25 @@ impl Parser {
         let old = std::mem::replace(&mut self.no_struct, false);
         let body = self.parse_expr();
         self.no_struct = old;
-        let body = body?;
+        let mut body = body?;
+        if !destructure.is_empty() {
+            let bspan = body.span;
+            let mut stmts: Vec<Stmt> = destructure
+                .into_iter()
+                .map(|(pat, name)| {
+                    let pspan = pat.span;
+                    Stmt::Let {
+                        pat,
+                        mutable: false,
+                        ty: None,
+                        value: Expr { kind: ExprKind::Ident(name), span: pspan },
+                        span: pspan,
+                    }
+                })
+                .collect();
+            stmts.push(Stmt::Expr { expr: body, semi: false });
+            body = Expr { kind: ExprKind::Block(Block { stmts, span: bspan }), span: bspan };
+        }
         let span = sp.to(body.span);
         let mut free = Vec::new();
         collect_idents(&body, &mut free);

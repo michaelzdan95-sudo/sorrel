@@ -1,0 +1,102 @@
+// Things the type checker must accept.
+struct Pair<A, B> { a: A, b: B }
+enum Tree<T> { Leaf, Node(Tree<T>, T, Tree<T>) }
+
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> { Pair { a: p.b, b: p.a } }
+
+fn insert(t: Tree<int>, x: int) -> Tree<int> {
+    match t {
+        Leaf => Node(Leaf, x, Leaf),
+        Node(l, v, r) => if x < v { Node(insert(l, x), v, r) } else { Node(l, v, insert(r, x)) }
+    }
+}
+
+fn walk(t: Tree<int>) -> List<int> {
+    match t {
+        Leaf => [],
+        Node(l, v, r) => {
+            var out = walk(l)
+            out.push(v)
+            out.extend(walk(r))
+            out
+        }
+    }
+}
+
+fn adder(n: int) -> fn(int) -> int { |x| x + n }
+fn twice(f: fn(int) -> int, x: int) -> int { f(f(x)) }
+fn maybe_half(n: int) -> Option<int> { if n % 2 == 0 { Some(n / 2) } else { None } }
+fn parse_all(xs: List<str>) -> Result<List<int>, str> {
+    var out = []
+    for x in xs { out.push(x.to_int()?) }
+    Ok(out)
+}
+fn first_neg(xs: List<int>) -> Option<int> {
+    for x in xs {
+        if x < 0 { return Some(x) }
+    }
+    None
+}
+fn untyped(a, b) { a + b }
+fn infer_me(n: int) { if n > 0 { "pos" } else { "non-pos" } }
+
+fn main() {
+    let p = swap(Pair { a: 1, b: "one" })
+    print(p.a.len(), p.b + 1)
+    var t = Leaf
+    for x in [5, 2, 8, 1] { t = insert(t, x) }
+    print(walk(t))
+    print(twice(adder(3), 1), [1, 2].map(adder(10)))
+    print(maybe_half(4).map(|h| h * 10).unwrap_or(0), maybe_half(3).and_then(maybe_half))
+    print(parse_all(["1", "2"]), parse_all(["x"]))
+    print(first_neg([1, -2]), untyped(1, 2), untyped("a", "b"), infer_me(1).len())
+    // empty literals that get their type later
+    var names = []
+    names.push("x")
+    var scores = [:]
+    scores["a"] = [1]
+    scores["a"].push(2)
+    print(names, scores)
+    // loop with break value, nested closures, shadowing
+    var i = 0
+    let found = loop {
+        i += 1
+        if i * i > 50 { break i }
+    }
+    let x = 5
+    let x = "five"
+    print(found, x.upper())
+    let compose = |f, g| |v| g(f(v))
+    let inc_then_double = compose(|v| v + 1, |v| v * 2)
+    print(inc_then_double(3))
+    // tuples and destructuring
+    let (q, r) = (17 / 5, 17 % 5)
+    let pts = [(1, 2.5), (3, 4.0)]
+    let total = pts.map(|(a, b)| a.to_float() + b).sum()
+    print(q, r, total)
+    // match on tuples and ranges of options
+    for pair in [(Some(1), None), (None, Some(2))] {
+        let msg = match pair {
+            (Some(a), _) => "left {a}",
+            (_, Some(b)) => "right {b}",
+            (None, None) => "none",
+        }
+        print(msg)
+    }
+    // ints where floats are expected
+    let avg: float = 7
+    let fs: List<float> = [1, 2.5]
+    print(avg / 2.0, fs.sum(), 3.min(2.5))
+    // if without else as a statement
+    if x.len() > 2 { print("long") }
+    // Option comparisons and equality
+    print(Some(3) == Some(3), [Some(1), None].filter(|o| o.is_some()).len())
+    // sort by a computed key, map entries
+    let m = ["b": 2, "a": 1]
+    for (k, v) in m.entries().sorted_by(|e| e.0) { print("{k}={v}") }
+    let words = "the cat the hat".words()
+    var freq: Map<str, int> = [:]
+    for w in words { freq[w] = freq.get_or(w, 0) + 1 }
+    let top = freq.entries().max_by_key(|(_, n)| n)
+    print(top)
+}

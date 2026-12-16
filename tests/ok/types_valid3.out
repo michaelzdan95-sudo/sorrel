@@ -1,0 +1,18 @@
+3 2
+[1, 2, 5, 8]
+7 [11, 12]
+20 None
+Ok([1, 2]) Err("\"x\" is not a whole number")
+Some(-2) 3 ab 3
+["x"] ["a": [1, 2]]
+8 FIVE
+8
+3 2 10.5
+left 1
+right 2
+3.5 3.5 2.5
+long
+true 1
+a=1
+b=2
+Some(("the", 2))
