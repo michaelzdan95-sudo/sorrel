@@ -1,0 +1,5 @@
+// expect: error: `?` can only be used in a function that returns `Result`
+// expect: change the return type of `parse`
+fn parse(s: str) -> int {
+    s.to_int()?
+}

@@ -1,0 +1,5 @@
+// expect: error: `first_word` should return `str`, but this is `Option<str>`
+// expect: this might be `None`
+fn first_word(s: str) -> str {
+    s.words().first()
+}

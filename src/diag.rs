@@ -152,16 +152,23 @@ pub fn render(d: &Diagnostic, src: &Source, color: bool) -> String {
     let _ = writeln!(out, "{:w$}{}-->{} {}:{}:{}", "", c.blue, c.reset, src.name, line, col);
     let _ = writeln!(out, "{:w$} {}|{}", "", c.blue, c.reset);
 
-    // Show secondary spans that come before the main one first, so the
-    // snippets read top to bottom.
-    let mut secondary: Vec<&(Span, String)> = d.secondary.iter().collect();
-    secondary.sort_by_key(|(s, _)| s.start);
-    for (s, l) in secondary.iter().filter(|(s, _)| s.start < d.span.start) {
-        snippet(&mut out, src, *s, l, '-', c.blue, w, &c);
+    // Every underlined span, grouped by line so a line is shown only once.
+    let mut marks: Vec<Mark> = vec![mark(src, d.span, &d.label, '^', tc)];
+    for (sp, l) in &d.secondary {
+        marks.push(mark(src, *sp, l, '-', c.blue));
     }
-    snippet(&mut out, src, d.span, &d.label, '^', tc, w, &c);
-    for (s, l) in secondary.iter().filter(|(s, _)| s.start >= d.span.start) {
-        snippet(&mut out, src, *s, l, '-', c.blue, w, &c);
+    marks.sort_by_key(|m| (m.line, m.pad));
+    let mut i = 0;
+    let mut prev_line = None;
+    while i < marks.len() {
+        let line_no = marks[i].line;
+        if prev_line.is_some_and(|p: usize| line_no > p + 1) {
+            let _ = writeln!(out, "{}...{}", c.blue, c.reset);
+        }
+        prev_line = Some(line_no);
+        let group: Vec<&Mark> = marks[i..].iter().take_while(|m| m.line == line_no).collect();
+        i += group.len();
+        snippet(&mut out, src, line_no, &group, w, &c);
     }
 
     if !d.notes.is_empty() || d.help.is_some() {
@@ -176,30 +183,53 @@ pub fn render(d: &Diagnostic, src: &Source, color: bool) -> String {
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-fn snippet(out: &mut String, src: &Source, span: Span, label: &str, mark: char, color: &str, w: usize, c: &Colors) {
+struct Mark<'a> {
+    line: usize,
+    pad: usize,
+    width: usize,
+    ch: char,
+    color: &'a str,
+    label: &'a str,
+}
+
+fn mark<'a>(src: &Source, span: Span, label: &'a str, ch: char, color: &'a str) -> Mark<'a> {
     let (line, col) = src.line_col(span.start);
     let (end_line, end_col) = src.line_col(span.end);
-    let text = src.line(line);
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = src.line(line).chars().collect();
     let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { (chars.len() + 1).saturating_sub(col).max(1) };
     let visual = |n: usize| -> usize { chars.iter().take(n).map(|ch| if *ch == '\t' { 4 } else { 1 }).sum() };
     let pad = visual(col - 1);
-    let marks = visual(col - 1 + width).saturating_sub(pad).max(1);
-    let shown = text.replace('\t', "    ");
+    let width = visual(col - 1 + width).saturating_sub(pad).max(1);
+    Mark { line, pad, width, ch, color, label }
+}
+
+/// Show one source line with its underlines. The rightmost label goes on
+/// the underline row; any others go on rows below, under their marks.
+fn snippet(out: &mut String, src: &Source, line: usize, marks: &[&Mark], w: usize, c: &Colors) {
+    let shown = src.line(line).replace('\t', "    ");
     let _ = writeln!(out, "{}{:>w$} |{} {}", c.blue, line, c.reset, shown);
-    let _ = writeln!(
-        out,
-        "{:w$} {}|{} {}{}{}{}{}",
-        "",
-        c.blue,
-        c.reset,
-        " ".repeat(pad),
-        color,
-        mark.to_string().repeat(marks),
-        if label.is_empty() { String::new() } else { format!(" {label}") },
-        c.reset
-    );
+    let mut row = String::new();
+    let mut at = 0;
+    for m in marks {
+        if m.pad < at {
+            continue;
+        }
+        row.push_str(&" ".repeat(m.pad - at));
+        row.push_str(m.color);
+        row.push_str(&m.ch.to_string().repeat(m.width));
+        row.push_str(c.reset);
+        at = m.pad + m.width;
+    }
+    let last = marks.last().expect("a mark");
+    if !last.label.is_empty() {
+        let _ = write!(row, " {}{}{}", last.color, last.label, c.reset);
+    }
+    let _ = writeln!(out, "{:w$} {}|{} {}", "", c.blue, c.reset, row);
+    for m in marks[..marks.len() - 1].iter().rev() {
+        if !m.label.is_empty() {
+            let _ = writeln!(out, "{:w$} {}|{} {}{}{}{}", "", c.blue, c.reset, " ".repeat(m.pad), m.color, m.label, c.reset);
+        }
+    }
 }
 
 /// Find the candidate closest to `name`, for "did you mean ...?" hints.

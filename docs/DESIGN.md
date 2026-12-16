@@ -80,11 +80,33 @@ Rust uses a trailing semicolon to decide whether a block returns its last
 value, which confuses beginners. In Tarn, a block's value is simply its last
 expression.
 
-### Optional types, checked when present
+### Inferred types, checked before running
 
-Types can be left out entirely. When you write them, they're checked: today
-when the code runs (arguments, return values, `let x: T`, struct fields,
-enum payloads), and later by a static type checker (see roadmap).
+Types can be left out, and the checker (`src/types.rs`) infers them: from
+literals, from the signatures of functions and built-in methods, and from
+how values are used (`var names = []` becomes a `List<str>` after
+`names.push("ada")`). Every mismatch it finds is reported before anything
+runs.
+
+The checker follows one rule above all: **never reject a correct program**.
+When it can't work out a type (an unannotated parameter, say), the type is
+"unknown" and isn't checked, and the mistake (if there is one) is caught
+when the code runs instead. A missed error costs a little; a wrong error
+teaches people to distrust the tool. `tests/ok/` holds tricky valid programs
+to keep it honest.
+
+A few Rust-like rules apply:
+
+- A variable keeps its type: `var total = 0` holds `int`s, so adding a
+  `float` to it is an error (with a hint to start at `0.0`).
+- List items, map entries and the branches of an `if` or `match` used as a
+  value must agree, except that `int` and `float` mix to `float`.
+- Unannotated function parameters are unknown, so a function written
+  without types works for any argument, like a script. Its return type is
+  inferred from its body.
+
+Written types are still checked when the code runs as well, which catches
+values that came through unknown-typed code.
 
 An `int` is accepted where a `float` is expected and converted, so
 `area(2, 3)` works for `fn area(w: float, h: float)`.

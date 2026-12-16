@@ -135,8 +135,12 @@ impl Account {
 - **One integer type (`int`) and one decimal type (`float`).** An `int` is
   accepted wherever a `float` is expected. Integer overflow is an error,
   never a silent wrap-around.
-- **Types are optional.** Leave them out while you sketch; add them when you
-  want them checked: `fn area(w: float, h: float) -> float`.
+- **Types are inferred.** Tarn works out the type of every value, so most
+  type mistakes (passing text where a number is expected, calling a method
+  that doesn't exist, forgetting that a lookup might be `None`) are caught
+  before the program runs. Write types on function parameters to have calls
+  checked too: `fn area(w: float, h: float) -> float`. Leave them out while
+  you sketch.
 - **Readable operators:** `and`, `or`, `not`.
 - **List and map literals:** `[1, 2, 3]`, `["ada": 36, "alan": 41]`, `[:]`.
 - **Scripts or programs:** top-level code runs directly, and `fn main()` runs
@@ -232,26 +236,26 @@ Indexing: `xs[0]`, `xs[1..3]`, `text[0]`, `map["key"]`, `pair.0`.
 | ---- | ------------ |
 | `src/lexer.rs`    | Source text to tokens, including newline handling and interpolation |
 | `src/parser.rs`   | Tokens to a syntax tree (`src/ast.rs`) |
-| `src/check.rs`    | Static checks that run before the program |
+| `src/check.rs`    | Checks names, mutability, `match` coverage and argument counts before the program runs |
+| `src/types.rs`    | Type checking with inference, also before the program runs |
 | `src/interp.rs`   | Tree-walking interpreter |
 | `src/builtins.rs` | Built-in functions and methods |
 | `src/value.rs`    | Runtime values (copy-on-write) |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
 | `src/wasm.rs`     | WebAssembly entry points for the browser playground |
 | `playground/`     | The browser playground page and its build script |
-| `tests/`          | Example outputs and a catalog of mistakes with the errors they must produce |
+| `tests/`          | Example outputs, a catalog of mistakes with the errors they must produce, and valid programs the checks must accept |
 
 To add a test for an error message, drop a file in `tests/errors/` with
-`// expect: <text>` lines naming what the error output must contain.
+`// expect: <text>` lines naming what the error output must contain. Programs
+in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. A real static type checker with inference, so type mistakes are caught
-   before running (today, written types are checked when the code runs).
-2. Traits (shared behavior across types) and modules (multiple files).
-3. Named fields in enum variants and struct patterns.
-4. A formatter (`tarn fmt`) and a language server for editor support.
-5. A faster backend (bytecode VM, then native code).
+1. Traits (shared behavior across types) and modules (multiple files).
+2. Named fields in enum variants and struct patterns.
+3. A formatter (`tarn fmt`) and a language server for editor support.
+4. A faster backend (bytecode VM, then native code).
 
 ## License
 

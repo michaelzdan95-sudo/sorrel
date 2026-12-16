@@ -116,7 +116,7 @@ fn repl() -> i32 {
     let mut it = interp::Interp::new();
     let mut history = String::new();
     let mut items: Vec<ast::Stmt> = Vec::new();
-    let mut vars: Vec<(String, bool)> = Vec::new();
+    let mut vars: Vec<check::PreludeVar> = Vec::new();
     let stdin = io::stdin();
     let mut pending = String::new();
     loop {
@@ -151,6 +151,9 @@ fn repl() -> i32 {
                 continue;
             }
         };
+        for v in vars.iter_mut() {
+            v.2 = it.var_value(&v.0);
+        }
         let diags = check::check_program(&prog, &items, &vars);
         if report(&diags, &src, use_color()) > 0 {
             continue;
@@ -170,7 +173,7 @@ fn repl() -> i32 {
                 ast::Stmt::Let { pat, mutable, .. } => {
                     let mut binds = Vec::new();
                     pat.bindings(&mut binds);
-                    vars.extend(binds.into_iter().map(|(n, m)| (n, m || *mutable)));
+                    vars.extend(binds.into_iter().map(|(n, m)| (n, m || *mutable, None)));
                 }
                 ast::Stmt::Fn(_) | ast::Stmt::Struct(_) | ast::Stmt::Enum(_) | ast::Stmt::Impl(_) | ast::Stmt::Const { .. } => {
                     items.push(s.clone())

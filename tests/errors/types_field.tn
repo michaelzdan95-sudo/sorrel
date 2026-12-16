@@ -1,0 +1,6 @@
+// expect: error: field `y` of `Point` should be `float`, but this is `str`
+// expect: error: `Point` has no field `z`
+// expect: did you mean `x`?
+struct Point { x: float, y: float }
+let p = Point { x: 1, y: "2" }
+print(p.z)

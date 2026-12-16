@@ -1,4 +1,4 @@
-// expect: runtime error: can't use `+` on str and int
+// expect: error: can't use `+` on `str` and `int`
 // expect: `text.to_int()`
 let age = "41"
 print(age + 1)

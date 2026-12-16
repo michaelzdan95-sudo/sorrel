@@ -1,0 +1,3 @@
+// expect: error: `str` has no method named `length`
+// expect: use `.len()`
+print("abc".length())

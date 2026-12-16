@@ -1,0 +1,4 @@
+// expect: error: can't compare `str` with `int` using `==`
+// expect: these are different types, so they are never equal
+let answer = "42"
+if answer == 42 { print("right") }

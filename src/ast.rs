@@ -10,8 +10,16 @@ pub enum TypeExpr {
     Name(String, Vec<TypeExpr>, Span),
     /// `(int, str)`; `()` is the empty tuple
     Tuple(Vec<TypeExpr>, Span),
-    /// `fn(int) -> int`: any function
-    Fn(Span),
+    /// `fn(int) -> int`, or just `fn` for any function
+    Fn { params: Option<Vec<TypeExpr>>, ret: Option<Box<TypeExpr>>, span: Span },
+}
+
+impl TypeExpr {
+    pub fn span(&self) -> Span {
+        match self {
+            TypeExpr::Name(_, _, s) | TypeExpr::Tuple(_, s) | TypeExpr::Fn { span: s, .. } => *s,
+        }
+    }
 }
 
 impl fmt::Display for TypeExpr {
@@ -41,7 +49,23 @@ impl fmt::Display for TypeExpr {
                 }
                 write!(f, ")")
             }
-            TypeExpr::Fn(_) => write!(f, "fn"),
+            TypeExpr::Fn { params, ret, .. } => {
+                write!(f, "fn")?;
+                if let Some(ps) = params {
+                    write!(f, "(")?;
+                    for (i, p) in ps.iter().enumerate() {
+                        if i > 0 {
+                            write!(f, ", ")?;
+                        }
+                        write!(f, "{p}")?;
+                    }
+                    write!(f, ")")?;
+                }
+                if let Some(r) = ret {
+                    write!(f, " -> {r}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -145,7 +169,7 @@ pub struct Block {
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Let { pat: Pattern, mutable: bool, ty: Option<TypeExpr>, value: Expr, span: Span },
-    Const { name: String, value: Expr, span: Span },
+    Const { name: String, ty: Option<TypeExpr>, value: Expr, span: Span },
     Assign { target: Expr, op: Option<BinOp>, value: Expr, span: Span },
     Expr { expr: Expr, semi: bool },
     Fn(Rc<FnDecl>),

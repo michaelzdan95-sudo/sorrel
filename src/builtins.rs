@@ -41,18 +41,24 @@ pub fn is_builtin_method(name: &str) -> bool {
         .any(|l| l.contains(&name))
 }
 
-fn methods_for(v: &Value) -> &'static [&'static str] {
-    match v {
-        Value::Int(_) => INT_METHODS,
-        Value::Float(_) => FLOAT_METHODS,
-        Value::Str(_) => STR_METHODS,
-        Value::List(_) => LIST_METHODS,
-        Value::Map(_) => MAP_METHODS,
-        Value::Range(..) => RANGE_METHODS,
-        Value::Enum(e) if &*e.enum_name == "Option" => OPTION_METHODS,
-        Value::Enum(e) if &*e.enum_name == "Result" => RESULT_METHODS,
+/// The built-in methods of a type, by the type's name (`int`, `List`, ...).
+pub fn methods_for_type(type_name: &str) -> &'static [&'static str] {
+    match type_name {
+        "int" => INT_METHODS,
+        "float" => FLOAT_METHODS,
+        "str" => STR_METHODS,
+        "List" => LIST_METHODS,
+        "Map" => MAP_METHODS,
+        "Range" => RANGE_METHODS,
+        "Option" => OPTION_METHODS,
+        "Result" => RESULT_METHODS,
+        "tuple" => &["len", "to_str"],
         _ => &["to_str"],
     }
+}
+
+fn methods_for(v: &Value) -> &'static [&'static str] {
+    methods_for_type(&v.type_name())
 }
 
 pub fn has_method(v: &Value, name: &str) -> bool {
@@ -68,7 +74,7 @@ pub fn is_mutating(v: &Value, name: &str) -> bool {
 }
 
 /// Hints for method names people bring from other languages.
-fn alias_hint(name: &str) -> Option<&'static str> {
+pub fn alias_hint(name: &str) -> Option<&'static str> {
     Some(match name {
         "length" | "size" | "count_items" => "use `.len()`",
         "append" | "add" | "push_back" | "push_str" => "use `.push(x)` to add to the end of a list (or `+` / interpolation for strings)",
@@ -92,18 +98,22 @@ fn alias_hint(name: &str) -> Option<&'static str> {
     })
 }
 
-fn no_method<T>(recv: &Value, name: &str, name_span: Span) -> R<T> {
-    let tname = recv.type_name();
-    let methods = methods_for(recv);
-    let help = if let Some(h) = alias_hint(name) {
+/// The help line for calling a method that a built-in type doesn't have.
+pub fn no_method_help(type_name: &str, name: &str) -> String {
+    let methods = methods_for_type(type_name);
+    if let Some(h) = alias_hint(name) {
         h.to_string()
     } else if let Some(s) = suggest(name, methods.iter().copied()) {
         format!("did you mean `.{s}()`?")
     } else {
         let list: Vec<String> = methods.iter().map(|m| format!("`{m}`")).collect();
-        format!("`{tname}` methods are: {}", list.join(", "))
-    };
-    rt_err_help(format!("`{tname}` has no method named `{name}`"), name_span, help)
+        format!("`{type_name}` methods are: {}", list.join(", "))
+    }
+}
+
+fn no_method<T>(recv: &Value, name: &str, name_span: Span) -> R<T> {
+    let tname = recv.type_name();
+    rt_err_help(format!("`{tname}` has no method named `{name}`"), name_span, no_method_help(&tname, name))
 }
 
 fn want(name: &str, args: &[Value], n: usize, span: Span) -> R<()> {

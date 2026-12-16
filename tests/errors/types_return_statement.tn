@@ -1,0 +1,6 @@
+// expect: error: `double` should return `int`, but its last line doesn't give a value
+// expect: To return `d`, add a last line with just `d`
+fn double(n: int) -> int {
+    let d = n * 2
+}
+double(2)

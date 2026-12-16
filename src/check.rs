@@ -61,9 +61,13 @@ struct Checker {
     reported_types: HashSet<String>,
 }
 
+/// A variable from an earlier REPL entry: its name, whether it's `var`, and
+/// its current value.
+pub type PreludeVar = (String, bool, Option<crate::value::Value>);
+
 /// Check a program. `prelude` and `prelude_vars` carry definitions from
 /// earlier REPL entries.
-pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[(String, bool)]) -> Vec<Diagnostic> {
+pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[PreludeVar]) -> Vec<Diagnostic> {
     let mut c = Checker {
         diags: Vec::new(),
         types: HashMap::new(),
@@ -86,13 +90,14 @@ pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[(String, bo
     c.scopes.push(
         prelude_vars
             .iter()
-            .map(|(n, m)| Local { name: n.clone(), mutable: *m, kind: LocalKind::Let, span: Span::default() })
+            .map(|(n, m, _)| Local { name: n.clone(), mutable: *m, kind: LocalKind::Let, span: Span::default() })
             .collect(),
     );
     c.check_decls(&prog.stmts);
     for s in &prog.stmts {
         c.check_stmt(s);
     }
+    c.diags.extend(crate::types::check_types(prog, prelude, prelude_vars));
     c.diags.sort_by_key(|d| d.span.start);
     c.diags
 }
@@ -282,7 +287,14 @@ impl Checker {
                     self.check_type(t, generics);
                 }
             }
-            TypeExpr::Fn(_) => {}
+            TypeExpr::Fn { params, ret, .. } => {
+                for t in params.iter().flatten() {
+                    self.check_type(t, generics);
+                }
+                if let Some(r) = ret {
+                    self.check_type(r, generics);
+                }
+            }
         }
     }
 

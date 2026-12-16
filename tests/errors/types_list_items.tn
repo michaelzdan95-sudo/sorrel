@@ -1,0 +1,3 @@
+// expect: error: list items must all have the same type, but this is `str`
+// expect: make an enum with a variant for each kind
+let things = [1, 2, "three"]

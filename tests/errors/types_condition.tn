@@ -1,0 +1,4 @@
+// expect: error: `if` needs `true` or `false`, but this is `int`
+// expect: compare explicitly
+let x = 1
+if x { print("yes") }

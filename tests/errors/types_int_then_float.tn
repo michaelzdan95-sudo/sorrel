@@ -1,0 +1,6 @@
+// expect: error: `total` holds `int` values, so it can't be given a `float`
+// expect: Start it as `0.0` so it can hold decimals
+var total = 0
+for price in [1.5, 2.25] {
+    total += price
+}

@@ -1,0 +1,3 @@
+// expect: error: `.push()` expects `str`, but this is `int`
+var names = ["ada"]
+names.push(3)

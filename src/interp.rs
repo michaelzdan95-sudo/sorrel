@@ -189,6 +189,11 @@ impl Interp {
         Ok(last)
     }
 
+    /// The current value of a top-level variable (used by the REPL).
+    pub fn var_value(&self, name: &str) -> Option<Value> {
+        self.find_var(name).map(|v| v.value.clone())
+    }
+
     // ---------------------------------------------------------------- scopes
 
     fn frame(&self) -> &Frame {
@@ -1278,7 +1283,7 @@ impl Interp {
 
     fn type_ok(&self, v: &Value, t: &TypeExpr) -> bool {
         match t {
-            TypeExpr::Fn(_) => matches!(v, Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..)),
+            TypeExpr::Fn { .. } => matches!(v, Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..)),
             TypeExpr::Tuple(ts, _) => match v {
                 Value::Unit => ts.is_empty(),
                 Value::Tuple(items) => items.len() == ts.len() && items.iter().zip(ts).all(|(x, t)| self.type_ok(x, t)),
@@ -1346,7 +1351,7 @@ fn mentions_float(t: &TypeExpr) -> bool {
     match t {
         TypeExpr::Name(n, args, _) => n == "float" || args.iter().any(mentions_float),
         TypeExpr::Tuple(ts, _) => ts.iter().any(mentions_float),
-        TypeExpr::Fn(_) => false,
+        TypeExpr::Fn { .. } => false,
     }
 }
 

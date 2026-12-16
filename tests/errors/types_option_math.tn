@@ -1,0 +1,4 @@
+// expect: error: can't use `+` on `Option<int>` and `int`
+// expect: get it out first with `match`, `if let`, `?`, or `.unwrap_or(default)`
+let scores = [3, 9]
+print(scores.max() + 1)

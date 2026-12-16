@@ -15,6 +15,7 @@ pub mod interp;
 pub mod lexer;
 pub mod output;
 pub mod parser;
+pub mod types;
 pub mod value;
 
 #[cfg(target_arch = "wasm32")]

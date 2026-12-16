@@ -1,0 +1,7 @@
+// expect: error: `Some(..)` matches `Option` values, but this value is `int`
+// expect: there's nothing to unwrap
+let n = 5
+match n {
+    Some(x) => print(x)
+    _ => print("nothing")
+}

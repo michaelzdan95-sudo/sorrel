@@ -1,0 +1,5 @@
+// expect: error: `greet` expects `name` to be `str`, but this is `int`
+// expect: the signature is `fn greet(name: str) -> str`
+// expect: convert it to text with `.to_str()`
+fn greet(name: str) -> str { "hi {name}" }
+greet(42)

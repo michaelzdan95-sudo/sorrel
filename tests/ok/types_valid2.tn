@@ -1,0 +1,72 @@
+// Valid programs: the checker must accept them and they must run.
+enum Maybe<T> { Just(T), Nothing }
+impl Maybe {
+    fn get_or(self, d: T) -> T { match self { Just(x) => x, Nothing => d } }
+}
+struct Counter { n: int, step: int, on_tick: fn(int) }
+impl Counter {
+    fn new(step: int) -> Self { Counter { n: 0, step, on_tick: |n| print("tick {n}") } }
+    fn tick(var self) { self.n += self.step; self.on_tick(self.n) }
+    fn get(self) -> int { self.n }
+}
+fn is_even(n) { if n == 0 { true } else { is_odd(n - 1) } }
+fn is_odd(n) { if n == 0 { false } else { is_even(n - 1) } }
+fn count_down(n: int) { if n > 0 { count_down(n - 1) } }
+fn pick(xs) { xs[0] }
+fn build() { var v = []; v.push("x"); v }
+fn describe(p: (int, str)) -> str { let (n, s) = p; "{s}={n}" }
+fn opt_chain(m: Map<str, List<int>>) -> int {
+    m.get("a").and_then(|xs| xs.first()).unwrap_or(-1)
+}
+fn classify(n: int) -> str {
+    match n {
+        0 => "zero",
+        1..=9 => "small",
+        _ => "big",
+    }
+}
+
+let j = Just(4)
+print(j.get_or(0), Nothing.get_or("d"))
+var c = Counter::new(2)
+c.tick()
+c.tick()
+print(c.get())
+print(is_even(10), is_odd(3))
+count_down(3)
+print(pick([1, 2]), pick(["a"]))
+print(build().len() + 1)
+print(build()[0].upper())
+print(describe((1, "a")))
+print(opt_chain(["a": [5]]), opt_chain([:]))
+print(classify(5))
+let x = 1
+let x = "shadowed"
+print(x.upper())
+var grid = [[0, 0], [0, 0]]
+grid[1][0] = 5
+print(grid)
+var people = [("ann", 3), ("bob", 1)]
+people.sort_by(|p| p.1)
+print(people)
+var stack: List<int> = []
+stack.push(1)
+while let_ok(stack) { stack.pop() }
+fn let_ok(s: List<int>) -> bool { not s.is_empty() }
+let r = 0..5
+print(r.map(|i| i * i).filter(|i| i > 3), r.len(), r.contains(3))
+let text = "a,b,,c"
+let parts = text.split(",").filter(|p| p != "")
+print(parts)
+var seen: Map<str, bool> = [:]
+seen.insert("a", true)
+if let Some(v) = seen.get("a") { print(v) }
+let e: Result<int, str> = Err("bad")
+match e { Ok(n) => print(n), Err(msg) => print("error: {msg}") }
+print(e.is_err(), e.err().unwrap_or("none"))
+let nums = [4, 1, 3]
+let (lo, hi) = (nums.min().unwrap(), nums.max().unwrap())
+print(lo, hi, nums.sorted(), nums.reversed(), nums.index_of(3))
+print([1, 2, 3].take(2).skip(1), nums.any(|n| n > 3), nums.all(|n| n > 0), nums.count(|n| n > 1))
+print(3.pow(2), 2.0.pow(3), 2.pow(-1), 7.min(3), 1.5.max(2), 5.clamp(0, 3), -3.abs())
+print(10 / 3, 10.0 / 4, 10 % 3, "ab".repeat(2), "Hi".lower(), " x ".trim().len())

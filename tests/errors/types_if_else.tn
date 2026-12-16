@@ -1,0 +1,4 @@
+// expect: error: `if` and `else` give different types: `str` and `int`
+// expect: because the `if` is used as a value
+let n = 3
+let size = if n > 2 { "big" } else { 0 }

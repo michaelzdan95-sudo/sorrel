@@ -1,3 +1,4 @@
 // expect: runtime error: `greet` expects `name` to be `str`, but got int `42`
 fn greet(name: str) -> str { "hi {name}" }
-greet(42)
+fn pass_along(x) { greet(x) }
+pass_along(42)

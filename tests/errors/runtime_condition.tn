@@ -1,3 +1,6 @@
 // expect: runtime error: `if` needs `true` or `false`, but this is int `1`
-let x = 1
-if x { print("yes") }
+// Without types the checker can't know `x` is an int, so this is caught when it runs.
+fn check(x) {
+    if x { print("yes") }
+}
+check(1)

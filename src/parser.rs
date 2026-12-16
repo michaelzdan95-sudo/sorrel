@@ -214,12 +214,10 @@ impl Parser {
                 }
                 self.advance();
                 let (name, _) = self.expect_ident("a constant name")?;
-                if self.eat(&Tok::Colon) {
-                    self.parse_type()?;
-                }
+                let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
                 self.expect(&Tok::Eq, "`=`")?;
                 let value = self.parse_expr()?;
-                Ok(Stmt::Const { span: start.to(value.span), name, value })
+                Ok(Stmt::Const { span: start.to(value.span), name, ty, value })
             }
             Tok::Ident(w) if w == "trait" => Err(Diagnostic::error("traits aren't supported yet", start)
                 .help("Tarn is in early alpha; for now, use an enum to model a set of related types")),
@@ -367,19 +365,20 @@ impl Parser {
             }
             Tok::Fn => {
                 self.advance();
+                let mut params = None;
                 if self.eat(&Tok::LParen) {
+                    let mut ps = Vec::new();
                     while !self.eat(&Tok::RParen) {
-                        self.parse_type()?;
+                        ps.push(self.parse_type()?);
                         if !self.eat(&Tok::Comma) {
                             self.expect(&Tok::RParen, "`,` or `)`")?;
                             break;
                         }
                     }
+                    params = Some(ps);
                 }
-                if self.eat(&Tok::Arrow) {
-                    self.parse_type()?;
-                }
-                Ok(TypeExpr::Fn(sp.to(self.prev_span())))
+                let ret = if self.eat(&Tok::Arrow) { Some(Box::new(self.parse_type()?)) } else { None };
+                Ok(TypeExpr::Fn { params, ret, span: sp.to(self.prev_span()) })
             }
             Tok::LBracket => Err(Diagnostic::error("list types are written `List<T>`", sp).help("for example `List<int>` or `List<str>`")),
             Tok::Ident(name) => {

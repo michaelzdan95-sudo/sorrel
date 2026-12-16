@@ -1,0 +1,3 @@
+// expect: error: this map's keys are `str`, but this is `int`
+let ages = ["ada": 36]
+print(ages[0])
