@@ -1,0 +1,6 @@
+// expect: `Option` is already a built-in type
+// expect: like `MyOption`
+enum Option {
+    Some,
+    None,
+}

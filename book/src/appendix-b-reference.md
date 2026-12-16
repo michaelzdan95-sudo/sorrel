@@ -31,7 +31,7 @@ All other methods leave their value alone and return a new one.
 | Method | Gives |
 |---|---|
 | `abs()` | the value without its sign |
-| `pow(n)` | the value to the power `n` |
+| `pow(n)` | the value to the power `n`, which can't be negative (use `to_float().pow(n)` for that) |
 | `min(x)`, `max(x)` | the smaller / larger of the two |
 | `clamp(lo, hi)` | the value, moved into the range `lo` to `hi` |
 | `signum()` | `-1`, `0` or `1` |

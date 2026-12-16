@@ -1,0 +1,3 @@
+// expect: a whole number to a negative power isn't a whole number
+// expect: use a decimal: `2.0.pow(-1)`
+print(2.pow(-1))

@@ -29,7 +29,7 @@ got 2 arguments: ["hello", "there"]
 ```
 
 `sorrel run file.sor` does the same; it's there for people used to `cargo
-run`. Sorrel files end in `.sor`, and `.sorrel` works too.
+run`. Sorrel files end in `.sor`.
 
 Before anything runs, Sorrel checks the whole program and reports *every*
 problem it finds at once, then stops. A program that's half right never

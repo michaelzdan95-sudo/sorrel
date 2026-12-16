@@ -419,7 +419,17 @@ impl Interp {
     pub fn run_program(&mut self, prog: &Block) -> Result<(), RtError> {
         self.register_items(&prog.stmts);
         self.make_top_room();
+        // Constants are there for the whole program, even for functions
+        // called before the line that declares them.
         for s in &prog.stmts {
+            if let Stmt::Const { .. } = s {
+                self.exec_stmt(s).map_err(|c| into_error(c, prog.span))?;
+            }
+        }
+        for s in &prog.stmts {
+            if let Stmt::Const { .. } = s {
+                continue;
+            }
             let code = compile::stmt(self, s);
             match code(self) {
                 Ok(_) => {}

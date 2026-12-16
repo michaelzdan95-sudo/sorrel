@@ -2897,14 +2897,17 @@ impl TypeChecker {
                         self.widened.retain(|(sp, _, _)| *sp != a.span);
                     }
                 }
-                match checked {
-                    Some(ts)
-                        if matches!(base, Ty::Int)
-                            && !(name == "pow" && int_literal(&args[0]).is_some_and(|l| l.starts_with('-'))) =>
-                    {
-                        num(self, &ts[0])
+                if matches!(base, Ty::Int) && name == "pow" {
+                    if let Some(l) = args.first().and_then(int_literal).filter(|l| l.starts_with('-')) {
+                        self.err(
+                            Diagnostic::error("a whole number to a negative power isn't a whole number", args[0].span)
+                                .label(format!("the power is {l}"))
+                                .help(format!("use a decimal: `2.0.pow({l})`, or `n.to_float().pow({l})`")),
+                        );
                     }
-                    Some(_) if matches!(base, Ty::Int) => Ty::Float,
+                }
+                match checked {
+                    Some(ts) if matches!(base, Ty::Int) => num(self, &ts[0]),
                     _ => base,
                 }
             }
@@ -3173,7 +3176,13 @@ impl TypeChecker {
                 self.args(name, args, Vec::new(), span);
                 match self.resolve(&t) {
                     Ty::Int => Ty::Int,
-                    Ty::Float => Ty::Float,
+                    Ty::Float => {
+                        // The total of an empty list starts as the whole number 0 (or 1).
+                        if self.quiet == 0 {
+                            self.widened.push((span, Ty::Float, Ty::Int));
+                        }
+                        Ty::Float
+                    }
                     Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
                     other => {
                         let mut d = Diagnostic::error(
@@ -3410,6 +3419,8 @@ impl TypeChecker {
                         .label(format!("this is `{is}`"));
                     let d = self.with_hint(d, &k, &it);
                     self.err(d);
+                } else {
+                    self.widen(idx, &k, &it);
                 }
                 *v
             }

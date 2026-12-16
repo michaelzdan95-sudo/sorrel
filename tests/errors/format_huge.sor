@@ -1,0 +1,2 @@
+// expect: `:99999999999` isn't a format Sorrel understands
+print("{1:99999999999}")

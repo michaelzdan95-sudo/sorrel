@@ -54,7 +54,7 @@ there; the book points them out when they come up.
 ## Hello, World!
 
 Make a folder for your Sorrel projects and create a file called `hello.sor`
-in it. Sorrel files end in `.sor` (the longer `.sorrel` works too). Put this
+in it. Sorrel files end in `.sor`. Put this
 line in the file:
 
 ```sorrel

@@ -1,0 +1,21 @@
+// Map keys are widened to float like everywhere else.
+var m: Map<float, str> = [:]
+m[1] = "a"
+print(m)
+let ks: List<float> = m.keys()
+print(ks.map(|k| k / 2))
+
+// The total of an empty list of floats is a float.
+fn avg(xs: List<float>) -> float {
+    (xs.sum() + 1) / 2
+}
+print(avg([]), avg([0.0]))
+
+// Constants work in functions called before the constant's line.
+fn limit() -> int {
+    LIMIT
+}
+print(limit())
+const LIMIT: int = 5
+
+print("{3.14159:>8.2}|")

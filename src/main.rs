@@ -32,10 +32,23 @@ Sorrel files end in `.sor`."
     );
 }
 
+/// A file from before the language was renamed from Tarn.
+fn old_extension(path: &str) -> bool {
+    path.ends_with(".tn") || path.ends_with(".tarn")
+}
+
+fn old_file_hint(old: &str) -> i32 {
+    let stem = old.trim_end_matches(".tarn").trim_end_matches(".tn");
+    eprintln!("`{old}`: this language used to be called Tarn; its files now end in `.sor`");
+    eprintln!("rename the file to `{stem}.sor`");
+    2
+}
+
 fn real_main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         None | Some("repl") => repl(),
+        Some("run" | "check" | "test") if args.get(1).is_some_and(|p| old_extension(p)) => old_file_hint(&args[1]),
         Some(cmd @ ("run" | "check")) => match args.get(1) {
             Some(path) => {
                 let mode = if cmd == "check" { sorrel::Mode::Check } else { sorrel::Mode::Run };
@@ -66,13 +79,7 @@ fn real_main() -> i32 {
             0
         }
         Some(path) if is_sorrel_file(path) => run_file(path, &args[1..], sorrel::Mode::Run),
-        // Files from before the rename.
-        Some(old) if old.ends_with(".tn") || old.ends_with(".tarn") => {
-            let stem = old.trim_end_matches(".tarn").trim_end_matches(".tn");
-            eprintln!("`{old}`: this language used to be called Tarn; its files now end in `.sor`");
-            eprintln!("rename the file to `{stem}.sor`");
-            2
-        }
+        Some(old) if old_extension(old) => old_file_hint(old),
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             usage();

@@ -488,7 +488,7 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
             want_fn(name, &args, 1, "the exit code", span)?;
             let code = int_arg(&args[0], "the exit code", span)?;
             crate::output::flush();
-            Err(crate::interp::RtError::exit(code.clamp(0, 255) as i32, span))
+            Err(crate::interp::RtError::exit(code.rem_euclid(256) as i32, span))
         }
         "random" => {
             want_fn(name, &args, 1, "a range, like `random(1..=6)`", span)?;
@@ -557,10 +557,10 @@ pub fn call_method(
             }
             "to_list" => {
                 want(name, &args, 0, span)?;
-                Ok(range_list(*a, *b))
+                range_list(*a, *b, span)
             }
             _ if LIST_METHODS.contains(&name) && !MUTATING_METHODS.contains(&name) => {
-                let l = range_list(*a, *b);
+                let l = range_list(*a, *b, span)?;
                 call_method(it, l, name, args, span, name_span)
             }
             _ => no_method(&recv, name, name_span),
@@ -575,8 +575,20 @@ pub fn call_method(
     }
 }
 
-fn range_list(a: i64, b: i64) -> Value {
-    Value::list((a..b).map(Value::Int).collect())
+/// The most items a list made from a range, or text made by `.repeat()`,
+/// may have: more is almost certainly a mistake, and would use up memory.
+const MAX_MADE: u64 = 1 << 28;
+
+fn range_list(a: i64, b: i64, span: Span) -> R<Value> {
+    let len = (b as i128 - a as i128).max(0) as u128;
+    if len > MAX_MADE as u128 {
+        return rt_err_help(
+            format!("the range {a}..{b} has {len} numbers, too many to make into a list"),
+            span,
+            "loop over the range with `for` instead, which doesn't make a list",
+        );
+    }
+    Ok(Value::list((a..b).map(Value::Int).collect()))
 }
 
 fn overflow<T>(span: Span) -> R<T> {
@@ -600,7 +612,11 @@ fn int_method(n: i64, recv: &Value, name: &str, args: Vec<Value>, span: Span, na
                 other => {
                     let e = int_arg(other, "the exponent", span)?;
                     if e < 0 {
-                        return Ok(Value::Float((n as f64).powi(e as i32)));
+                        return rt_err_help(
+                            format!("`{n}.pow({e})`: a whole number to a negative power isn't a whole number"),
+                            span,
+                            "use a decimal: `n.to_float().pow(e)`",
+                        );
                     }
                     let e = u32::try_from(e).map_err(|_| ()).or_else(|_| overflow(span))?;
                     n.checked_pow(e).map(Value::Int).map_or_else(|| overflow(span), Ok)
@@ -815,6 +831,9 @@ fn str_method(s: Rc<str>, recv: &Value, name: &str, args: Vec<Value>, span: Span
             let n = int_arg(&args[0], "the count", span)?;
             if n < 0 {
                 return rt_err("can't repeat a string a negative number of times", span);
+            }
+            if (s.len() as u128) * (n as u128) > MAX_MADE as u128 {
+                return rt_err(format!("repeating this text {n} times would make it too long"), span);
             }
             Ok(Value::str(&s.repeat(n as usize)))
         }

@@ -690,6 +690,11 @@ impl Parser {
     }
 
     fn check_capitalized(name: &str, span: Span, what: &str) -> PResult<()> {
+        if what != "variant" && matches!(name, "List" | "Map" | "Option" | "Result" | "Range" | "Shared") {
+            return Err(Diagnostic::error(format!("`{name}` is already a built-in type"), span)
+                .label("can't be declared again")
+                .help(format!("give your {what} a different name, like `My{name}`")));
+        }
         if starts_upper(name) {
             return Ok(());
         }

@@ -409,10 +409,11 @@ impl FmtSpec {
             if *i == start {
                 return None;
             }
-            cs[start..*i].iter().collect::<String>().parse().ok()
+            // Widths and precisions past 1000 are mistakes, and would need huge amounts of memory.
+            cs[start..*i].iter().collect::<String>().parse().ok().filter(|n: &usize| *n <= 1000)
         };
-        if let Some(w) = digits(&mut i) {
-            f.width = w;
+        if cs.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            f.width = digits(&mut i)?;
         }
         if cs.get(i) == Some(&'.') {
             i += 1;

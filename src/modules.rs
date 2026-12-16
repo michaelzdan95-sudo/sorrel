@@ -262,6 +262,15 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     let shown = rel.with_extension(EXT).display().to_string();
     let mut d = Diagnostic::error(format!("can't find module `{}`", path.join("::")), span)
         .label(format!("looked for `{shown}`"));
+    // A file from before the rename: `geometry.tn`.
+    for old in ["tn", "tarn"] {
+        if root.join(&rel).with_extension(old).is_file() {
+            let found = rel.with_extension(old).display().to_string();
+            return d.help(format!(
+                "`{found}` is from when this language was called Tarn; rename it to `{shown}`"
+            ));
+        }
+    }
     // A parent module that exists: `use geometry::area` where `geometry.sor` is a file.
     for n in (1..path.len()).rev() {
         let parent: PathBuf = path[..n].iter().collect();
