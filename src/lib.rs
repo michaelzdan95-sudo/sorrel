@@ -21,8 +21,10 @@ pub mod modules;
 pub mod output;
 pub mod parallel;
 pub mod parser;
+pub mod regex;
 pub mod resolve;
 mod small_alloc;
+pub mod stdlib;
 pub mod types;
 pub mod value;
 

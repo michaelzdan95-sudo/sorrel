@@ -302,6 +302,11 @@ fn want_fn(name: &str, args: &[Value], n: usize, what: &str, span: Span) -> R<()
 
 /// Random numbers (xorshift64*) and the clock. The browser playground gets
 /// both from JavaScript, since WebAssembly has no clock of its own.
+/// Seconds since 1970.
+pub fn now() -> f64 {
+    rng::now()
+}
+
 mod rng {
     use std::cell::Cell;
 
@@ -1520,4 +1525,72 @@ pub fn call_method_mut(
         },
         _ => no_method(recv, name, name_span),
     }
+}
+
+// ---------------------------------------------------------------- Regex
+
+/// The methods of a `Regex` (a struct holding its pattern).
+pub fn regex_method(r: &StructVal, name: &str, args: Vec<Value>, span: Span) -> R<Value> {
+    let pattern = match r.fields.first() {
+        Some((_, Value::Str(p))) => p.clone(),
+        _ => return rt_err("internal error: a `Regex` without a pattern", span),
+    };
+    let re = match crate::regex::compiled(&pattern) {
+        Ok(re) => re,
+        Err(e) => return rt_err(format!("bad pattern `{pattern}`: {e}"), span),
+    };
+    let arity = match name {
+        "pattern" | "to_str" => 0,
+        "is_match" | "find" | "find_all" | "captures" | "captures_all" | "split" => 1,
+        "replace" | "replace_all" => 2,
+        _ => return rt_err(format!("a `Regex` has no method `{name}`"), span),
+    };
+    if args.len() != arity {
+        return rt_err(format!("`.{name}()` takes {arity} argument{}", plural(arity)), span);
+    }
+    if arity == 0 {
+        return Ok(Value::Str(pattern));
+    }
+    let text: Vec<char> = str_arg(&args[0], "the text", span)?.chars().collect();
+    let piece = |s: usize, e: usize| Value::str(&text[s..e].iter().collect::<String>());
+    let groups = |m: &[Option<(usize, usize)>]| {
+        Value::list(m.iter().map(|g| g.map_or_else(|| Value::str(""), |(s, e)| piece(s, e))).collect())
+    };
+    Ok(match name {
+        "is_match" => Value::Bool(re.search(&text, 0).is_some()),
+        "find" => Value::option(re.search(&text, 0).and_then(|m| m[0]).map(|(s, e)| piece(s, e))),
+        "find_all" => Value::list(re.search_all(&text).iter().filter_map(|m| m[0]).map(|(s, e)| piece(s, e)).collect()),
+        "captures" => Value::option(re.search(&text, 0).map(|m| groups(&m))),
+        "captures_all" => Value::list(re.search_all(&text).iter().map(|m| groups(m)).collect()),
+        "split" => {
+            let mut out = Vec::new();
+            let mut from = 0;
+            for m in re.search_all(&text) {
+                let (s, e) = m[0].unwrap_or((from, from));
+                if e == s && (s == 0 || s == text.len()) {
+                    continue; // an empty match at either end splits nothing off
+                }
+                out.push(piece(from, s));
+                from = e;
+            }
+            out.push(piece(from, text.len()));
+            Value::list(out)
+        }
+        _ => {
+            // replace, replace_all
+            let with = str_arg(&args[1], "the replacement", span)?;
+            let matches =
+                if name == "replace" { re.search(&text, 0).into_iter().collect() } else { re.search_all(&text) };
+            let mut out = String::new();
+            let mut from = 0;
+            for m in matches {
+                let Some((s, e)) = m[0] else { continue };
+                out.extend(&text[from..s]);
+                out.push_str(&crate::regex::expand(&with, &text, &m));
+                from = e;
+            }
+            out.extend(&text[from..]);
+            Value::str(&out)
+        }
+    })
 }

@@ -15,8 +15,21 @@ use crate::modules::ImportRule;
 /// Built-in types that traits can be implemented for.
 const PRIM_TRAIT_TYPES: &[&str] = &["int", "float", "str", "bool"];
 
-const BUILTIN_TYPES: &[&str] =
-    &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range", "Shared", "JoinHandle"];
+const BUILTIN_TYPES: &[&str] = &[
+    "int",
+    "float",
+    "bool",
+    "str",
+    "any",
+    "List",
+    "Map",
+    "Option",
+    "Result",
+    "Range",
+    "Shared",
+    "JoinHandle",
+    "Regex",
+];
 
 #[derive(Clone)]
 enum TypeInfo {
@@ -1249,8 +1262,18 @@ impl Checker {
     }
 
     fn check_path(&mut self, ty: &str, member: &str, span: Span) {
-        if ty == "Shared" || ty == "JoinHandle" {
+        if ty == "Shared" || ty == "JoinHandle" || ty == "Regex" {
             return; // `Shared::new`, checked in types.rs
+        }
+        if let Some(fns) = crate::stdlib::module(ty) {
+            if !fns.contains(&member) {
+                let help = match suggest(member, fns.iter().copied()) {
+                    Some(s) => format!("did you mean `{ty}::{s}`?"),
+                    None => format!("`{ty}` has: {}", fns.join(", ")),
+                };
+                self.err(Diagnostic::error(format!("`{ty}` has no function `{member}`"), span).help(help));
+            }
+            return;
         }
         self.check_import(ty, span);
         // Built in for every struct and enum: `Config::from_json(text)`,

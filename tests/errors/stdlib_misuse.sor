@@ -1,0 +1,16 @@
+// expect: `fs` has no function `reed`
+// expect: did you mean `fs::read`?
+// expect: `fs::read` has to be called
+// expect: `fs::write` takes 2 arguments but 1 was given
+// expect: `%Q` isn't something a time pattern can show
+// expect: this pattern has a mistake: a `(` is never closed
+// expect: a `Regex` has no method `matches`
+// expect: `Regex::compile` doesn't exist
+let a = fs::reed("x")
+let b = fs::read
+let c = fs::write("x")
+let d = time::format(0, "%Q")
+let e = Regex::new("(ab")
+let r = Regex::new(r"\d").unwrap()
+let f = r.matches("1")
+let g = Regex::compile("x")

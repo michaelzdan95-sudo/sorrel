@@ -808,6 +808,7 @@ impl TypeChecker {
                     "Map" => Ty::Map(Box::new(arg(self, 0)), Box::new(arg(self, 1))),
                     "Shared" => Ty::Adt("Shared".into(), vec![arg(self, 0)]),
                     "JoinHandle" => Ty::Adt("JoinHandle".into(), vec![arg(self, 0)]),
+                    "Regex" => Ty::Adt("Regex".into(), Vec::new()),
                     name if self.traits.contains_key(name) => {
                         let a: Vec<Ty> = args.iter().map(|a| self.lower(a, gen)).collect();
                         self.make_dyn(vec![(name.into(), a)])
@@ -1563,6 +1564,13 @@ impl TypeChecker {
                 Some(v) => v.ty.clone(),
                 None => self.global(n),
             },
+            ExprKind::Path(t, m) if crate::stdlib::module(t).is_some() => {
+                self.err(
+                    Diagnostic::error(format!("`{t}::{m}` has to be called"), e.span)
+                        .help(format!("to pass it somewhere as a function, wrap it in a closure: `|x| {t}::{m}(x)`")),
+                );
+                Ty::Any
+            }
             ExprKind::Path(t, m) => self.path_value(t, m),
             ExprKind::List(xs) => {
                 let Some((first, rest)) = xs.split_first() else { return list(self.fresh()) };
@@ -2567,6 +2575,41 @@ impl TypeChecker {
                 self.shared_derefs.insert((recv.span.start, recv.span.end));
                 return self.method_on(inner, name, args, span, name_span);
             }
+            if &*n == "Regex" {
+                let (params, ret): (Vec<Arg>, Ty) = match name {
+                    "is_match" => (vec![Arg::Val(Ty::Str)], Ty::Bool),
+                    "find" => (vec![Arg::Val(Ty::Str)], opt(Ty::Str)),
+                    "find_all" | "split" => (vec![Arg::Val(Ty::Str)], list(Ty::Str)),
+                    "captures" => (vec![Arg::Val(Ty::Str)], opt(list(Ty::Str))),
+                    "captures_all" => (vec![Arg::Val(Ty::Str)], list(list(Ty::Str))),
+                    "replace" | "replace_all" => (vec![Arg::Val(Ty::Str), Arg::Val(Ty::Str)], Ty::Str),
+                    "pattern" | "to_str" => (Vec::new(), Ty::Str),
+                    _ => {
+                        let names = [
+                            "is_match",
+                            "find",
+                            "find_all",
+                            "captures",
+                            "captures_all",
+                            "replace",
+                            "replace_all",
+                            "split",
+                            "pattern",
+                        ];
+                        let help = match crate::diag::suggest(name, names.iter().copied()) {
+                            Some(s) => format!("did you mean `.{s}()`?"),
+                            None => format!("a `Regex` has: {}", names.join(", ")),
+                        };
+                        self.err(Diagnostic::error(format!("a `Regex` has no method `{name}`"), name_span).help(help));
+                        for a in args {
+                            self.expr(a, Use::Yes);
+                        }
+                        return Ty::Any;
+                    }
+                };
+                self.args(name, args, params, span);
+                return ret;
+            }
             if &*n == "JoinHandle" {
                 let out = targs.first().cloned().unwrap_or(Ty::Any);
                 return match name {
@@ -2593,6 +2636,53 @@ impl TypeChecker {
             }
         }
         self.method_on(rt, name, args, span, name_span)
+    }
+
+    /// A standard library function: `fs::read(path)` and the like.
+    fn std_call(&mut self, m: &str, f: &str, args: &[Expr], span: Span) -> Ty {
+        let name = format!("{m}::{f}");
+        let s = Ty::Str;
+        let ok = |t: Ty| res(t, Ty::Str);
+        let (params, ret): (Vec<(&str, Ty)>, Ty) = match (m, f) {
+            ("fs", "read") => (vec![("path", s)], ok(Ty::Str)),
+            ("fs", "write" | "append") => (vec![("path", s.clone()), ("text", s)], ok(Ty::Unit)),
+            ("fs", "exists" | "is_dir") => (vec![("path", s)], Ty::Bool),
+            ("fs", "list") => (vec![("path", s)], ok(list(Ty::Str))),
+            ("fs", "make_dir" | "remove") => (vec![("path", s)], ok(Ty::Unit)),
+            ("fs", "copy" | "rename") => (vec![("from", s.clone()), ("to", s)], ok(Ty::Unit)),
+            ("time", "now") => (vec![], Ty::Float),
+            ("time", "today") => (vec![], Ty::Str),
+            ("time", "format") => (vec![("time", Ty::Float), ("pattern", s)], Ty::Str),
+            ("time", "parse") => (vec![("text", s.clone()), ("pattern", s)], ok(Ty::Float)),
+            ("time", "sleep") => (vec![("seconds", Ty::Float)], Ty::Unit),
+            ("http", "get") => (vec![("url", s)], ok(Ty::Str)),
+            ("http", "post") => (vec![("url", s.clone()), ("body", s)], ok(Ty::Str)),
+            // Reported by check.rs.
+            _ => {
+                for a in args {
+                    self.expr(a, Use::Yes);
+                }
+                return Ty::Any;
+            }
+        };
+        // A pattern written out in the code can be checked now.
+        if let (("time", "format" | "parse"), Some(Expr { kind: ExprKind::Str(segs), span: ps, .. })) =
+            ((m, f), args.get(1))
+        {
+            if let [StrSeg::Lit(p)] = segs.as_slice() {
+                let problem = if f == "format" {
+                    crate::stdlib::format_time(0.0, p).err()
+                } else {
+                    crate::stdlib::parse_time("", p)
+                        .err()
+                        .filter(|e| e.starts_with("`%") || e.starts_with("a time pattern"))
+                };
+                if let Some(e) = problem {
+                    self.err(Diagnostic::error(e, *ps).help(crate::stdlib::PATTERN_HELP));
+                }
+            }
+        }
+        self.builtin_args(&name, args, &params, ret, span)
     }
 
     /// `spawn(f)`: a `JoinHandle` that will give what `f` returns.
@@ -3752,6 +3842,31 @@ impl TypeChecker {
     /// `Config::from_json(text)` and `Color::all()`: built in for every
     /// struct and enum that doesn't define its own.
     fn type_function(&mut self, t: &str, m: &str, args: &[Expr], span: Span) -> Option<Ty> {
+        if crate::stdlib::module(t).is_some() {
+            return Some(self.std_call(t, m, args, span));
+        }
+        if t == "Regex" {
+            let regex = Ty::Adt("Regex".into(), Vec::new());
+            if m != "new" {
+                self.err(
+                    Diagnostic::error(format!("`Regex::{m}` doesn't exist"), span)
+                        .help("make a regular expression with `Regex::new(pattern)`"),
+                );
+                for a in args {
+                    self.expr(a, Use::Yes);
+                }
+                return Some(Ty::Any);
+            }
+            // A pattern written out in the code is checked now.
+            if let [Expr { kind: ExprKind::Str(segs), span: ps, .. }] = args {
+                if let [StrSeg::Lit(p)] = segs.as_slice() {
+                    if let Err(e) = crate::regex::Regex::new(p) {
+                        self.err(Diagnostic::error(format!("this pattern has a mistake: {e}"), *ps));
+                    }
+                }
+            }
+            return Some(self.builtin_args("Regex::new", args, &[("pattern", Ty::Str)], res(regex, Ty::Str), span));
+        }
         if t == "Shared" {
             if m != "new" {
                 self.err(

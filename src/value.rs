@@ -465,6 +465,15 @@ impl Value {
                 }
                 out.push(')');
             }
+            Value::Struct(s) if &*s.name == "Regex" => {
+                // `Regex(r"\d+")`: the way you'd write the pattern.
+                let p = match s.fields.first() {
+                    Some((_, Value::Str(p))) => p.to_string(),
+                    _ => String::new(),
+                };
+                let hashes = if p.contains('"') { "#" } else { "" };
+                out.push_str(&format!("Regex(r{hashes}\"{p}\"{hashes})"));
+            }
             Value::Struct(s) => {
                 out.push_str(&s.name);
                 if s.fields.is_empty() {

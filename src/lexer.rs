@@ -437,9 +437,16 @@ impl<'a> Lexer<'a> {
                         Some('}') => '}',
                         _ => {
                             let len = 1 + esc.map_or(0, |c| c.len_utf8());
-                            return Err(self
+                            let mut e = self
                                 .err("unknown escape sequence in string", self.pos, self.pos + len)
-                                .help("valid escapes are \\n \\t \\r \\0 \\\\ \\\" \\{ and \\}"));
+                                .help("valid escapes are \\n \\t \\r \\0 \\\\ \\\" \\{ and \\}");
+                            if matches!(
+                                esc,
+                                Some('d' | 'w' | 's' | 'b' | 'D' | 'W' | 'S' | 'B' | '.' | '(' | '[' | '+' | '*')
+                            ) {
+                                e = e.help("for a regular expression, use a raw string, where `\\` stays as it is: `r\"\\d+\"`");
+                            }
+                            return Err(e);
                         }
                     };
                     cur.push(ch);

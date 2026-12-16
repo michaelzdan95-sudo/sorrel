@@ -15,8 +15,9 @@
 - [Writing Tests](ch11-testing.md)
 - [Modules: Programs in Several Files](ch12-modules.md)
 - [Doing Several Things at Once](ch13-parallel.md)
-- [A Complete Program: A To-Do List](ch14-project-todo.md)
-- [Tools](ch15-tools.md)
+- [Files, Dates, the Web and Patterns](ch14-stdlib.md)
+- [A Complete Program: A To-Do List](ch15-project-todo.md)
+- [Tools](ch16-tools.md)
 
 ---
 

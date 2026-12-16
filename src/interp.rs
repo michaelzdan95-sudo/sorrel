@@ -409,6 +409,10 @@ impl Interp {
                 out.push(']');
                 Ok(())
             }
+            Value::Struct(s) if &*s.name == "Regex" => {
+                v.write(out, quoted);
+                Ok(())
+            }
             Value::Struct(s) if !s.fields.is_empty() => {
                 out.push_str(&s.name);
                 out.push_str(" { ");
@@ -2077,6 +2081,11 @@ impl Interp {
         if let Value::Shared(c) = &recv {
             return self.shared_method(c.clone(), name, argv, spans);
         }
+        if let Value::Struct(s) = &recv {
+            if &*s.name == "Regex" {
+                return builtins::regex_method(s, name, argv, span);
+            }
+        }
         if let Value::Task(t) = &recv {
             return match name {
                 "join" if argv.is_empty() => t.join(span, &self.program).map_err(|e| Ctrl::Error(Box::new(e))),
@@ -2504,6 +2513,11 @@ fn coerce_in(v: Value, t: &TypeExpr, deep: bool) -> Value {
     }
 }
 
+/// A `Regex` value: a struct holding its pattern, compiled when used.
+pub fn regex_value(pattern: &str) -> Value {
+    Value::Struct(Rc::new(StructVal { name: "Regex".into(), fields: vec![("pattern".into(), Value::str(pattern))] }))
+}
+
 fn into_error(c: Ctrl, span: Span) -> RtError {
     match c {
         Ctrl::Error(e) => *e,
@@ -2647,7 +2661,24 @@ impl Interp {
         if self.methods.get(t).is_some_and(|ms| ms.contains_key(m)) {
             return Ok(None);
         }
+        if crate::stdlib::module(t).is_some() {
+            let argv = args.iter().map(|a| self.eval(a)).collect::<R<Vec<Value>>>()?;
+            return crate::stdlib::call(self, t, m, argv, span).map(Some);
+        }
         match m {
+            "new" if t == "Regex" => {
+                let [arg] = args else { return rt_err("`Regex::new` takes the pattern", span) };
+                let pattern = match self.eval(arg)? {
+                    Value::Str(s) => s,
+                    other => {
+                        return rt_err(format!("`Regex::new` takes text, but got {}", other.type_name()), arg.span)
+                    }
+                };
+                Ok(Some(match crate::regex::compiled(&pattern) {
+                    Ok(_) => Value::ok(regex_value(&pattern)),
+                    Err(e) => Value::err(Value::str(&format!("bad pattern `{pattern}`: {e}"))),
+                }))
+            }
             "new" if t == "Shared" => {
                 let [arg] = args else { return rt_err("`Shared::new` takes the value to share", span) };
                 let v = self.eval(arg)?;

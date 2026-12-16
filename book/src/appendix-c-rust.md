@@ -307,6 +307,10 @@ microsecond counts.
 | `thread::spawn(move \|\| ...)`, `.join().unwrap()` | `spawn(\|\| ...)`, `.join()` | an error in the thread stops the program at `join`, with its message ([Chapter 13](ch13-parallel.md)) |
 | `Arc<Mutex<T>>`, `Send`, `Sync` | nothing | each thread gets its own copies, so there's nothing to lock |
 | rayon's `.par_iter().map(f).collect()` | `.par_map(f)` | results come back in order |
+| `std::fs::read_to_string(p)` | `fs::read(p)` | the error says which file and why ([Chapter 14](ch14-stdlib.md)) |
+| chrono's `NaiveDateTime::parse_from_str` and `.format` | `time::parse(text, pattern)`, `time::format(t, pattern)` | moments are seconds since 1970 |
+| reqwest's `get(url)?.text()?` | `http::get(url)?` | |
+| the `regex` crate | `Regex::new(r"...")?` | the same syntax, and the same guarantee of linear time |
 | `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.sor` | paths start at the program's folder; everything is visible unless the module marks what it shares with `pub` |
 | `std::env::args().skip(1)` | `args()` | |
 | `"héllo"[1..3]` (a byte range) | `"héllo"[1..3]` is `"él"` | strings are indexed by character |

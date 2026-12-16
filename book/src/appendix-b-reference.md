@@ -159,6 +159,63 @@ value inside work directly on it, and can change it without `var`.
 | `update(f)` | *changes*: replaces the value inside with `f(value)` |
 | `same(other)` | whether the two handles share one value (also what `==` means) |
 
+## Files: `fs::`
+
+All of these are in [Chapter 14](ch14-stdlib.md). Those that can fail
+give `Result<..., str>`.
+
+| Function | Gives |
+|---|---|
+| `fs::read(path)` | the file's text: `Result<str, str>` |
+| `fs::write(path, text)`, `fs::append(path, text)` | replaces the file / adds to its end: `Result<(), str>` |
+| `fs::exists(path)`, `fs::is_dir(path)` | `bool` |
+| `fs::list(path)` | the names in a folder, sorted: `Result<List<str>, str>` |
+| `fs::make_dir(path)` | makes a folder and any missing above it: `Result<(), str>` |
+| `fs::copy(from, to)`, `fs::rename(from, to)` | `Result<(), str>` |
+| `fs::remove(path)` | removes a file or an empty folder: `Result<(), str>` |
+
+## Time: `time::`
+
+Moments are `float` seconds since 1970, in UTC.
+
+| Function | Gives |
+|---|---|
+| `time::now()` | this moment |
+| `time::today()` | today's date, like `"2026-12-16"` |
+| `time::format(t, pattern)` | `t` written with a pattern like `"%Y-%m-%d %H:%M"`: `str` |
+| `time::parse(text, pattern)` | the moment `text` describes: `Result<float, str>` |
+| `time::sleep(seconds)` | waits |
+
+Patterns: `%Y` `%y` year, `%m` `%b` `%B` month, `%d` day, `%a` `%A`
+weekday, `%H` `%M` `%S` time, `%j` day of the year, `%%`. `time::parse`
+reads `%Y %m %d %H %M %S`.
+
+## Web: `http::`
+
+| Function | Gives |
+|---|---|
+| `http::get(url)` | the response body: `Result<str, str>` |
+| `http::post(url, body)` | sends `body` as JSON; the response body: `Result<str, str>` |
+
+An error status (like 404) gives `Err`. Uses the `curl` program; not
+available in the browser playground.
+
+## `Regex`
+
+`Regex::new(pattern)` gives `Result<Regex, str>`. Patterns are listed in
+[Chapter 14](ch14-stdlib.md).
+
+| Method | Gives |
+|---|---|
+| `is_match(text)` | `bool` |
+| `find(text)` | the first match: `Option<str>` |
+| `find_all(text)` | every match: `List<str>` |
+| `captures(text)` | the first match, then its groups: `Option<List<str>>` |
+| `captures_all(text)` | every match with its groups: `List<List<str>>` |
+| `replace(text, with)`, `replace_all(text, with)` | `str`; `$1`, `$2`... in `with` are the groups, `$0` the whole match |
+| `split(text)` | the pieces between matches: `List<str>` |
+| `pattern()` | the pattern, as text |
+
 ## `JoinHandle<T>`
 
 `spawn(f)` gives one ([Chapter 13](ch13-parallel.md)). Code sent to

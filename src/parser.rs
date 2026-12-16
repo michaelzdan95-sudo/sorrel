@@ -694,7 +694,8 @@ impl Parser {
     }
 
     fn check_capitalized(name: &str, span: Span, what: &str) -> PResult<()> {
-        if what != "variant" && matches!(name, "List" | "Map" | "Option" | "Result" | "Range" | "Shared" | "JoinHandle")
+        if what != "variant"
+            && matches!(name, "List" | "Map" | "Option" | "Result" | "Range" | "Shared" | "JoinHandle" | "Regex")
         {
             return Err(Diagnostic::error(format!("`{name}` is already a built-in type"), span)
                 .label("can't be declared again")
