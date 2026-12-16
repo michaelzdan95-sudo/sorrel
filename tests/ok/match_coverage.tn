@@ -1,0 +1,65 @@
+// Matches that cover every value through nested patterns, tuples and
+// struct fields, rather than one catch-all arm per variant.
+fn show(x: Option<Option<int>>) -> str {
+    match x {
+        Some(Some(n)) => "value {n}"
+        Some(None) => "empty inside"
+        None => "nothing"
+    }
+}
+print(show(Some(Some(1))), show(Some(None)), show(None))
+let r: Result<Option<int>, str> = Ok(None)
+match r {
+    Ok(Some(n)) => print(n)
+    Ok(None) => print("ok none")
+    Err(e) => print(e)
+}
+
+struct P {
+    on: bool
+    n: int
+}
+enum Shape {
+    Circle(float)
+    Rect(float, float)
+}
+fn f(p: P) -> int {
+    match p {
+        P { on: true, .. } => 1
+        P { on: false, n } => n
+    }
+}
+fn g(a: Option<int>, b: Option<int>) -> int {
+    match (a, b) {
+        (Some(x), Some(y)) => x + y
+        (Some(x), None) | (None, Some(x)) => x
+        (None, None) => 0
+    }
+}
+fn h(s: Shape, k: int) -> float {
+    match (s, k) {
+        (Circle(r), 0) => r
+        (Circle(r), _) => r * 2.0
+        (Rect(w, h), _) => w * h
+    }
+}
+fn i(n: int) -> str {
+    match n {
+        0 => "zero"
+        x if x < 0 => "neg"
+        _ => "pos"
+    }
+}
+fn j(x: Option<(bool, int)>) -> int {
+    match x {
+        Some((true, n)) => n
+        Some((false, _)) => 0
+        None => -1
+    }
+}
+fn k(t: (int, str)) -> str {
+    match t {
+        (_, s) => s
+    }
+}
+print(f(P { on: false, n: 4 }), g(None, Some(2)), h(Rect(2.0, 3.0), 1), i(-3), j(Some((true, 5))), k((1, "k")))

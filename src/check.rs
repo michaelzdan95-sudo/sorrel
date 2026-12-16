@@ -72,6 +72,59 @@ struct Checker {
     reported_imports: HashSet<(usize, String)>,
 }
 
+/// A pattern that matches anything, for filling in payloads in `rows_cover`.
+static WILD: Pattern = Pattern { kind: PatKind::Wild, span: Span { start: 0, end: 0 } };
+
+fn is_wild(p: &Pattern) -> bool {
+    match &p.kind {
+        PatKind::Wild | PatKind::Bind(..) => true,
+        PatKind::Struct { .. } => p.irrefutable(),
+        _ => false,
+    }
+}
+
+/// Rows with each or-pattern in the first column split into one row per choice.
+fn expand_or<'a>(rows: &[Vec<&'a Pattern>]) -> Vec<Vec<&'a Pattern>> {
+    let mut out = Vec::new();
+    for r in rows {
+        match r.first().map(|p| &p.kind) {
+            Some(PatKind::Or(alts)) => {
+                let split: Vec<Vec<&Pattern>> = alts
+                    .iter()
+                    .map(|a| {
+                        let mut nr = vec![a];
+                        nr.extend(&r[1..]);
+                        nr
+                    })
+                    .collect();
+                out.extend(expand_or(&split));
+            }
+            _ => out.push(r.clone()),
+        }
+    }
+    out
+}
+
+/// The rows that can match variant `v` (with `arity` values), with its
+/// payload patterns in place of the first column.
+fn specialize_variant<'a>(rows: &[Vec<&'a Pattern>], v: &str, arity: usize) -> Vec<Vec<&'a Pattern>> {
+    rows.iter()
+        .filter_map(|r| {
+            let mut out: Vec<&Pattern> = match &r[0].kind {
+                PatKind::Variant { variant, args, rest, .. } if variant == v => {
+                    let mut a: Vec<&Pattern> = if *rest { Vec::new() } else { args.iter().collect() };
+                    a.resize(arity, &WILD);
+                    a
+                }
+                _ if is_wild(r[0]) => vec![&WILD; arity],
+                _ => return None,
+            };
+            out.extend(&r[1..]);
+            Some(out)
+        })
+        .collect()
+}
+
 /// A variable from an earlier REPL entry: its name, whether it's `var`, and
 /// its current value.
 pub type PreludeVar = (String, bool, Option<crate::value::Value>);
@@ -1285,58 +1338,112 @@ impl Checker {
     }
 
     /// Record what an arm covers. Returns true if it matches everything.
-    fn cover(p: &Pattern, variants: &mut HashSet<String>, literal: &mut bool, bools: &mut [bool; 2]) -> bool {
-        match &p.kind {
-            PatKind::Wild | PatKind::Bind(..) => true,
-            PatKind::Tuple(_) | PatKind::Struct { .. } => p.irrefutable(),
-            PatKind::Variant { variant, args, .. } => {
-                if args.iter().all(|a| a.irrefutable()) {
-                    variants.insert(variant.clone());
-                }
-                false
-            }
-            PatKind::Or(alts) => {
-                let mut all = false;
-                for a in alts {
-                    all |= Self::cover(a, variants, literal, bools);
-                }
-                all
-            }
-            PatKind::Bool(b) => {
-                bools[usize::from(*b)] = true;
-                false
-            }
-            PatKind::Int(_) | PatKind::Float(_) | PatKind::Str(_) | PatKind::Range(..) => {
-                *literal = true;
-                false
-            }
+    /// Does every value match some row? Each row lists patterns for the same
+    /// values, left to right (the usual pattern-matrix check): the first
+    /// column is split by what it can hold, and each part is checked with
+    /// the payload patterns put in front of the remaining columns.
+    fn rows_cover(&self, rows: &[Vec<&Pattern>]) -> bool {
+        let rows = expand_or(rows);
+        let Some(first) = rows.first() else { return false };
+        if first.is_empty() {
+            return true;
         }
+        if let Some(en) = rows.iter().find_map(|r| self.pattern_enum(r[0])) {
+            // Not a known enum: don't guess.
+            let Some(TypeInfo::Enum(vs)) = self.types.get(&en) else { return true };
+            return vs.iter().all(|(v, arity)| self.rows_cover(&specialize_variant(&rows, v, *arity)));
+        }
+        if rows.iter().any(|r| matches!(r[0].kind, PatKind::Bool(_))) {
+            return [false, true].iter().all(|b| {
+                let part: Vec<Vec<&Pattern>> = rows
+                    .iter()
+                    .filter(|r| matches!(r[0].kind, PatKind::Bool(x) if x == *b) || is_wild(r[0]))
+                    .map(|r| r[1..].to_vec())
+                    .collect();
+                self.rows_cover(&part)
+            });
+        }
+        if let Some(n) = rows.iter().find_map(|r| match &r[0].kind {
+            PatKind::Tuple(xs) => Some(xs.len()),
+            _ => None,
+        }) {
+            let part: Vec<Vec<&Pattern>> = rows
+                .iter()
+                .filter_map(|r| {
+                    let mut out: Vec<&Pattern> = match &r[0].kind {
+                        PatKind::Tuple(xs) if xs.len() == n => xs.iter().collect(),
+                        _ if is_wild(r[0]) => vec![&WILD; n],
+                        _ => return None,
+                    };
+                    out.extend(&r[1..]);
+                    Some(out)
+                })
+                .collect();
+            return self.rows_cover(&part);
+        }
+        // A struct: like a tuple of its fields, in the order they're declared.
+        if let Some(name) = rows.iter().find_map(|r| match &r[0].kind {
+            PatKind::Struct { enum_name: None, name, .. } => Some(name),
+            _ => None,
+        }) {
+            let Some(TypeInfo::Struct(decl)) = self.types.get(name) else { return true };
+            let part: Vec<Vec<&Pattern>> = rows
+                .iter()
+                .filter_map(|r| {
+                    let mut out: Vec<&Pattern> = match &r[0].kind {
+                        PatKind::Struct { name: n, fields, .. } if n == name => decl
+                            .fields
+                            .iter()
+                            .map(|f| fields.iter().find(|(g, _)| *g == f.name).map_or(&WILD, |(_, p)| p))
+                            .collect(),
+                        _ if is_wild(r[0]) => vec![&WILD; decl.fields.len()],
+                        _ => return None,
+                    };
+                    out.extend(&r[1..]);
+                    Some(out)
+                })
+                .collect();
+            return self.rows_cover(&part);
+        }
+        // Numbers and text: only the rows that take anything here can cover the rest.
+        let part: Vec<Vec<&Pattern>> = rows.iter().filter(|r| is_wild(r[0])).map(|r| r[1..].to_vec()).collect();
+        self.rows_cover(&part)
     }
 
     fn check_exhaustive(&mut self, arms: &[Arm], span: Span) {
-        let mut variants = HashSet::new();
-        let mut literal = false;
-        let mut bools = [false, false];
-        let mut enum_name = None;
-        for arm in arms {
-            if enum_name.is_none() {
-                enum_name = self.pattern_enum(&arm.pat);
-            }
-            if arm.guard.is_some() {
-                // A guarded arm might not match, so it doesn't count.
-                let mut scratch = HashSet::new();
-                Self::cover(&arm.pat, &mut scratch, &mut literal, &mut [false, false]);
-                continue;
-            }
-            if Self::cover(&arm.pat, &mut variants, &mut literal, &mut bools) {
-                return;
-            }
+        // Guarded arms might not match, so they don't count.
+        let rows: Vec<Vec<&Pattern>> = arms.iter().filter(|a| a.guard.is_none()).map(|a| vec![&a.pat]).collect();
+        if self.rows_cover(&rows) {
+            return;
         }
+        let enum_name = arms.iter().find_map(|a| self.pattern_enum(&a.pat));
         let match_span = Span::new(span.start, span.start + 5);
         if let Some(en) = enum_name {
             let Some(TypeInfo::Enum(vs)) = self.types.get(&en) else { return };
-            let missing: Vec<(String, usize)> = vs.iter().filter(|(v, _)| !variants.contains(v)).cloned().collect();
+            let expanded = expand_or(&rows);
+            let missing: Vec<(String, usize)> =
+                vs.iter().filter(|(v, a)| !self.rows_cover(&specialize_variant(&expanded, v, *a))).cloned().collect();
             if missing.is_empty() {
+                return;
+            }
+            // Arms for a variant that leave some of its values out: `Some(Some(n))` without `Some(None)`.
+            let partial: Vec<&(String, usize)> = missing
+                .iter()
+                .filter(|(v, _)| {
+                    expanded.iter().any(|r| matches!(&r[0].kind, PatKind::Variant { variant, .. } if variant == v))
+                })
+                .collect();
+            if let Some((v, a)) = partial.first() {
+                let shape = if self.variant_fields.contains_key(v) {
+                    format!("{v} {{ .. }}")
+                } else {
+                    format!("{v}({})", vec!["_"; *a].join(", "))
+                };
+                self.err(
+                    Diagnostic::error(format!("this `match` doesn't handle every `{v}` value"), match_span)
+                        .label(format!("the `{v}` arms leave some values out"))
+                        .help(format!("add an arm for the rest, like `{shape} => ...` after the other `{v}` arms")),
+                );
                 return;
             }
             let names: Vec<String> = missing.iter().map(|(v, _)| format!("`{v}`")).collect();
@@ -1361,9 +1468,8 @@ impl Checker {
                         if missing.len() == 1 { "an arm" } else { "arms" }
                     )),
             );
-        } else if bools[0] && bools[1] {
-            // `true` and `false` both handled.
-        } else if literal || bools[0] || bools[1] {
+        } else {
+            // Literals, or a tuple or struct whose arms leave some combination out.
             self.err(
                 Diagnostic::error("this `match` doesn't handle every possible value", match_span)
                     .label("some values aren't matched by any arm")

@@ -1,0 +1,8 @@
+fn a(x: Option<Option<int>>) -> int {
+    match x {
+        Some(Some(n)) => n
+        None => 0
+    }
+}
+// expect: this `match` doesn't handle every `Some` value
+// expect: like `Some(_) => ...` after the other `Some` arms

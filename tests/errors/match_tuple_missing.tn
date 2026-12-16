@@ -1,0 +1,7 @@
+fn c(p: (bool, bool)) -> int {
+    match p {
+        (true, _) => 1
+        (false, true) => 2
+    }
+}
+// expect: this `match` doesn't handle every possible value
