@@ -133,8 +133,17 @@ fn dep_source(value: &str) -> Result<Source, String> {
 /// The folder holding `sorrel.toml`, looking from `dir` upward.
 pub fn find_project(dir: &Path) -> Option<PathBuf> {
     let start = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let start = start.canonicalize().ok()?;
+    let start = plain(start.canonicalize().ok()?);
     start.ancestors().find(|d| d.join(MANIFEST).is_file()).map(Path::to_path_buf)
+}
+
+/// A full path without Windows' `\\?\` prefix, which `canonicalize` adds
+/// and git doesn't understand.
+fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
 }
 
 /// Each dependency of the project in `project`, with the folder its code
@@ -152,7 +161,7 @@ pub fn resolve(project: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
                 if !dir.is_dir() {
                     return Err(format!("package `{}`: there's no folder `{p}` (next to {MANIFEST})", dep.name));
                 }
-                dir.canonicalize().unwrap_or(dir)
+                dir.canonicalize().map(plain).unwrap_or(dir)
             }
             Source::Git { url, rev } => {
                 let dir = project.join(".sorrel").join("packages").join(&dep.name);
@@ -379,6 +388,13 @@ pub fn update(name: Option<&str>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_paths() {
+        assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\ada")), PathBuf::from(r"C:\Users\ada"));
+        assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        assert_eq!(plain(PathBuf::from("/home/ada")), PathBuf::from("/home/ada"));
+    }
 
     #[test]
     fn manifests() {
