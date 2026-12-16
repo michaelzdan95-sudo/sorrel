@@ -1,0 +1,4 @@
+use lib::helpers
+print(helpers::double(2))
+// expect: `helpers::double`: there's no type named `helpers`
+// expect: `use` brings a module's names in directly, so write just `double`

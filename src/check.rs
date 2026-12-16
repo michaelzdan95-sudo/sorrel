@@ -1108,6 +1108,19 @@ impl Checker {
                 };
                 self.err(Diagnostic::error(format!("`{ty}` has no function named `{member}`"), span).help(help));
             }
+            // `geometry::area(...)`, written as in Rust: a module's names are
+            // used without its name in front.
+            None if ty.starts_with(|c: char| c.is_lowercase())
+                && (self.fns.contains_key(member)
+                    || self.consts.contains(member)
+                    || self.types.contains_key(member)) =>
+            {
+                self.err(
+                    Diagnostic::error(format!("`{ty}::{member}`: there's no type named `{ty}`"), span)
+                        .label("not a type")
+                        .help(format!("`use` brings a module's names in directly, so write just `{member}`")),
+                );
+            }
             None => {
                 let mut d = Diagnostic::error(format!("can't find a type named `{ty}`"), span);
                 let names: Vec<String> = self.types.keys().cloned().collect();
@@ -1140,6 +1153,10 @@ impl Checker {
                 }
             },
             Some(_) => Diagnostic::error(format!("`{en}` isn't an enum, so `{en}::{variant}` isn't a variant"), span),
+            None if en.starts_with(|c: char| c.is_lowercase()) && self.types.contains_key(variant) => {
+                Diagnostic::error(format!("`{en}::{variant}`: there's no type named `{en}`"), span)
+                    .help(format!("`use` brings a module's names in directly, so write just `{variant} {{ ... }}`"))
+            }
             None => Diagnostic::error(format!("can't find an enum named `{en}`"), span),
         };
         self.err(d);

@@ -1015,7 +1015,7 @@ impl Parser {
                 };
                 if self.eat(&Tok::ColonColon) {
                     let (member, msp) = self.expect_ident("a name after `::`")?;
-                    if !self.no_struct && self.at(&Tok::LBrace) && starts_upper(&member) && starts_upper(&name) {
+                    if !self.no_struct && self.at(&Tok::LBrace) && starts_upper(&member) {
                         return self.parse_struct_lit(Some(name), member, sp);
                     }
                     return mk(ExprKind::Path(name, member), sp.to(msp));
