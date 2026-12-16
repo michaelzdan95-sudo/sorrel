@@ -2579,7 +2579,15 @@ impl TypeChecker {
             (Ty::Int, "to_float") => self.ret0(name, args, span, Ty::Float),
             (Ty::Int | Ty::Float, "pow" | "min" | "max") => {
                 let base = r.clone();
-                match self.args(name, args, vec![Val(Ty::Float)], span) {
+                let checked = self.args(name, args, vec![Val(Ty::Float)], span);
+                if matches!(base, Ty::Int) {
+                    // `Float` above means "any number": `2.pow(10)` uses the `int` 10 as it is
+                    // (and gives an `int`), so it mustn't be turned into `10.0` when running.
+                    if let Some(a) = args.first() {
+                        self.widened.retain(|(sp, _, _)| *sp != a.span);
+                    }
+                }
+                match checked {
                     Some(ts)
                         if matches!(base, Ty::Int)
                             && !(name == "pow" && int_literal(&args[0]).is_some_and(|l| l.starts_with('-'))) =>
