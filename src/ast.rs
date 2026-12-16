@@ -350,6 +350,8 @@ impl FmtSpec {
 #[derive(Debug, Clone)]
 pub struct Closure {
     pub params: Vec<Param>,
+    /// `|x: int| -> int { ... }`
+    pub ret: Option<TypeExpr>,
     pub body: Expr,
     /// Names the body refers to; the closure captures copies of these.
     pub free: Vec<String>,

@@ -1,0 +1,2 @@
+let bad = |x: int| -> int x + 1
+// expect: error: a closure with a return type needs its body in braces

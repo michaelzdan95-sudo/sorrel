@@ -1282,6 +1282,17 @@ impl Parser {
                 break;
             }
         }
+        let ret = if self.eat(&Tok::Arrow) {
+            let t = self.parse_type()?;
+            if !self.at(&Tok::LBrace) {
+                return Err(Diagnostic::error("a closure with a return type needs its body in braces", self.span())
+                    .label("expected `{` here")
+                    .help(format!("write `-> {t} {{ ... }}`")));
+            }
+            Some(t)
+        } else {
+            None
+        };
         let old = std::mem::replace(&mut self.no_struct, false);
         let body = self.parse_expr();
         self.no_struct = old;
@@ -1307,7 +1318,7 @@ impl Parser {
         let span = sp.to(body.span);
         let mut free = Vec::new();
         collect_idents(&body, &mut free);
-        Ok(Expr { kind: ExprKind::Closure(Rc::new(Closure { params, body, free, span })), span })
+        Ok(Expr { kind: ExprKind::Closure(Rc::new(Closure { params, ret, body, free, span })), span })
     }
 
     fn parse_block_after_cond(&mut self) -> PResult<Block> {

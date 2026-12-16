@@ -1,0 +1,3 @@
+let bad = |x: int| -> str { x + 1 }
+// expect: error: this closure should return `str`, but its body gives `int`
+// expect: the return type is given here

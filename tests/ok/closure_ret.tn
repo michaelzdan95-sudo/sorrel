@@ -1,0 +1,7 @@
+let typed = |x: int| -> int { x + 1 }
+let half = |x: int| -> float { x }
+let sign = |x: int| -> str {
+    if x > 0 { return "positive" }
+    "not positive"
+}
+print(typed(1), half(3) / 2, sign(1), sign(-1), [1, 2].map(|x| -> float { x }))

@@ -1506,7 +1506,10 @@ impl Interp {
         self.frames.pop();
         self.depth -= 1;
         match r {
-            Ok(v) | Err(Ctrl::Return(v)) => Ok(v),
+            Ok(v) | Err(Ctrl::Return(v)) => Ok(match &decl.ret {
+                Some(t) => coerce(v, t),
+                None => v,
+            }),
             Err(Ctrl::Error(mut e)) => {
                 e.trace.push(("<closure>".to_string(), span));
                 Err(Ctrl::Error(e))

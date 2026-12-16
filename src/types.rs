@@ -1739,13 +1739,14 @@ impl TypeChecker {
             Some(r) => {
                 if !self.coerce(&r, &vt) {
                     let (rs, vs) = (self.show(&r), self.show(&vt));
+                    let name = if name == "this closure" { name } else { format!("`{name}`") };
                     let d = match v {
                         Some(x) => {
-                            Diagnostic::error(format!("`{name}` should return `{rs}`, but this is `{vs}`"), x.span)
+                            Diagnostic::error(format!("{name} should return `{rs}`, but this is `{vs}`"), x.span)
                                 .label(format!("this is `{vs}`"))
                         }
                         None => Diagnostic::error(
-                            format!("`{name}` should return `{rs}`, but this `return` gives no value"),
+                            format!("{name} should return `{rs}`, but this `return` gives no value"),
                             span,
                         )
                         .help(format!("write `return value`, where the value is a `{rs}`")),
@@ -1859,9 +1860,24 @@ impl TypeChecker {
             self.declare(&p.name, t.clone(), None);
         }
         let saved_loops = std::mem::take(&mut self.loops);
-        self.fn_stack.push(FnCtx { name: "this closure".into(), ret: None, returns: Vec::new() });
-        let mut t = self.expr(&c.body, Use::Soft);
+        let ret = c.ret.as_ref().map(|t| self.lower(t, &gen));
+        self.fn_stack.push(FnCtx { name: "this closure".into(), ret: ret.clone(), returns: Vec::new() });
+        let mut t = self.expr(&c.body, if ret.is_some() { Use::Yes } else { Use::Soft });
         let ctx = self.fn_stack.pop().expect("ctx");
+        if let Some(r) = ret {
+            if !self.coerce(&r, &t) {
+                let (rs, ts) = (self.show(&r), self.show(&t));
+                let span = c.ret.as_ref().map(|t| t.span()).unwrap_or(c.span);
+                self.err(
+                    Diagnostic::error(
+                        format!("this closure should return `{rs}`, but its body gives `{ts}`"),
+                        c.body.span,
+                    )
+                    .secondary(span, "the return type is given here"),
+                );
+            }
+            t = r;
+        }
         for r in &ctx.returns {
             t = self.join(&t, r).unwrap_or(Ty::Any);
         }
