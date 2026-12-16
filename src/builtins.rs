@@ -209,8 +209,11 @@ pub fn alias_hint(name: &str) -> Option<&'static str> {
         "parse_float" | "to_f" => "use `.to_float()` (it returns a `Result`)",
         "includes" | "has" => "use `.contains(x)`",
         "contains_key" | "has_key" => "use `.has(key)`",
-        "iter" | "into_iter" | "collect" | "iter_mut" | "cloned" | "clone" | "to_vec" | "to_owned" => {
-            "you don't need this in Tarn: call `.map()`, `.filter()` and friends directly on the list, and values are copied automatically"
+        "iter" | "into_iter" | "collect" | "iter_mut" | "cloned" => {
+            "you don't need this in Tarn: call `.map()`, `.filter()` and friends directly on the list"
+        }
+        "clone" | "to_vec" | "to_owned" => {
+            "you don't need this in Tarn: values are copied when you assign or pass them, so `let b = a` already gives `b` its own copy"
         }
         "for_each" | "each" | "forEach" => "use a `for` loop: `for x in xs { ... }`",
         "split_whitespace" => "use `.words()`",

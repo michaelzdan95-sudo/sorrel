@@ -1,0 +1,3 @@
+let a = [1, 2]
+let b = a.clone()
+// expect: `let b = a` already gives `b` its own copy
