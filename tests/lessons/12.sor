@@ -1,0 +1,28 @@
+trait Speak {
+    fn sound(self) -> str
+}
+
+struct Dog {
+    name: str
+}
+
+struct Cat {
+    name: str
+}
+
+impl Speak for Dog {
+    fn sound(self) -> str {
+        "{self.name} says woof"
+    }
+}
+
+impl Speak for Cat {
+    fn sound(self) -> str {
+        "{self.name} says meow"
+    }
+}
+
+let animals: List<Speak> = [Dog { name: "Rex" }, Cat { name: "Tom" }]
+for a in animals {
+    print(a.sound())
+}

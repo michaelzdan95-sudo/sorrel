@@ -199,6 +199,10 @@ impl Parser<'_> {
                     self.at += 2;
                     None
                 } else if self.peek() == Some('?') {
+                    let next = self.chars.get(self.at + 1).copied();
+                    if matches!(next, Some('=' | '!' | '<')) {
+                        return Err("look-ahead and look-behind, like `(?=...)`, aren't supported (Rust's regex crate leaves them out too); match the text and use a group to pick out the part you want".into());
+                    }
                     return Err("only `(?:...)` groups (and `(?i)` at the very start) are supported".into());
                 } else {
                     self.groups += 1;

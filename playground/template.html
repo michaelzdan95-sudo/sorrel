@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sorrel playground</title>
-<meta name="claude:search" content="A browser playground for Sorrel, a small Rust-flavored programming language. Write or pick an example program, press Run, and see its output or its friendly error messages below the editor. It looks like a code editor under a deep lake-blue band with mountain silhouettes, with a row of symbol keys for typing code on a phone. Also known as a REPL, online compiler, or code sandbox.">
+<meta name="claude:search" content="A browser playground for Sorrel, a small Rust-flavored programming language. Write or pick an example program, press Run, and see its output or its friendly error messages below the editor. Work through a built-in course of twelve lessons with exercises that check your answer, keep several files that can use each other, and copy a link to share code. It looks like a code editor under a deep lake-blue band with mountain silhouettes, with a row of symbol keys for typing code on a phone. Also known as a REPL, online compiler, or code sandbox.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -38,7 +38,7 @@ button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px sol
 button.run{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;padding:0 22px}
 button[hidden]{display:none}
 /* On phones the code panel's title gives way so the four buttons fit on one row. */
-@media(max-width:480px){.bar button{padding:0 11px}button.run{padding:0 16px}
+@media(max-width:480px){.bar button{padding:0 9px;font-size:15px}button.run{padding:0 14px}.bar{gap:6px}
   .bar h2.code{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.bar h2.code+button{margin-left:auto}}
 .edwrap{position:relative;background:var(--panel)}
 textarea{position:relative;display:block;width:100%;height:clamp(280px,48vh,620px);resize:vertical;border:0;margin:0;padding:14px;
@@ -49,9 +49,9 @@ textarea:focus{outline:none}
 /* The colored copy of the code, drawn under the (transparent) textarea. */
 #hl{position:absolute;inset:0;margin:0;padding:14px;min-height:0;max-height:none;overflow:hidden;pointer-events:none;
   background:none;color:var(--ink);font:15px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow-wrap:normal}
-#hl .k{color:light-dark(#a3274f,#ff8fb0);font-weight:600}#hl .s{color:light-dark(#2f7a3d,#9ad48a)}
-#hl .n{color:light-dark(#b35300,#ffb36b)}#hl .c{color:var(--muted);font-style:italic}
-#hl .t{color:light-dark(#0b6f80,#6fd3e0)}#hl .f{color:light-dark(#3b4fb5,#a9b6ff)}#hl .p{color:light-dark(#a3274f,#ff8fb0)}
+:is(#hl,#lesson pre) .k{color:light-dark(#a3274f,#ff8fb0);font-weight:600}:is(#hl,#lesson pre) .s{color:light-dark(#2f7a3d,#9ad48a)}
+:is(#hl,#lesson pre) .n{color:light-dark(#b35300,#ffb36b)}:is(#hl,#lesson pre) .c{color:var(--muted);font-style:italic}
+:is(#hl,#lesson pre) .t{color:light-dark(#0b6f80,#6fd3e0)}:is(#hl,#lesson pre) .f{color:light-dark(#3b4fb5,#a9b6ff)}:is(#hl,#lesson pre) .p{color:light-dark(#a3274f,#ff8fb0)}
 .keys{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;border-top:1px solid var(--line);background:var(--panel)}
 .keys button{flex:none;min-width:44px;padding:0 10px;font:600 16px "JetBrains Mono",ui-monospace,monospace}
 .status{font-size:14px;color:var(--muted);margin:0;padding:0 4px}
@@ -62,6 +62,38 @@ textarea,pre,code,.keys button{font-variant-ligatures:none!important}
 pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:var(--note)}pre .g{color:var(--dim)}pre .i{color:var(--dim);font-style:italic}
 .foot{grid-column:1/-1;color:var(--muted);font-size:14px;margin:0}
 .foot a{color:inherit}
+.hbtns{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+button.learn{background:#0a2f3b;color:var(--snow);border-color:#3d7886}
+button.learn[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.files{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto}
+.files button{flex:none;min-height:36px;padding:0 12px;font:14px "JetBrains Mono",ui-monospace,monospace;border-radius:8px}
+.files button.on{background:var(--panel);border-color:var(--ink);font-weight:600}
+.files button.tool{font-family:inherit;padding:0 10px}
+.files input{flex:none;width:14ch;min-height:36px;font:16px "JetBrains Mono",ui-monospace,monospace;border:1px solid var(--accent);border-radius:8px;padding:0 8px;background:var(--panel);color:var(--ink)}
+#lesson{grid-column:1/-1}
+#lesson .body{padding:4px 18px 18px;display:grid;gap:4px 28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){#lesson .body{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+#lesson h3{margin:14px 0 4px;font-size:18px}
+#lesson p{margin:8px 0;max-width:70ch}
+#lesson code{font:14px "JetBrains Mono",ui-monospace,monospace;background:var(--key);padding:1px 5px;border-radius:5px}
+#lesson pre{min-height:0;max-height:none;border-radius:10px;margin:8px 0;font-size:14px;background:var(--key);color:var(--ink);white-space:pre;overflow-x:auto}
+#lesson pre.plain{background:var(--key);color:var(--ink)}
+.task{background:light-dark(#fff4ef,#2a1712);border:1px solid light-dark(#ffcdbd,#5a2c20);border-radius:12px;padding:4px 16px 12px;align-self:start}
+.rules{list-style:none;margin:8px 0;padding:0}
+.rules li{padding:3px 0 3px 28px;position:relative}
+.rules li::before{content:"○";position:absolute;left:4px;color:var(--muted)}
+.rules li.ok::before{content:"✓";color:light-dark(#1d7a4a,#7fd6a0);font-weight:700}
+.rules li.no::before{content:"✗";color:var(--err);font-weight:700}
+.hints{margin:10px 0;padding-left:22px}
+.result{margin:10px 0 0;padding:10px 14px;border-radius:10px;font-weight:600}
+.result.pass{background:light-dark(#dff5e8,#12321f);color:light-dark(#145c35,#a6e9bf)}
+.result.fail{background:light-dark(#fff0ec,#331812);color:light-dark(#8a2a14,#ffb3a3)}
+.result span{display:block;font-weight:400;margin-top:4px;white-space:pre-wrap}
+.lessonlist[hidden]{display:none}
+.lessonlist{list-style:none;margin:0;padding:8px 10px;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}
+.lessonlist button{width:100%;text-align:left;display:flex;gap:10px;align-items:center}
+.lessonlist .mark{width:1.4em;flex:none;color:light-dark(#1d7a4a,#7fd6a0);font-weight:700}
+.navs{display:flex;gap:8px;flex-wrap:wrap}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -72,9 +104,12 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
       <h1>Sorrel playground</h1>
       <p>Write Sorrel, press Run. Mistakes come back with a plain explanation and a fix.</p>
     </div>
-    <label class="ex" for="examples">Load an example
-      <select id="examples"></select>
-    </label>
+    <div class="hbtns">
+      <button id="learn" class="learn" type="button" aria-pressed="false">Learn Sorrel</button>
+      <label class="ex" for="examples">Load an example
+        <select id="examples"></select>
+      </label>
+    </div>
   </div>
   <svg viewBox="0 0 1200 46" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 46V30l90-18 70 12 110-24 90 20 80-10 120 22 90-16 100 14 120-26 110 22 90-8 130 20v24z" fill="#155565"/>
@@ -83,15 +118,29 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
   </svg>
 </header>
 <main>
+  <section id="lesson" aria-label="Lesson" hidden>
+    <div class="bar">
+      <h2 id="ltitle">Lesson</h2>
+      <div class="navs">
+        <button id="lall" type="button">All lessons</button>
+        <button id="lprev" type="button">Back</button>
+        <button id="lnext" type="button">Next</button>
+      </div>
+    </div>
+    <ol class="lessonlist" id="llist" hidden></ol>
+    <div class="body" id="lbody"></div>
+  </section>
   <section aria-label="Code">
     <div class="bar">
       <h2 class="code">Code</h2>
       <button id="copy" type="button">Copy</button>
+      <button id="share" type="button">Link</button>
       <button id="format" type="button">Format</button>
       <button id="check" type="button">Check</button>
       <button id="stop" type="button" hidden>Stop</button>
       <button id="run" class="run" type="button">Run</button>
     </div>
+    <div class="files" id="files" aria-label="Files"></div>
     <div class="edwrap">
       <pre id="hl" aria-hidden="true"></pre>
       <textarea id="ed" aria-label="Sorrel code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -105,26 +154,36 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
     </div>
     <pre id="out"><span class="i">Press Run to see what your program prints.</span></pre>
   </section>
-  <p class="foot">Sorrel __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls. To learn the language, read <a href="https://claude.ai/artifact/8Y9xiM1kGeBBFiSMgV8rwv" target="_blank" rel="noopener"><cite>The Sorrel Programming Language</cite></a>.</p>
+  <p class="foot">Sorrel __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. Files can load each other with <code>use</code>: <code>use shapes</code> loads <code>shapes.sor</code>. <code>input()</code>, <code>fs::</code>, <code>http::</code> and <code>time::sleep</code> don't work in the browser, threads run one at a time, recursion is limited to 350 nested calls, and a program is stopped after 10 seconds. To learn the language, read <a href="https://claude.ai/artifact/8Y9xiM1kGeBBFiSMgV8rwv" target="_blank" rel="noopener"><cite>The Sorrel Programming Language</cite></a>.</p>
 </main>
 <script type="application/json" id="examples-data">__EXAMPLES_JSON__</script>
+<script type="application/json" id="lessons-data">__LESSONS_JSON__</script>
 <script type="application/octet-stream" id="wasm">__WASM_BASE64__</script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const ed = $('ed'), out = $('out'), status = $('status'), sel = $('examples');
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const examples = JSON.parse($('examples-data').textContent);
-const KEY = 'sorrel.playground.draft';
-// Code saved before the language was renamed.
-const OLD_KEY = 'tarn.playground.draft';
+const lessons = JSON.parse($('lessons-data').textContent);
+const SITE = 'https://claude.ai/artifact/7Yx8deuBvycJiAdJaqbjDn';
+const STORE = 'sorrel.playground.files';
+// Code saved by earlier versions of this page: one draft.
+const OLD_KEYS = ['sorrel.playground.draft', 'tarn.playground.draft'];
 
-// ---- examples and draft
-sel.innerHTML = '<option value="">Your code</option>' + examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
-let saved = null;
-try { saved = localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY); } catch (e) {}
-ed.value = saved ?? examples[0].code;
-sel.value = saved == null ? '0' : '';
-const save = () => { try { localStorage.setItem(KEY, ed.value); } catch (e) {} };
+// ---- storage: several files, the current one, and course progress
+const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let state = null;
+try { state = JSON.parse(load(STORE)); } catch (e) {}
+if (!state || !Array.isArray(state.files) || !state.files.length) {
+  const draft = OLD_KEYS.map(load).find(d => d != null);
+  state = { files: [{ name: 'main.sor', code: draft ?? examples[0].code }], current: 'main.sor' };
+}
+state.done ??= []; state.hints ??= {}; state.lesson ??= 0;
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
+const file = () => state.files.find(f => f.name === state.current) ?? state.files[0];
+
+sel.innerHTML = '<option value="">Load an example…</option>' + examples.map((e, i) => `<option value="${i}">${esc(e.name)}</option>`).join('');
 
 // ---- syntax coloring: a <pre> under the transparent textarea shows the code in color
 const hlEl = $('hl');
@@ -192,26 +251,96 @@ const repaint = () => { if (!hlQueued) { hlQueued = true; requestAnimationFrame(
 ed.addEventListener('input', repaint);
 ed.addEventListener('scroll', () => { hlEl.scrollTop = ed.scrollTop; hlEl.scrollLeft = ed.scrollLeft; });
 paint();
-let undoText = null;
-sel.addEventListener('change', () => {
-  if (sel.value === '') return;
-  undoText = ed.value;
-  ed.value = examples[+sel.value].code;
-  repaint();
-  save();
-  setStatus(`Loaded “${examples[+sel.value].name}”`, true);
-});
-ed.addEventListener('input', () => { sel.value = ''; save(); });
 
-function setStatus(text, offerUndo) {
+let undoText = null;
+function setStatus(text, action) {
   status.textContent = text;
-  if (offerUndo && undoText != null) {
+  if (action) {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = 'Undo';
-    b.addEventListener('click', () => { ed.value = undoText; undoText = null; sel.value = ''; save(); repaint(); setStatus('Restored your code'); });
+    b.type = 'button'; b.textContent = action[0];
+    b.addEventListener('click', action[1]);
     status.append(b);
   }
 }
+const undoAction = () => undoText == null ? null : ['Undo', () => {
+  ed.value = undoText; undoText = null; changed(); setStatus('Restored your code');
+}];
+function changed() { file().code = ed.value; save(); repaint(); }
+ed.addEventListener('input', () => { file().code = ed.value; save(); });
+sel.addEventListener('change', () => {
+  if (sel.value === '') return;
+  const ex = examples[+sel.value];
+  undoText = ed.value;
+  ed.value = ex.code; changed();
+  sel.value = '';
+  setStatus(`Loaded “${ex.name}” into ${file().name}`, undoAction());
+});
+
+// ---- files
+const filesEl = $('files');
+let renaming = false;
+function drawFiles() {
+  const cur = file().name;
+  filesEl.innerHTML = state.files.map(f =>
+    f.name === cur && renaming
+      ? `<input id="rename" value="${esc(f.name)}" aria-label="New name for ${esc(f.name)}" autocapitalize="off" autocorrect="off" spellcheck="false">`
+      : `<button type="button" data-f="${esc(f.name)}" class="${f.name === cur ? 'on' : ''}" aria-pressed="${f.name === cur}">${esc(f.name)}</button>`
+  ).join('') +
+    `<button type="button" class="tool" id="newfile" aria-label="New file">+ New</button>` +
+    `<button type="button" class="tool" id="renfile">Rename</button>` +
+    (state.files.length > 1 ? `<button type="button" class="tool" id="delfile">Delete</button>` : '');
+  const r = $('rename');
+  if (r) {
+    r.focus(); r.setSelectionRange(0, r.value.replace(/\.sor$/, '').length);
+    r.addEventListener('keydown', e => { if (e.key === 'Enter') finishRename(r.value); if (e.key === 'Escape') { renaming = false; drawFiles(); } });
+    r.addEventListener('blur', () => finishRename(r.value));
+  }
+}
+function openFile(name) {
+  state.current = name; save();
+  ed.value = file().code; undoText = null; repaint(); drawFiles();
+  showLessonFor();
+}
+function uniqueName(base) {
+  let n = base, i = 2;
+  while (state.files.some(f => f.name === n)) n = base.replace(/\.sor$/, '') + '-' + i++ + '.sor';
+  return n;
+}
+function addFile(name, code) {
+  const n = uniqueName(name);
+  state.files.push({ name: n, code });
+  openFile(n);
+  return n;
+}
+function finishRename(raw) {
+  if (!renaming) return;
+  renaming = false;
+  let n = raw.trim().replace(/\s+/g, '_');
+  if (n && !n.endsWith('.sor')) n += '.sor';
+  const ok = /^[A-Za-z_][A-Za-z0-9_]*(\/[A-Za-z_][A-Za-z0-9_]*)*\.sor$/.test(n);
+  if (!ok) { setStatus('A file name uses letters, digits and _, like shapes.sor'); drawFiles(); return; }
+  if (n !== file().name && state.files.some(f => f.name === n)) { setStatus(`There's already a ${n}`); drawFiles(); return; }
+  const old = file().name;
+  file().name = n; state.current = n; save(); drawFiles();
+  if (n !== old) setStatus(`Renamed ${old} to ${n}` + (n === 'main.sor' ? '' : `; other files load it with use ${n.replace(/\.sor$/, '').replace(/\//g, '::')}`));
+}
+filesEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.f) { if (b.dataset.f !== file().name) openFile(b.dataset.f); return; }
+  if (b.id === 'newfile') {
+    const n = addFile('untitled.sor', '');
+    renaming = true; drawFiles();
+    setStatus(`Made ${n}`);
+  } else if (b.id === 'renfile') { renaming = true; drawFiles(); }
+  else if (b.id === 'delfile') {
+    const f = file();
+    setStatus(`Delete ${f.name}?`, ['Delete', () => {
+      state.files = state.files.filter(x => x !== f);
+      openFile(state.files[0].name);
+      setStatus(`Deleted ${f.name}`, ['Undo', () => { state.files.push(f); openFile(f.name); setStatus(`Brought back ${f.name}`); }]);
+    }]);
+  }
+});
 
 // ---- typing help: symbol keys, auto-indent, tab
 const pairs = { '{': '}', '(': ')', '[': ']', '"': '"' };
@@ -252,17 +381,64 @@ ed.addEventListener('keydown', e => {
   }
 });
 
+
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(ed.value); setStatus('Code copied'); }
   catch (e) { ed.select(); setStatus('Select all and copy from the editor'); }
 });
+
+// ---- share links: the code, compressed, in the link's #part, written with
+// letters and digits only (the only kind of #part that survives the trip)
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+function toB32(bytes) {
+  let bits = 0, val = 0, o = '';
+  for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { o += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits) o += B32[(val << (5 - bits)) & 31];
+  return o;
+}
+function fromB32(s) {
+  let bits = 0, val = 0; const o = [];
+  for (const c of s) { const i = B32.indexOf(c); if (i < 0) throw new Error('bad link'); val = (val << 5) | i; bits += 5; if (bits >= 8) { o.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(o);
+}
+async function pipe(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+async function encodeCode(code) {
+  const raw = new TextEncoder().encode(code);
+  if (typeof CompressionStream === 'function') {
+    try { return 'code-z' + toB32(await pipe(raw, new CompressionStream('deflate-raw'))); } catch (e) {}
+  }
+  return 'code-r' + toB32(raw);
+}
+async function decodeCode(h) {
+  const kind = h.slice(5, 6), bytes = fromB32(h.slice(6));
+  const raw = kind === 'z' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
+  return new TextDecoder().decode(raw);
+}
+$('share').addEventListener('click', async () => {
+  const link = SITE + '#' + await encodeCode(ed.value);
+  try { await navigator.clipboard.writeText(link); setStatus('Link copied. It opens this code in the playground, for anyone this page is shared with.'); }
+  catch (e) { setStatus('Couldn’t copy the link here; use Copy to share the code instead'); }
+});
+async function openSharedLink() {
+  const h = location.hash.slice(1);
+  if (!h.startsWith('code-')) return;
+  try {
+    const code = await decodeCode(h);
+    const same = state.files.find(f => f.code === code);
+    if (same) openFile(same.name); else addFile('shared.sor', code);
+    setStatus(`Opened shared code as ${file().name}`);
+  } catch (e) { setStatus('That link’s code couldn’t be read; it may have been cut short'); }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+}
 
 // ---- running: a worker keeps the page responsive and can be stopped
 const wasmBytes = Uint8Array.from(atob($('wasm').textContent.trim()), c => c.charCodeAt(0));
 const workerSrc = `
 let mod;
 onmessage = async (e) => {
-  const { bytes, code, mode, fmt } = e.data;
+  const { bytes, files, mode, fmt } = e.data;
   try { if (!mod) mod = await WebAssembly.compile(bytes); }
   catch (err) { postMessage({ t: 'crash', msg: 'Could not load Sorrel: ' + err }); return; }
   const dec = new TextDecoder();
@@ -274,7 +450,9 @@ onmessage = async (e) => {
     buf[s] += dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l));
     if (performance.now() - last > 50) flush();
   }, sorrel_now: () => Date.now() / 1000, sorrel_entropy: () => Math.random() } });
-  const x = inst.exports, src = new TextEncoder().encode(code);
+  const x = inst.exports;
+  const text = fmt ? files[0].code : files.map(f => f.name + '\\0' + f.code.replace(/\\0/g, '')).join('\\0');
+  const src = new TextEncoder().encode(text);
   const p = x.sorrel_alloc(src.length);
   new Uint8Array(x.memory.buffer, p, src.length).set(src);
   let code_;
@@ -283,16 +461,15 @@ onmessage = async (e) => {
     postMessage({ t: 'fmt', code: code_, text: buf[0], err: buf[1] });
     return;
   }
-  try { code_ = x.sorrel_run(p, src.length, mode); }
+  try { code_ = x.sorrel_run_files(p, src.length, mode); }
   catch (err) { flush(); postMessage({ t: 'crash', msg: String(err) }); return; }
   flush();
   postMessage({ t: 'done', code: code_ });
 };`;
 const workerUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
-let worker = null, fresh = true, started = 0, segs = [], size = 0;
-const LIMIT = 400000;
+let worker = null, fresh = true, started = 0, segs = [], size = 0, timer = 0;
+const LIMIT = 400000, SECONDS = 10;
 
-const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function errLine(l) {
   const t = esc(l);
   if (/^(error|runtime error|warning)\b/.test(l)) return `<span class="e">${t}</span>`;
@@ -316,34 +493,46 @@ function add(s, t) {
   if (size > LIMIT) { stop('Stopped: the program printed too much output'); }
 }
 function busy(on) { $('run').hidden = on; $('stop').hidden = !on; $('check').disabled = on; $('format').disabled = on; }
-function stop(msg) {
+function stop(msg, action) {
+  clearTimeout(timer);
   if (worker) { worker.terminate(); worker = null; fresh = true; }
   busy(false);
   segs.push([0, '']);
   render();
-  setStatus(msg);
+  setStatus(msg, action);
 }
 // The Check button runs the tests instead when the code has any.
 function hasTests() { return /#\[test\]/.test(ed.value); }
-function run(mode) {
+function startWorker() {
+  if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
+}
+function run(mode, unlimited) {
   const fixed = ed.value.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
   let note = '';
-  if (fixed !== ed.value) { ed.value = fixed; save(); repaint(); note = ' (curly quotes were straightened)'; }
-  if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
+  if (fixed !== ed.value) { ed.value = fixed; changed(); note = ' (curly quotes were straightened)'; }
+  startWorker();
   segs = []; size = 0; out.innerHTML = '';
   busy(true);
   setStatus(['Running', 'Checking', 'Testing'][mode] + '…' + note);
   started = performance.now();
-  worker.postMessage({ bytes: fresh ? wasmBytes : null, code: ed.value, mode });
+  // The current file runs; the others are there for `use`.
+  const files = [file(), ...state.files.filter(f => f !== file())].map(f => ({ name: f.name, code: f.code }));
+  worker.postMessage({ bytes: fresh ? wasmBytes : null, files, mode });
   fresh = false;
   worker.note = note;
   worker.mode = mode;
+  clearTimeout(timer);
+  if (!unlimited) timer = setTimeout(() => {
+    add(1, `\nruntime error: the program was still running after ${SECONDS} seconds, so it was stopped\n` +
+      '  = help: this usually means an endless loop: check that each `while` condition becomes false at some point, and that each `loop` reaches a `break`\n');
+    stop(`Stopped after ${SECONDS} seconds`, ['Run with no time limit', () => run(mode, true)]);
+  }, SECONDS * 1000);
 }
 function format() {
-  if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
+  startWorker();
   busy(true);
   setStatus('Formatting…');
-  worker.postMessage({ bytes: fresh ? wasmBytes : null, code: ed.value, fmt: true });
+  worker.postMessage({ bytes: fresh ? wasmBytes : null, files: [{ name: file().name, code: ed.value }], fmt: true });
   fresh = false;
 }
 function onMsg(e) {
@@ -353,11 +542,12 @@ function onMsg(e) {
     if (m.code !== 0) { segs = [[1, m.err]]; size = m.err.length; render(); setStatus('Couldn’t format: see Output'); return; }
     if (m.text === ed.value) { setStatus('Already formatted'); return; }
     undoText = ed.value;
-    ed.value = m.text; sel.value = ''; save(); repaint();
-    setStatus('Formatted', true);
+    ed.value = m.text; changed();
+    setStatus('Formatted', undoAction());
     return;
   }
   if (m.t === 'out') { add(0, m.out); add(1, m.err); render(); return; }
+  clearTimeout(timer);
   busy(false);
   const ms = Math.round(performance.now() - started);
   if (m.t === 'crash') {
@@ -373,11 +563,111 @@ function onMsg(e) {
   const testing = worker?.mode === 2;
   const done = testing ? (m.code === 0 ? 'Tests finished' : 'Some tests failed, or the code has a problem') : (m.code === 0 ? `Finished in ${ms} ms` : 'Stopped with an error');
   setStatus(done + (worker?.note || ''));
+  if (worker?.mode === 0) checkLesson(m.code === 0);
 }
 $('run').addEventListener('click', () => run(0));
 $('check').addEventListener('click', () => run(hasTests() ? 2 : 1));
 $('format').addEventListener('click', format);
 $('stop').addEventListener('click', () => stop('Stopped'));
+
+// ---- the course
+const lessonEl = $('lesson'), lbody = $('lbody'), llist = $('llist');
+const lessonFile = i => `lesson${String(i + 1).padStart(2, '0')}.sor`;
+// A little Markdown: paragraphs, ```code```, `code` and **bold**.
+function md(text) {
+  return text.trim().split(/\n{2,}(?=[^\n])/).map(block => {
+    const fence = /^```(\w*)\n([\s\S]*?)\n?```$/.exec(block.trim());
+    if (fence) return fence[1] ? `<pre>${hlCode(fence[2])}</pre>` : `<pre class="plain">${esc(fence[2])}</pre>`;
+    return '<p>' + esc(block).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>') + '</p>';
+  }).join('');
+}
+function drawLesson() {
+  const i = state.lesson, L = lessons[i];
+  $('ltitle').textContent = `Lesson ${i + 1} of ${lessons.length}: ${L.title}`;
+  $('lprev').disabled = i === 0;
+  $('lnext').disabled = i === lessons.length - 1;
+  const shown = state.hints[i] || 0;
+  const working = file().name === lessonFile(i);
+  lbody.innerHTML = `<div>${md(L.intro)}</div>
+    <div class="task">
+      <h3>Your turn${state.done[i] ? ' ✓' : ''}</h3>
+      ${md(L.task)}
+      <ul class="rules" id="lrules">${L.require.map(r => `<li>${md(r.why).replace(/^<p>|<\/p>$/g, '')}</li>`).join('')}</ul>
+      ${working ? '<p>Press <strong>Run</strong> when you’re ready; your answer is checked each time.</p>'
+                : `<button type="button" class="run" id="lstart">${state.files.some(f => f.name === lessonFile(i)) ? 'Back to my answer' : 'Start this lesson'}</button>`}
+      <ol class="hints">${L.hints.slice(0, shown).map(h => `<li>${md(h).replace(/^<p>|<\/p>$/g, '')}</li>`).join('')}</ol>
+      ${shown < L.hints.length ? `<button type="button" id="lhint">${shown ? 'Another hint' : 'Show a hint'} (${shown + 1} of ${L.hints.length})</button>` : ''}
+      <div id="lresult"></div>
+    </div>`;
+  llist.innerHTML = lessons.map((x, k) => `<li><button type="button" data-l="${k}"><span class="mark">${state.done[k] ? '✓' : k + 1}</span>${esc(x.title)}</button></li>`).join('');
+}
+function showLessonFor() { if (!lessonEl.hidden) drawLesson(); }
+function openLesson(i) {
+  state.lesson = Math.max(0, Math.min(lessons.length - 1, i)); save();
+  llist.hidden = true;
+  drawLesson();
+  lessonEl.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function setLearning(on) {
+  lessonEl.hidden = !on;
+  $('learn').setAttribute('aria-pressed', on);
+  state.learning = on; save();
+  if (on) drawLesson();
+}
+$('learn').addEventListener('click', () => setLearning(lessonEl.hidden));
+$('lall').addEventListener('click', () => { llist.hidden = !llist.hidden; });
+$('lprev').addEventListener('click', () => openLesson(state.lesson - 1));
+$('lnext').addEventListener('click', () => openLesson(state.lesson + 1));
+llist.addEventListener('click', e => { const b = e.target.closest('button'); if (b) openLesson(+b.dataset.l); });
+lbody.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = state.lesson;
+  if (b.id === 'lstart') {
+    const name = lessonFile(i);
+    if (state.files.some(f => f.name === name)) openFile(name);
+    else { state.files.push({ name, code: lessons[i].starter }); openFile(name); }
+    ed.focus();
+  } else if (b.id === 'lhint') {
+    state.hints[i] = (state.hints[i] || 0) + 1; save(); drawLesson();
+  }
+});
+// After a run of the lesson's file: does the output match, and are the rules kept?
+function checkLesson(ran) {
+  if (lessonEl.hidden || file().name !== lessonFile(state.lesson)) return;
+  const i = state.lesson, L = lessons[i];
+  const printed = segs.filter(x => x[0] === 0).map(x => x[1]).join('').replace(/\s+$/, '');
+  const want = L.expect.replace(/\s+$/, '');
+  const rules = L.require.map(r => new RegExp(r.re).test(ed.value));
+  document.querySelectorAll('#lrules li').forEach((li, k) => { li.className = rules[k] ? 'ok' : 'no'; });
+  const res = $('lresult');
+  if (!ran) { res.innerHTML = `<p class="result fail">Not yet<span>Your program stopped with an error. Read the message under Output: it says what went wrong and how to fix it.</span></p>`; return; }
+  if (printed === want && rules.every(Boolean)) {
+    const first = !state.done[i];
+    state.done[i] = true; save();
+    res.innerHTML = `<p class="result pass">Well done, that’s right.<span>${i + 1 < lessons.length ? 'Go on to the next lesson whenever you’re ready.' : 'That was the last lesson. You know enough Sorrel to read the book and write your own programs.'}</span></p>`;
+    if (first) llist.innerHTML = lessons.map((x, k) => `<li><button type="button" data-l="${k}"><span class="mark">${state.done[k] ? '✓' : k + 1}</span>${esc(x.title)}</button></li>`).join('');
+    return;
+  }
+  let why;
+  if (printed === want) why = 'The output is right, but the code doesn’t follow every rule above yet (the ✗ ones).';
+  else {
+    const a = printed.split('\n'), b = want.split('\n');
+    const k = b.findIndex((line, j) => a[j] !== line);
+    const n = k < 0 ? b.length : k;
+    if (k < 0) why = `The first ${b.length} line${b.length > 1 ? 's are' : ' is'} right, but then your program prints more.`;
+    else if (a[n] === undefined) why = `Your program printed ${a.length} line${a.length > 1 ? 's' : ''}; the task wants ${b.length}.`;
+    else why = `Line ${n + 1} should be\n  ${b[n]}\nbut your program printed\n  ${a[n]}`;
+  }
+  res.innerHTML = `<p class="result fail">Not yet<span>${esc(why)}</span></p>`;
+}
+
+// ---- start
+ed.value = file().code;
+paint();
+drawFiles();
+if (state.learning) setLearning(true);
+openSharedLink();
+addEventListener('hashchange', openSharedLink);
 }
 </script>
 </body>

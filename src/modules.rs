@@ -145,7 +145,7 @@ impl Loader<'_> {
         if !self.seen.insert(key.clone()) {
             return Some(key);
         }
-        let text = match std::fs::read_to_string(&file) {
+        let text = match read(&file) {
             Ok(t) => t,
             Err(e) => {
                 self.diags.push(Diagnostic::error(format!("couldn't read `{}`: {e}", file.display()), span));
@@ -256,8 +256,72 @@ fn not_defined(module: &str, name: &str, span: Span, defined: &HashMap<String, S
 /// `root/rel.sor`.
 const EXT: &str = "sor";
 
+thread_local! {
+    /// Files that stand in for the disk, by path (`geometry.sor`,
+    /// `shapes/circle.sor`): the browser playground's files.
+    static FILES: std::cell::RefCell<Option<HashMap<String, String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Load modules from these files instead of the disk (`None`: the disk).
+pub fn use_files(files: Option<HashMap<String, String>>) {
+    FILES.with(|f| *f.borrow_mut() = files);
+}
+
+fn key(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    s.trim_start_matches("./").to_string()
+}
+
+fn is_file(p: &Path) -> bool {
+    FILES.with(|f| match &*f.borrow() {
+        Some(files) => files.contains_key(&key(p)),
+        None => p.is_file(),
+    })
+}
+
+fn read(p: &Path) -> std::io::Result<String> {
+    FILES.with(|f| match &*f.borrow() {
+        Some(files) => files.get(&key(p)).cloned().ok_or_else(|| std::io::ErrorKind::NotFound.into()),
+        None => std::fs::read_to_string(p),
+    })
+}
+
+/// The names (without `.sor`) of the Sorrel files in `dir`.
+fn sorrel_files(dir: &Path) -> Vec<String> {
+    let virtual_names = FILES.with(|f| {
+        f.borrow().as_ref().map(|files| {
+            let d = key(dir);
+            files
+                .keys()
+                .filter_map(|k| {
+                    let p = Path::new(k);
+                    let parent = key(p.parent().unwrap_or(Path::new("")));
+                    let same = parent == d || (d == "." && parent.is_empty());
+                    (same && p.extension().and_then(|x| x.to_str()) == Some(EXT))
+                        .then(|| p.file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string())
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    if let Some(names) = virtual_names {
+        return names;
+    }
+    let mut names = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("sor")) {
+                if let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
+                    names.push(stem.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
 fn find(root: &Path, rel: &Path) -> Option<PathBuf> {
-    Some(root.join(rel).with_extension(EXT)).filter(|p| p.is_file())
+    Some(root.join(rel).with_extension(EXT)).filter(|p| is_file(p))
 }
 
 fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
@@ -267,7 +331,7 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
         .label(format!("looked for `{shown}`"));
     // A file from before the rename: `geometry.tn`.
     for old in ["tn", "tarn"] {
-        if root.join(&rel).with_extension(old).is_file() {
+        if is_file(&root.join(&rel).with_extension(old)) {
             let found = rel.with_extension(old).display().to_string();
             return d.help(format!("`{found}` is from when this language was called Tarn; rename it to `{shown}`"));
         }
@@ -285,17 +349,7 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     }
     // A similar file name in the same folder.
     let dir = root.join(&rel).parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
-    let mut names = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if matches!(p.extension().and_then(|x| x.to_str()), Some("sor")) {
-                if let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
-                    names.push(stem.to_string());
-                }
-            }
-        }
-    }
+    let names = sorrel_files(&dir);
     let last = path.last().map(String::as_str).unwrap_or("");
     if let Some(s) = suggest(last, names.iter().map(String::as_str)) {
         let mut fixed = path.to_vec();

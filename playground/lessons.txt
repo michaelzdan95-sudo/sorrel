@@ -1,0 +1,470 @@
+# The "Learn Sorrel" course in the playground.
+#
+# Each lesson starts with `=== Title`, followed by sections that start with
+# `--- name`: intro, task, starter, expect, require, hints.
+# - require: one rule per line, `regex | what to tell the learner`.
+# - hints: one hint per line, shown one at a time.
+# Text sections use a little Markdown: `code`, **bold**, and ```sorrel blocks.
+# A solution for each lesson is in tests/lessons/NN.sor; `cargo test` checks
+# that it passes, so every lesson can be solved. The page never shows it.
+
+=== Hello, Sorrel
+--- intro
+Every program in this course is something you write and run yourself.
+
+`print(...)` shows something on the screen. Text goes in double quotes, and each `print` writes one line:
+
+```sorrel
+print("Good morning")
+print("It's", 9, "o'clock")
+```
+
+That prints `Good morning`, then `It's 9 o'clock`: `print` puts a space between the things you give it.
+--- task
+Write a program that prints exactly these two lines:
+
+```
+Hello, Ada!
+Welcome to Sorrel.
+```
+--- starter
+// Write your program here, then press Run.
+--- expect
+Hello, Ada!
+Welcome to Sorrel.
+--- require
+print | Use `print(...)` to show each line.
+--- hints
+You need two `print` calls, one for each line.
+Text goes inside double quotes: `print("like this")`. Check the punctuation at the end of each line.
+
+=== Values with names
+--- intro
+`let` gives a value a name. Sorrel works out its type: `3` is a whole number (`int`), `"Ada"` is text (`str`).
+
+A value made with `let` never changes. When something needs to change, declare it with `var`:
+
+```sorrel
+let name = "Ada"
+var score = 10
+score += 5
+print("{name} has {score} points")
+```
+
+Inside text, `{...}` inserts a value, and any calculation works there, like `{score * 2}`.
+--- task
+An item costs 3 and you buy 4 of them. Shipping costs 2.
+
+Store the price and the quantity with `let`. Keep a running `total` with `var`: start it at price times quantity, then add the shipping. Print:
+
+```
+Total: 14
+```
+--- starter
+let price = 3
+// Add the quantity, then a running total with `var`.
+--- expect
+Total: 14
+--- require
+\bvar\s+total\b | Keep the running total in a `var` named `total`.
+\+= | Add the shipping to `total` with `+=`.
+\{total\} | Print the total by putting `{total}` inside the text.
+--- hints
+After `let price = 3`, add a line for the quantity the same way.
+`var total = price * quantity` starts the total; `*` multiplies.
+`total += 2` adds 2 to it. Then print it with `print("Total: {total}")`.
+
+=== Making decisions
+--- intro
+`if` runs a block only when its condition is true. `else if` and `else` cover the other cases, and Sorrel checks them from the top, running the first that matches:
+
+```sorrel
+let hour = 14
+if hour < 12 {
+    print("morning")
+} else if hour < 18 {
+    print("afternoon")
+} else {
+    print("evening")
+}
+```
+
+Compare with `<` `>` `<=` `>=` `==` and `!=`. Join conditions with `and`, `or` and `not`.
+--- task
+Turn a score into a grade: 90 or more is `A`, 80 or more is `B`, 70 or more is `C`, and anything lower is `F`.
+
+With `let score = 72`, the program should print:
+
+```
+Grade: C
+```
+
+Then try other scores, like 95 and 40, to check every branch works.
+--- starter
+let score = 72
+// Decide the grade with if / else if / else.
+--- expect
+Grade: C
+--- require
+\bif\b | Use `if` to decide.
+\belse\b | Use `else` for the cases the first condition doesn't cover.
+--- hints
+Start with the highest grade: `if score >= 90 { ... }`.
+The order matters: only the first condition that's true runs. What happens if you check `>= 70` before `>= 90`?
+An `if` can give a value: `let grade = if score >= 90 { "A" } else { ... }`.
+
+=== Repeating: FizzBuzz
+--- intro
+A `for` loop runs its block once for each item. `1..=5` is the numbers 1 to 5, including 5 (`1..5` stops before 5):
+
+```sorrel
+for n in 1..=3 {
+    print("step {n}")
+}
+```
+
+`%` gives the remainder of a division: `7 % 3` is `1`, and `9 % 3` is `0`. So `n % 3 == 0` is true when `n` divides by 3.
+--- task
+Write FizzBuzz for the numbers 1 to 15. For each number print `Fizz` if it divides by 3, `Buzz` if it divides by 5, `FizzBuzz` if it divides by both, and otherwise the number itself.
+--- starter
+// Go through the numbers 1 to 15.
+--- expect
+1
+2
+Fizz
+4
+Buzz
+Fizz
+7
+8
+Fizz
+Buzz
+11
+Fizz
+13
+14
+FizzBuzz
+--- require
+\b(for|while)\b | Use a loop rather than fifteen `print`s.
+% | Use `%` to test whether a number divides evenly.
+--- hints
+First make a loop that just prints the numbers 1 to 15.
+Then add one `if` for Fizz, and an `else` that prints the number.
+Look at what 15 prints. Only the first matching branch runs, so which check has to come first?
+"Divides by 3 and by 5" is two conditions joined with `and`.
+
+=== Functions
+--- intro
+A function is a named piece of code you can call again and again. Its parameters and its result have types, written after a colon and after `->`:
+
+```sorrel
+fn double(n: int) -> int {
+    n * 2
+}
+
+print(double(21))
+```
+
+The last expression in the body, with no `;`, is what the function gives back. A function only runs when you call it.
+--- task
+Write a function `describe(n: int) -> str` that gives `"even"` or `"odd"`. Then use it in a loop over 1 to 4 to print:
+
+```
+1 is odd
+2 is even
+3 is odd
+4 is even
+```
+--- starter
+fn describe(n: int) -> str {
+    // Give back "even" or "odd".
+}
+
+// Call describe for the numbers 1 to 4.
+--- expect
+1 is odd
+2 is even
+3 is odd
+4 is even
+--- require
+fn\s+describe\s*\(\s*n\s*:\s*int\s*\)\s*->\s*str | Keep the function as `fn describe(n: int) -> str`.
+describe\( | Call `describe` from your loop.
+--- hints
+An `if` can give a value: `if condition { "even" } else { "odd" }`. Make that the last thing in the body.
+A number is even when `n % 2 == 0`.
+In the loop, put the call inside the text: `"{n} is {describe(n)}"`.
+
+=== Lists
+--- intro
+A list holds many values of one type, in order:
+
+```sorrel
+let fruits = ["apple", "banana", "cherry"]
+print(fruits[0], fruits.len())
+for f in fruits {
+    print("I like {f}")
+}
+```
+
+Counting starts at 0, so `fruits[0]` is the first item. `.push(x)` adds an item, and changes the list, so the list must be a `var`.
+--- task
+Go through these test scores once, and work out how many passed (50 or more) and the highest score:
+
+```
+Passed: 3
+Highest: 90
+```
+--- starter
+let scores = [72, 45, 90, 38, 66]
+// Count the passes and find the highest score in one loop.
+--- expect
+Passed: 3
+Highest: 90
+--- require
+\bfor\b | Go through the list with a `for` loop.
+\bvar\b | Keep what changes as the loop goes in `var`s.
+--- hints
+You need two values that change during the loop: a count and the best score so far.
+What should the count start at, and when does it go up?
+Imagine reading the scores one at a time on cards, remembering only the best so far. When do you replace what you remember?
+
+=== Structs and methods
+--- intro
+A struct groups values that belong together. Methods go in an `impl` block, and take `self`, the value they're called on:
+
+```sorrel
+struct Point {
+    x: int
+    y: int
+}
+
+impl Point {
+    fn sum(self) -> int {
+        self.x + self.y
+    }
+}
+
+let p = Point { x: 3, y: 4 }
+print(p.x, p.sum())
+```
+--- task
+Make a `Rectangle` struct with a `width` and a `height`, and give it two methods: `area()`, and `is_square()`, which gives a `bool`. For a 3 by 4 rectangle and a 5 by 5 one, print:
+
+```
+3x4: area 12, square: false
+5x5: area 25, square: true
+```
+--- starter
+struct Rectangle {
+    // the fields
+}
+
+impl Rectangle {
+    // the methods
+}
+--- expect
+3x4: area 12, square: false
+5x5: area 25, square: true
+--- require
+struct\s+Rectangle | Define `struct Rectangle`.
+fn\s+area\s*\(\s*self | Give it a method `area(self)`.
+fn\s+is_square\s*\(\s*self | Give it a method `is_square(self)`.
+--- hints
+Fields are written like `width: int`, one per line.
+`is_square` can be one comparison: `self.width == self.height` is already a `bool`.
+Write a small function or a loop over a list of rectangles so you don't print the same line twice by hand.
+
+=== Enums and match
+--- intro
+An enum is a type that's one of several variants. `match` picks what to do for each, and Sorrel checks that you covered them all:
+
+```sorrel
+enum Light {
+    Red
+    Amber
+    Green
+}
+
+fn action(l: Light) -> str {
+    match l {
+        Light::Red => "stop"
+        Light::Amber => "wait"
+        Light::Green => "go"
+    }
+}
+
+print(action(Light::Green))
+```
+--- task
+Make an enum `Coin` with `Penny`, `Nickel`, `Dime` and `Quarter`, worth 1, 5, 10 and 25 cents. Add up this purse:
+
+```
+let purse = [Coin::Quarter, Coin::Dime, Coin::Nickel, Coin::Penny]
+```
+
+and print:
+
+```
+Total: 41 cents
+```
+--- starter
+// enum Coin { ... }
+
+// fn cents(c: Coin) -> int { ... }
+
+// Add up the purse.
+--- expect
+Total: 41 cents
+--- require
+enum\s+Coin | Define `enum Coin`.
+\bmatch\b | Use `match` to turn a coin into its value.
+--- hints
+Each variant goes on its own line inside `enum Coin { ... }`.
+A function with a `match` gives each coin's value, like `Coin::Dime => 10`.
+Try leaving one variant out of the `match`, and read what Sorrel says.
+Add up with a loop, or with `purse.map(cents).sum()`.
+
+=== Maybe a value: Option
+--- intro
+Sorrel has no `null`. A value that might be missing is an `Option`: either `Some(value)` or `None`, and you look inside with `match` or `if let`:
+
+```sorrel
+let names = ["Ada", "Grace"]
+match names.get(5) {
+    Some(n) => print("found {n}")
+    None => print("nobody there")
+}
+```
+
+`list.find(|x| ...)` gives the first item where the function is true, as an `Option`.
+--- task
+Write `fn first_long(words: List<str>) -> Option<str>` that gives the first word longer than 5 letters. Use it on both lists, and print:
+
+```
+Found: elephant
+None found
+```
+--- starter
+let animals = ["cat", "dog", "elephant", "giraffe"]
+let short = ["ant", "bee"]
+--- expect
+Found: elephant
+None found
+--- require
+Option<str> | Have `first_long` give back an `Option<str>`.
+(match|if let) | Look inside the `Option` with `match` or `if let`.
+--- hints
+`.len()` gives a word's length.
+`words.find(|w| w.len() > 5)` already gives an `Option<str>`. Or loop, and `return Some(w)` when you find one.
+For printing, write a small function that takes the `Option` and matches on it, then call it twice.
+
+=== When things fail: Result and ?
+--- intro
+Something that can fail gives a `Result`: `Ok(value)` or `Err(message)`. `"42".to_int()` gives `Ok(42)`, and `"hello".to_int()` gives an `Err`.
+
+Inside a function that returns a `Result`, `?` unwraps an `Ok`, and returns an `Err` at once:
+
+```sorrel
+fn add(a: str, b: str) -> Result<int, str> {
+    let x = a.to_int()?
+    let y = b.to_int()?
+    Ok(x + y)
+}
+
+print(add("2", "3"))
+print(add("2", "three"))
+```
+--- task
+Write `fn total_age(ages: List<str>) -> Result<int, str>` that adds up ages given as text, using `?`. Print its result for two lists:
+
+```
+Ok(52)
+Err("\"twelve\" is not a whole number")
+```
+--- starter
+let good = ["12", "40"]
+let bad = ["12", "twelve", "40"]
+--- expect
+Ok(52)
+Err("\"twelve\" is not a whole number")
+--- require
+Result<int,\s*str> | Have `total_age` give back a `Result<int, str>`.
+\? | Use `?` on each `to_int()`.
+--- hints
+Keep a running total in a `var`, and add each age in a `for` loop.
+`let n = a.to_int()?` gives the number, or stops the function with the error.
+At the end, the total has to be wrapped: `Ok(total)`.
+
+=== Closures
+--- intro
+A closure is a small function without a name, written `|x| ...`. List methods take them:
+
+```sorrel
+let nums = [1, 2, 3, 4]
+print(nums.map(|n| n * 10))
+print(nums.filter(|n| n > 2))
+print(nums.any(|n| n == 3))
+```
+
+They chain: each method gives a new list for the next one.
+--- task
+From the numbers 1 to 10, keep the even ones and square them, in one chain of `filter` and `map`:
+
+```
+[4, 16, 36, 64, 100]
+```
+--- starter
+let nums = (1..=10).to_list()
+--- expect
+[4, 16, 36, 64, 100]
+--- require
+\.filter\( | Keep the even numbers with `.filter(...)`.
+\.map\( | Square them with `.map(...)`.
+--- hints
+`.filter(|n| ...)` keeps the items where the closure is true. When is a number even?
+`.map(|n| n * n)` squares each one.
+Put them in a row: `nums.filter(...).map(...)`, and print the result.
+
+=== Traits
+--- intro
+A trait names behavior that several types share. Each type implements it its own way, and a trait can be used as a type, so one list can hold different types:
+
+```sorrel
+trait Describe {
+    fn describe(self) -> str
+}
+
+struct Cup {
+    ml: int
+}
+
+impl Describe for Cup {
+    fn describe(self) -> str {
+        "a cup of {self.ml} ml"
+    }
+}
+
+print(Cup { ml: 250 }.describe())
+```
+--- task
+Make a trait `Speak` with a method `sound(self) -> str`. Implement it for a `Dog` and a `Cat` struct (each with a `name: str`). Put one of each in a `List<Speak>` and print:
+
+```
+Rex says woof
+Tom says meow
+```
+--- starter
+trait Speak {
+    fn sound(self) -> str
+}
+--- expect
+Rex says woof
+Tom says meow
+--- require
+impl\s+Speak\s+for\s+Dog | Implement `Speak` for `Dog`.
+impl\s+Speak\s+for\s+Cat | Implement `Speak` for `Cat`.
+List<Speak> | Keep both animals in a `List<Speak>`.
+--- hints
+The structs come first: `struct Dog { name: str }`, and the same for `Cat`.
+Each `impl Speak for ...` gives its own `sound`, like `"{self.name} says woof"`.
+`let animals: List<Speak> = [Dog { name: "Rex" }, Cat { name: "Tom" }]`, then loop over it.

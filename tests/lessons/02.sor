@@ -1,0 +1,5 @@
+let price = 3
+let quantity = 4
+var total = price * quantity
+total += 2
+print("Total: {total}")

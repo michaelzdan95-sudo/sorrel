@@ -1,0 +1,29 @@
+// Regular expressions and dates, built in: no crates to add.
+
+fn main() -> Result<(), str> {
+    let log = "2024-03-01 ada signed up
+2024-03-04 grace bought 3 books
+2024-03-09 ada bought 1 book
+2024-03-15 linus signed up"
+
+    let line = Regex::new(r"^(\d{4}-\d{2}-\d{2}) (\w+) (.+)$")?
+    let bought = Regex::new(r"bought (\d+)")?
+    var books = 0
+    for entry in log.lines() {
+        let Some(parts) = line.captures(entry) else { continue }
+        let day = time::parse(parts[1], "%Y-%m-%d")?
+        print("{time::format(day, "%a %d %b")}: {parts[2]} {parts[3]}")
+        if let Some(n) = bought.captures(parts[3]) {
+            books += n[1].to_int()?
+        }
+    }
+    print("books sold: {books}")
+
+    let first = time::parse("2024-03-01", "%Y-%m-%d")?
+    let last = time::parse("2024-03-15", "%Y-%m-%d")?
+    print("days covered: {(last - first) / 86400}")
+
+    let shout = Regex::new(r"(?i)\bADA\b")?
+    print(shout.replace_all(log.lines()[0], "Ada Lovelace"))
+    Ok(())
+}

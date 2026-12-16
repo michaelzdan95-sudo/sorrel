@@ -1,0 +1,13 @@
+let good = ["12", "40"]
+let bad = ["12", "twelve", "40"]
+
+fn total_age(ages: List<str>) -> Result<int, str> {
+    var total = 0
+    for a in ages {
+        total += a.to_int()?
+    }
+    Ok(total)
+}
+
+print(total_age(good))
+print(total_age(bad))

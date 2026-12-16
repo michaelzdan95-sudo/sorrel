@@ -1,0 +1,40 @@
+// Values are copies, except when you ask for sharing with `Shared`.
+// Threads get their own copies, so they never get in each other's way.
+
+struct Account {
+    owner: str
+    balance: int
+}
+
+impl Account {
+    fn deposit(var self, amount: int) {
+        self.balance += amount
+    }
+}
+
+fn slow_square(n: int) -> int {
+    var total = 0
+    for _ in 0..n {
+        total += n
+    }
+    total
+}
+
+fn main() {
+    // One account, two handles to it.
+    let ada = Shared::new(Account { owner: "Ada", balance: 0 })
+    let joint = ada
+    joint.deposit(50)
+    ada.deposit(10)
+    print("{ada.owner} has {ada.balance}, and so does the joint handle: {joint.balance}")
+
+    // A plain copy is separate.
+    var copy = ada.value()
+    copy.deposit(1000)
+    print("the copy has {copy.balance}; the shared account still has {ada.balance}")
+
+    // Threads: spawn one, or split a list across all cores.
+    let big = spawn(|| slow_square(3000))
+    let squares = [100, 200, 300, 400].par_map(slow_square)
+    print(squares, big.join())
+}

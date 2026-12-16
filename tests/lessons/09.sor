@@ -1,0 +1,16 @@
+let animals = ["cat", "dog", "elephant", "giraffe"]
+let short = ["ant", "bee"]
+
+fn first_long(words: List<str>) -> Option<str> {
+    words.find(|w| w.len() > 5)
+}
+
+fn show(found: Option<str>) {
+    match found {
+        Some(w) => print("Found: {w}")
+        None => print("None found")
+    }
+}
+
+show(first_long(animals))
+show(first_long(short))

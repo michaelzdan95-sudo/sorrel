@@ -1,0 +1,18 @@
+enum Coin {
+    Penny
+    Nickel
+    Dime
+    Quarter
+}
+
+fn cents(c: Coin) -> int {
+    match c {
+        Coin::Penny => 1
+        Coin::Nickel => 5
+        Coin::Dime => 10
+        Coin::Quarter => 25
+    }
+}
+
+let purse = [Coin::Quarter, Coin::Dime, Coin::Nickel, Coin::Penny]
+print("Total: {purse.map(cents).sum()} cents")

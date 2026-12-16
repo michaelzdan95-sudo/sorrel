@@ -1,0 +1,7 @@
+fn describe(n: int) -> str {
+    if n % 2 == 0 { "even" } else { "odd" }
+}
+
+for n in 1..=4 {
+    print("{n} is {describe(n)}")
+}

@@ -1,0 +1,2 @@
+let nums = (1..=10).to_list()
+print(nums.filter(|n| n % 2 == 0).map(|n| n * n))
