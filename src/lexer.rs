@@ -604,6 +604,9 @@ impl<'a> Lexer<'a> {
                     '\u{201C}' | '\u{201D}' | '\u{2018}' | '\u{2019}' => d
                         .label("a curly quote")
                         .help("use a straight quote `\"` instead. Phones often insert curly quotes; on iPhone you can turn this off in Settings > General > Keyboard > Smart Punctuation"),
+                    '@' => d.label("Tarn doesn't have `@` bindings").help(
+                        "bind a name and add a guard instead: `n if n >= 1 and n <= 5 => ...`",
+                    ),
                     _ => d,
                 });
             }
