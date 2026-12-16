@@ -1,3 +1,0 @@
-use lib::helpers::{double}
-// expect: error: importing single items isn't supported yet
-// expect: write `use lib::helpers`

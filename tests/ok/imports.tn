@@ -1,0 +1,19 @@
+// `use module::{...}` brings in only the listed items. An enum brings its
+// variants, and a struct its methods.
+use lib::palette::{Color, Swatch, mix}
+
+fn describe(c: Color) -> str {
+    match c {
+        Red => "red"
+        Green => "green"
+        Color::Rgb(r, g, b) => "rgb({r}, {g}, {b})"
+    }
+}
+
+fn main() {
+    let s = Swatch { name: "olive", color: mix(Red, Green) }
+    print("{s.name}: {describe(s.color)}")
+    // A local name can match an unlisted item without any clash.
+    let channel = 3
+    print(channel)
+}

@@ -217,6 +217,9 @@ enum Role {
     /// The `|` before / after closure parameters.
     PipeOpen,
     PipeClose,
+    /// The braces of `use module::{a, b}`.
+    ImportOpen,
+    ImportClose,
 }
 
 /// Can a value end with this token? (Then a following `-` is subtraction,
@@ -234,10 +237,19 @@ fn ends_value(t: &Token, role: Role) -> bool {
 fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> String {
     let mut out = String::new();
     let mut roles: Vec<Role> = Vec::with_capacity(toks.len());
+    let mut import = false;
     for (i, t) in toks.iter().enumerate() {
         let prev = i.checked_sub(1).map(|j| (&toks[j], roles[j]));
         let role = match (t.kind, t.text) {
             (Kind::Punct, "-") if prev.is_none_or(|(p, r)| !ends_value(p, r)) => Role::Unary,
+            (Kind::Punct, "{") if prev.is_some_and(|(p, _)| p.text == "::") => {
+                import = true;
+                Role::ImportOpen
+            }
+            (Kind::Punct, "}") if import => {
+                import = false;
+                Role::ImportClose
+            }
             (Kind::Punct, "<") => {
                 let generic = t.gap == 0
                     && prev.is_some_and(|(p, _)| {
@@ -290,7 +302,7 @@ fn layout_line(toks: &[Token], generics: &mut Vec<()>, pipes: &mut bool) -> Stri
 
 fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
     // No space after these.
-    if prole == Role::Unary || matches!(prole, Role::GenericOpen | Role::PipeOpen) {
+    if prole == Role::Unary || matches!(prole, Role::GenericOpen | Role::PipeOpen | Role::ImportOpen) {
         return false;
     }
     // `Point { x, .. }`: a `..` that ends a pattern keeps its space before `}`.
@@ -301,7 +313,7 @@ fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
         return false;
     }
     // No space before these.
-    if matches!(role, Role::GenericOpen | Role::GenericClose | Role::PipeClose) {
+    if matches!(role, Role::GenericOpen | Role::GenericClose | Role::PipeClose | Role::ImportClose) {
         return false;
     }
     if t.kind == Kind::Punct && matches!(t.text, "," | ";" | ":" | ")" | "]" | "?" | "." | "::") {

@@ -1,0 +1,30 @@
+// A module for tests/ok/imports.tn, which only takes some of it.
+enum Color {
+    Red
+    Green
+    Rgb(int, int, int)
+}
+
+struct Swatch {
+    name: str
+    color: Color
+}
+
+const BLACK = Color::Rgb(0, 0, 0)
+
+fn channel(c: Color) -> (int, int, int) {
+    match c {
+        Red => (255, 0, 0)
+        Green => (0, 255, 0)
+        Rgb(r, g, b) => (r, g, b)
+    }
+}
+
+// Uses `channel` and `BLACK`, which the importing file doesn't list: code
+// inside this module can still use everything it defines.
+fn mix(a: Color, b: Color) -> Color {
+    let (r1, g1, b1) = channel(a)
+    let (r2, g2, b2) = channel(b)
+    if (r1, g1, b1) == channel(BLACK) { return b }
+    Rgb((r1 + r2) / 2, (g1 + g2) / 2, (b1 + b2) / 2)
+}

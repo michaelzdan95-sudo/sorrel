@@ -269,7 +269,7 @@ impl Point {
 ### Splitting a program into files
 
 `use` loads another file and brings in everything it defines. There's no
-`mod`, `pub` or per-item import list to keep in sync:
+`mod` or `pub` to keep in sync:
 
 ```rust
 // main.tn
@@ -279,6 +279,12 @@ use shapes::circle     // loads shapes/circle.tn
 let p = Point { x: 3.0, y: 4.0 }
 print(p.dist(origin()))
 ```
+
+To show where names come from, list them: `use geometry::{Point, origin}`
+lets this file use only `Point` and `origin` from `geometry.tn` (an enum
+brings its variants, and a type its methods). Using anything else from it
+is an error that shows the line to write. The module itself can still use
+everything it defines.
 
 Paths always start from the folder of the file you ran, like `crate::` in
 Rust. A module file holds only definitions (`fn`, `struct`, `enum`, `impl`,
@@ -354,9 +360,9 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. Importing single items (`use a::{b, c}`).
-2. A language server for editor support (`tarn fmt` and `tarn check` are the start).
-3. A faster backend (bytecode VM, then native code).
+1. A language server for editor support (`tarn fmt` and `tarn check` are the start).
+2. A faster backend (bytecode VM, then native code).
+3. Private helpers in modules, and traits with type parameters.
 
 ## License
 

@@ -5,72 +5,125 @@
 //! `crate::` in Rust: `use shapes::circle` loads `shapes/circle.tn`, from
 //! the main file and from any module alike. Each file is loaded once, so
 //! two modules can both `use` a third.
+//!
+//! `use geometry::{Point, area}` loads the same file but lets the file that
+//! wrote it use only `Point` and `area` from it. Everything still lives in
+//! one program, so a name can't be defined twice; the list says where names
+//! come from, and the checker holds the file to it (see [`ImportRule`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::ast::{Block, Stmt};
 use crate::diag::{suggest, Diagnostic, Source, Span};
 
+/// A file that wrote `use module::{a, b}` (and no plain `use module`): code
+/// in that file may use only `a` and `b` of the names `module` defines.
+#[derive(Debug, Clone)]
+pub struct ImportRule {
+    /// The importing file, as a range of offsets in the shared [`Source`].
+    pub file: (usize, usize),
+    /// The module as it was written, like `shapes::circle`.
+    pub module: String,
+    /// Each name the module defines, with the item it belongs to: an enum's
+    /// variants belong to the enum, everything else to itself.
+    pub defined: HashMap<String, String>,
+    /// The names the `use` lists.
+    pub allowed: Vec<String>,
+    /// The `use` statement, to point at in errors.
+    pub use_span: Span,
+}
+
 /// Load every module the program uses, and put their definitions in front
 /// of the program's own statements. `main` is the path of the file being
 /// run, or `None` where there is no file system (the browser playground).
-pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<Block, Vec<Diagnostic>> {
+pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block, Vec<ImportRule>), Vec<Diagnostic>> {
     let root = main.map(|m| m.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
     let mut seen = HashSet::new();
     if let Some(m) = main {
         seen.insert(m.canonicalize().unwrap_or_else(|_| m.to_path_buf()));
     }
-    let mut loader = Loader { root, src, seen, items: Vec::new(), diags: Vec::new() };
-    loader.uses(&prog);
+    let main_len = src.text.len();
+    let mut loader =
+        Loader { root, src, seen, defined: HashMap::new(), items: Vec::new(), rules: Vec::new(), diags: Vec::new() };
+    loader.uses(&prog, (0, main_len));
     if !loader.diags.is_empty() {
         return Err(loader.diags);
     }
     let mut stmts = loader.items;
     stmts.extend(prog.stmts);
-    Ok(Block { stmts, span: prog.span })
+    Ok((Block { stmts, span: prog.span }, loader.rules))
 }
 
 struct Loader<'a> {
     root: Option<&'a Path>,
     src: &'a mut Source,
     seen: HashSet<PathBuf>,
+    /// What each loaded file defines, by canonical path.
+    defined: HashMap<PathBuf, HashMap<String, String>>,
     items: Vec<Stmt>,
+    rules: Vec<ImportRule>,
     diags: Vec<Diagnostic>,
 }
 
 impl Loader<'_> {
-    fn uses(&mut self, block: &Block) {
+    /// Load the modules a file uses. `file` is that file's offset range.
+    fn uses(&mut self, block: &Block, file: (usize, usize)) {
+        let wholesale: HashSet<&[String]> = block
+            .stmts
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Use { path, items: None, .. } => Some(path.as_slice()),
+                _ => None,
+            })
+            .collect();
+        let mut rules: Vec<ImportRule> = Vec::new();
         for s in &block.stmts {
-            if let Stmt::Use { path, span } = s {
-                self.load_one(path, *span);
+            let Stmt::Use { path, items, span } = s else { continue };
+            let Some(key) = self.load_one(path, *span) else { continue };
+            let (Some(items), false) = (items, wholesale.contains(path.as_slice())) else { continue };
+            let defined = self.defined.get(&key).cloned().unwrap_or_default();
+            let module = path.join("::");
+            for (name, nspan) in items {
+                if defined.get(name) != Some(name) {
+                    self.diags.push(not_defined(&module, name, *nspan, &defined));
+                }
+            }
+            let names = items.iter().map(|(n, _)| n.clone());
+            // Two lists for the same module add up.
+            match rules.iter_mut().find(|r| r.module == module) {
+                Some(r) => r.allowed.extend(names),
+                None => rules.push(ImportRule { file, module, defined, allowed: names.collect(), use_span: *span }),
             }
         }
+        self.rules.extend(rules);
     }
 
-    fn load_one(&mut self, path: &[String], span: Span) {
+    /// Load one module, unless it's already loaded. Returns its canonical
+    /// path, or `None` if it couldn't be found.
+    fn load_one(&mut self, path: &[String], span: Span) -> Option<PathBuf> {
         let Some(root) = self.root else {
             self.diags.push(
                 Diagnostic::error("modules aren't available here", span).label("can't load other files").help(
                     "the playground runs one file; put everything in it, or run `tarn` on your computer to use modules",
                 ),
             );
-            return;
+            return None;
         };
         let rel: PathBuf = path.iter().collect();
         let Some(file) = find(root, &rel) else {
             self.diags.push(missing(root, path, span));
-            return;
+            return None;
         };
         let key = file.canonicalize().unwrap_or_else(|_| file.clone());
-        if !self.seen.insert(key) {
-            return;
+        if !self.seen.insert(key.clone()) {
+            return Some(key);
         }
         let text = match std::fs::read_to_string(&file) {
             Ok(t) => t,
             Err(e) => {
                 self.diags.push(Diagnostic::error(format!("couldn't read `{}`: {e}", file.display()), span));
-                return;
+                return None;
             }
         };
         let name = file.strip_prefix(root).unwrap_or(&file).display().to_string();
@@ -79,12 +132,15 @@ impl Loader<'_> {
             Ok(b) => b,
             Err(d) => {
                 self.diags.push(d);
-                return;
+                return None;
             }
         };
+        // Recorded before loading the module's own `use`s, so a module that
+        // uses this one back can still name its items.
+        self.defined.insert(key.clone(), definitions(&block.stmts));
         // A module's own `use`s are loaded first, so its definitions come
         // after the ones it depends on.
-        self.uses(&block);
+        self.uses(&block, (base, base + text.len()));
         for s in block.stmts {
             match s {
                 Stmt::Fn(ref f) if f.name == "main" => {} // only the file you run has a `main`
@@ -101,7 +157,49 @@ impl Loader<'_> {
                 ),
             }
         }
+        Some(key)
     }
+}
+
+/// The names a file defines, each with the item it belongs to.
+fn definitions(stmts: &[Stmt]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for s in stmts {
+        let name = match s {
+            Stmt::Fn(f) if f.name != "main" => &f.name,
+            Stmt::Struct(d) => &d.name,
+            Stmt::Trait(t) => &t.name,
+            Stmt::Const { name, .. } => name,
+            Stmt::Enum(e) => {
+                for v in &e.variants {
+                    out.insert(v.name.clone(), e.name.clone());
+                }
+                &e.name
+            }
+            _ => continue,
+        };
+        out.insert(name.clone(), name.clone());
+    }
+    out
+}
+
+fn not_defined(module: &str, name: &str, span: Span, defined: &HashMap<String, String>) -> Diagnostic {
+    // Only items can be listed, not enum variants: those come with their enum.
+    if let Some(owner) = defined.get(name) {
+        return Diagnostic::error(format!("`{name}` can't be listed on its own"), span)
+            .label(format!("a variant of the enum `{owner}`"))
+            .help(format!("list `{owner}` instead: its variants come with it"));
+    }
+    let mut d = Diagnostic::error(format!("`{module}` doesn't define `{name}`"), span).label("not in that module");
+    let items: Vec<&str> = defined.iter().filter(|(n, owner)| n == owner).map(|(n, _)| n.as_str()).collect();
+    if let Some(s) = suggest(name, items.iter().copied()) {
+        d = d.help(format!("did you mean `{s}`?"));
+    } else if !items.is_empty() {
+        let mut items = items;
+        items.sort();
+        d = d.help(format!("`{module}` defines: {}", items.join(", ")));
+    }
+    d
 }
 
 /// `root/rel.tn`, else `root/rel.tarn`.

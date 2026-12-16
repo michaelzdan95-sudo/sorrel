@@ -1,0 +1,3 @@
+use lib::palette::{Colour}
+// expect: `lib::palette` doesn't define `Colour`
+// expect: did you mean `Color`?

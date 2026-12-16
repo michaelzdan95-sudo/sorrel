@@ -1,0 +1,3 @@
+use lib::palette::{Red}
+// expect: `Red` can't be listed on its own
+// expect: list `Color` instead

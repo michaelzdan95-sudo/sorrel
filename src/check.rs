@@ -10,6 +10,7 @@ use crate::ast::*;
 use crate::builtins;
 use crate::diag::{suggest, Diagnostic, Span};
 use crate::interp::{plural, was_were};
+use crate::modules::ImportRule;
 
 /// Built-in types that traits can be implemented for.
 const PRIM_TRAIT_TYPES: &[&str] = &["int", "float", "str", "bool"];
@@ -65,6 +66,10 @@ struct Checker {
     generics: Vec<String>,
     /// Unknown type names already reported, so each is reported once.
     reported_types: HashSet<String>,
+    /// `use module::{...}` lists, and the names they leave out that have
+    /// already been reported (by rule and name).
+    imports: Vec<ImportRule>,
+    reported_imports: HashSet<(usize, String)>,
 }
 
 /// A variable from an earlier REPL entry: its name, whether it's `var`, and
@@ -72,8 +77,13 @@ struct Checker {
 pub type PreludeVar = (String, bool, Option<crate::value::Value>);
 
 /// Check a program. `prelude` and `prelude_vars` carry definitions from
-/// earlier REPL entries.
-pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[PreludeVar]) -> Vec<Diagnostic> {
+/// earlier REPL entries; `imports` comes from the module loader.
+pub fn check_program(
+    prog: &Block,
+    prelude: &[Stmt],
+    prelude_vars: &[PreludeVar],
+    imports: &[ImportRule],
+) -> Vec<Diagnostic> {
     let mut c = Checker {
         diags: Vec::new(),
         types: HashMap::new(),
@@ -89,6 +99,8 @@ pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[PreludeVar]
         in_fn: false,
         generics: Vec::new(),
         reported_types: HashSet::new(),
+        imports: imports.to_vec(),
+        reported_imports: HashSet::new(),
     };
     c.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
     c.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
@@ -458,9 +470,35 @@ impl Checker {
         }
     }
 
+    /// A global name used at `span`: if that file listed what it takes from
+    /// the module defining `name`, and `name` isn't on the list, say so.
+    fn check_import(&mut self, name: &str, span: Span) {
+        let at = span.start;
+        let Some((i, rule)) = self.imports.iter().enumerate().find(|(_, r)| {
+            at >= r.file.0 && at < r.file.1 && r.defined.get(name).is_some_and(|owner| !r.allowed.contains(owner))
+        }) else {
+            return;
+        };
+        let owner = rule.defined[name].clone();
+        if !self.reported_imports.insert((i, owner.clone())) {
+            return;
+        }
+        let mut list = rule.allowed.clone();
+        list.push(owner.clone());
+        let what = if owner == name { format!("`{name}`") } else { format!("`{name}` (part of `{owner}`)") };
+        let d = Diagnostic::error(format!("{what} isn't imported"), span)
+            .label(format!("defined in `{}`, but not in its `use` list", rule.module))
+            .secondary(rule.use_span, "the list of names it brings in")
+            .help(format!("add it: `use {}::{{{}}}`", rule.module, list.join(", ")));
+        self.err(d);
+    }
+
     fn check_type(&mut self, t: &TypeExpr, generics: &[String]) {
         match t {
             TypeExpr::Name(n, args, span) => {
+                if !generics.contains(n) {
+                    self.check_import(n, *span);
+                }
                 let known = BUILTIN_TYPES.contains(&n.as_str()) || self.types.contains_key(n) || generics.contains(n);
                 if !known && self.reported_types.insert(n.clone()) {
                     let mut d = Diagnostic::error(format!("unknown type `{n}`"), *span).label("not a type Tarn knows");
@@ -776,7 +814,8 @@ impl Checker {
             ExprKind::Ident(n) => match self.resolve(n) {
                 Res::NotFound => self.undefined(n, e.span, Res::NotFound),
                 Res::TopLevelVar => self.undefined(n, e.span, Res::TopLevelVar),
-                _ => {}
+                Res::Global => self.check_import(n, e.span),
+                Res::Local { .. } => {}
             },
             ExprKind::Path(ty, member) => self.check_path(ty, member, e.span),
             ExprKind::List(xs) | ExprKind::Tuple(xs) => {
@@ -935,6 +974,7 @@ impl Checker {
     }
 
     fn check_path(&mut self, ty: &str, member: &str, span: Span) {
+        self.check_import(ty, span);
         match self.types.get(ty).cloned() {
             Some(TypeInfo::Enum(vs)) => {
                 if vs.iter().any(|(v, _)| v == member) || self.methods.get(ty).is_some_and(|m| m.contains_key(member)) {
@@ -976,6 +1016,7 @@ impl Checker {
     }
 
     fn check_struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)], span: Span) {
+        self.check_import(name, span);
         for (_, x, _) in fields {
             self.check_expr(x);
         }
@@ -1083,6 +1124,7 @@ impl Checker {
     fn check_pattern(&mut self, p: &Pattern) {
         match &p.kind {
             PatKind::Variant { enum_name, variant, args, rest } => {
+                self.check_import(enum_name.as_deref().unwrap_or(variant), p.span);
                 let arity = match enum_name {
                     Some(en) => match self.types.get(en) {
                         Some(TypeInfo::Enum(vs)) => match vs.iter().find(|(v, _)| v == variant) {
@@ -1160,6 +1202,7 @@ impl Checker {
                 }
             }
             PatKind::Struct { enum_name, name, fields, rest } => {
+                self.check_import(enum_name.as_deref().unwrap_or(name), p.span);
                 let full = match enum_name {
                     Some(en) => format!("{en}::{name}"),
                     None => name.clone(),

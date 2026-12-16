@@ -256,18 +256,39 @@ impl Parser {
                 }
                 self.advance();
                 let mut path = vec![self.expect_ident("a module name")?.0];
+                let mut items = None;
                 while self.eat(&Tok::ColonColon) {
-                    if self.at(&Tok::LBrace) || self.at(&Tok::Star) {
+                    if self.at(&Tok::Star) {
                         let module = path.join("::");
-                        return Err(Diagnostic::error(
-                            "importing single items isn't supported yet",
-                            start.to(self.span()),
-                        )
-                        .help(format!("write `use {module}`: it brings in everything the module defines")));
+                        let star = self.prev_span().to(self.span());
+                        return Err(Diagnostic::error("Tarn doesn't need `::*`", star)
+                            .label("remove this")
+                            .help(format!("write `use {module}`: it brings in everything the module defines")));
+                    }
+                    if self.eat(&Tok::LBrace) {
+                        let mut list = Vec::new();
+                        self.skip_newlines();
+                        while !self.at(&Tok::RBrace) {
+                            let (name, span) = self.expect_ident("the name of something the module defines")?;
+                            list.push((name, span));
+                            self.skip_newlines();
+                            if !self.eat(&Tok::Comma) {
+                                break;
+                            }
+                            self.skip_newlines();
+                        }
+                        self.expect(&Tok::RBrace, "`}` to end the list of names")?;
+                        if list.is_empty() {
+                            let module = path.join("::");
+                            return Err(Diagnostic::error("this `use` brings in nothing", start.to(self.prev_span()))
+                                .help(format!("name what you need, like `use {module}::{{Point}}`, or write `use {module}` for everything")));
+                        }
+                        items = Some(list);
+                        break;
                     }
                     path.push(self.expect_ident("a module name")?.0);
                 }
-                Ok(Stmt::Use { path, span: start.to(self.prev_span()) })
+                Ok(Stmt::Use { path, items, span: start.to(self.prev_span()) })
             }
             _ => {
                 let expr = self.parse_expr()?;

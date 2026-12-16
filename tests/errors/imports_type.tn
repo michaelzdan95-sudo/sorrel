@@ -1,0 +1,7 @@
+use lib::palette::{mix}
+
+fn show(s: Swatch) {
+    print(s.name)
+}
+// expect: `Swatch` isn't imported
+// expect: use lib::palette::{mix, Swatch}

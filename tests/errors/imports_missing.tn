@@ -1,0 +1,5 @@
+use lib::palette::{Color, mix}
+
+print(mix(Red, BLACK))
+// expect: error: `BLACK` isn't imported
+// expect: add it: `use lib::palette::{Color, mix, BLACK}`

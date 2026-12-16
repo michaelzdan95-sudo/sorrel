@@ -89,7 +89,7 @@ pub fn run_source(
             return 1;
         }
     };
-    let prog = match modules::load(prog, src, path) {
+    let (prog, imports) = match modules::load(prog, src, path) {
         Ok(p) => p,
         Err(diags) => {
             let errors = report(&diags, src, color);
@@ -107,7 +107,7 @@ pub fn run_source(
         output::err(&format!("found {errors} problem{}; nothing was run\n", interp::plural(errors)));
         return 1;
     }
-    let diags = check::check_program(&prog, &[], &[]);
+    let diags = check::check_program(&prog, &[], &[], &imports);
     let errors = report(&diags, src, color);
     if errors > 0 {
         let what = if check_only { "" } else { "; nothing was run" };

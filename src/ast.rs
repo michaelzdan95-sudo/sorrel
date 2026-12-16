@@ -214,8 +214,10 @@ pub enum Stmt {
     Impl(Rc<ImplDecl>),
     Trait(Rc<TraitDecl>),
     /// `use geometry` or `use shapes::circle`: load another file.
+    /// `use geometry::{Point, area}` names the items it brings in.
     Use {
         path: Vec<String>,
+        items: Option<Vec<(String, Span)>>,
         span: Span,
     },
 }

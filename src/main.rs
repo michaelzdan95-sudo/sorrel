@@ -218,7 +218,7 @@ fn repl() -> i32 {
         for v in vars.iter_mut() {
             v.2 = it.var_value(&v.0);
         }
-        let diags = check::check_program(&prog, &items, &vars);
+        let diags = check::check_program(&prog, &items, &vars, &[]);
         if report(&diags, &src, use_color()) > 0 {
             continue;
         }

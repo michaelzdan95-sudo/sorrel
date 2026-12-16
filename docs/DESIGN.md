@@ -168,8 +168,21 @@ same `use` line means the same file wherever it's written.
 Bringing in everything risks name clashes; those are reported as
 "defined more than once", pointing at both files, so they can't silently
 shadow each other. Module files may only define things, so loading one
-never runs code. Importing single items (`use a::{b}`) and private helpers
-are left for later, once real programs show whether they're needed.
+never runs code.
+
+`use geometry::{Point, origin}` lists what a file takes from a module. It
+loads the same file and changes nothing about how the program runs: there
+is still one set of names, so two modules can't both define `area`. What
+the list adds is a check. Code in the file that wrote it can use only the
+listed items from that module, so a reader can find where every name comes
+from. Listing an enum brings its variants (listing a variant alone is an
+error that says so), and listing a type brings its methods, since those are
+reached through a value. A misspelled or missing name gets a did-you-mean,
+and an unlisted one gets the corrected `use` line. Rust's `::*` is rejected
+with a pointer to plain `use`, which already means "everything".
+
+Private helpers (items a module keeps to itself) are left for later, once
+real programs show whether they're needed.
 
 ### `and` / `or` / `not`
 
