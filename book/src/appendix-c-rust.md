@@ -303,6 +303,10 @@ microsecond counts.
 | `Vec<Box<dyn Shape>>` | `List<Shape>` | a trait is a type |
 | `impl Fn(i32) -> i32`, `Box<dyn Fn>` | `fn(int) -> int` | one function type for functions and closures |
 | `Fn`, `FnMut`, `FnOnce`, `move` | nothing | closures capture copies and can't change them |
+| `Rc<RefCell<T>>`, `.borrow_mut()` | `Shared::new(value)` | fields and methods reach through it ([Chapter 4](ch04-values.md)) |
+| `thread::spawn(move \|\| ...)`, `.join().unwrap()` | `spawn(\|\| ...)`, `.join()` | an error in the thread stops the program at `join`, with its message ([Chapter 13](ch13-parallel.md)) |
+| `Arc<Mutex<T>>`, `Send`, `Sync` | nothing | each thread gets its own copies, so there's nothing to lock |
+| rayon's `.par_iter().map(f).collect()` | `.par_map(f)` | results come back in order |
 | `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.sor` | paths start at the program's folder; everything is visible unless the module marks what it shares with `pub` |
 | `std::env::args().skip(1)` | `args()` | |
 | `"héllo"[1..3]` (a byte range) | `"héllo"[1..3]` is `"él"` | strings are indexed by character |
@@ -334,7 +338,8 @@ of it not yet:
 - **Speed.** Sorrel runs programs with an interpreter. It's about as fast as
   Python, which is many times slower than compiled Rust: fine for scripts,
   tools and learning; not for a game engine.
-- **Concurrency**: threads, `async`, channels.
+- **Concurrency beyond threads**: `async`, channels, and locks.
+  (`spawn` and `par_map` are supported; see [Chapter 13](ch13-parallel.md).)
 - **Memory control**: references, `Rc`, `RefCell` (`Shared` covers what they're usually for), `Box`,
   lifetimes, `unsafe`.
 - **Macros** of any kind.

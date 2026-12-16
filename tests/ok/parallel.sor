@@ -1,0 +1,50 @@
+struct Job { name: str, n: int }
+
+fn slow_sum(n: int) -> int {
+    var total = 0
+    for i in 0..n {
+        total += i % 7
+    }
+    total
+}
+
+impl Job {
+    fn run(self) -> str { "{self.name}: {slow_sum(self.n)}" }
+}
+
+const LIMIT: int = 3
+
+fn main() {
+    let a = spawn(|| slow_sum(1000))
+    let b = spawn(|| slow_sum(2000))
+    print(a.join() + b.join())
+    print(a.join())
+
+    let jobs = [Job { name: "first", n: 10 }, Job { name: "second", n: 20 }]
+    let tasks = jobs.map(|j| spawn(|| j.run()))
+    for t in tasks {
+        print(t.join())
+    }
+
+    let squares = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].par_map(|x| x * x + LIMIT)
+    print(squares)
+    print([1, 2, 3].par_map(slow_sum))
+    let words = ["a", "bb", "ccc"].par_map(|w| (w, w.len()))
+    print(words)
+    let half = 0.5
+    print([1.0, 2.0].par_map(|x| x * half))
+
+    let nested = spawn(|| {
+        let inner = spawn(|| 40)
+        inner.join() + 2
+    })
+    print(nested.join())
+    let f = spawn(|| Some([1, 2]))
+    print(f.join(), type_of(f))
+}
+
+#[test]
+fn par_map_matches_map() {
+    let xs = (1..=50).to_list()
+    assert_eq(xs.par_map(|x| x * 3), xs.map(|x| x * 3))
+}

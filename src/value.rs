@@ -199,6 +199,7 @@ fn hash_value(v: &Value, h: &mut impl Hasher) {
         Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => 9u8.hash(h),
         // Shared values are equal when they're the same one.
         Value::Shared(c) => (10u8, Rc::as_ptr(c) as usize).hash(h),
+        Value::Task(t) => (11u8, Rc::as_ptr(t) as usize).hash(h),
     }
 }
 
@@ -284,6 +285,8 @@ pub enum Value {
     /// `Shared::new(v)`: one value that every copy of the handle sees and
     /// changes, like Rust's `Rc<RefCell<T>>`.
     Shared(Rc<std::cell::RefCell<Value>>),
+    /// `spawn(f)`: code running on another thread.
+    Task(Rc<crate::parallel::Task>),
 }
 
 impl Value {
@@ -368,6 +371,7 @@ impl Value {
             Value::Range(..) => "Range".into(),
             Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => "function".into(),
             Value::Shared(_) => "Shared".into(),
+            Value::Task(_) => "JoinHandle".into(),
         }
     }
 
@@ -520,6 +524,7 @@ impl Value {
             Value::VariantCtor(c) => {
                 let _ = write!(out, "<fn {}>", c.1);
             }
+            Value::Task(t) => out.push_str(if t.is_done() { "<thread (done)>" } else { "<thread (running)>" }),
             Value::Shared(c) => {
                 thread_local! {
                     /// The shared values being written, so one that contains
@@ -589,6 +594,7 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
         }
         (Range(a, b), Range(c, d)) => a == c && b == d,
         (Shared(x), Shared(y)) => Rc::ptr_eq(x, y),
+        (Task(x), Task(y)) => Rc::ptr_eq(x, y),
         _ => false,
     }
 }

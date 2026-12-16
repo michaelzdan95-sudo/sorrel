@@ -135,9 +135,7 @@ fn set_index(it: &mut Interp, slot: u32, k: Value, v: Value, span: Span) -> R<()
             Ok(())
         }
         // Anything else, including the errors.
-        _ => {
-            it.place_put(&Place { root: Root::Slot(slot), segs: vec![Seg::Index(k)] }, span, true, v)
-        }
+        _ => it.place_put(&Place { root: Root::Slot(slot), segs: vec![Seg::Index(k)] }, span, true, v),
     }
 }
 

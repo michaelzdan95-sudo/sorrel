@@ -49,6 +49,8 @@ immutable by default) and drops the ceremony around it:
 | `Box<Tree>` in a recursive enum | `Tree` |
 | `&`, `&mut`, lifetimes, `.clone()` | nothing: values are copied, cheaply |
 | `Rc<RefCell<T>>`, `.borrow_mut()` | `Shared::new(value)`; fields and methods reach through it |
+| `thread::spawn(move \|\| ...)`, `.join().unwrap()`, `Arc<Mutex<T>>` | `spawn(\|\| ...)` and `.join()`; each thread has its own copies, so nothing to lock |
+| rayon's `.par_iter().map(f).collect()` | `list.par_map(f)` |
 | a `Cargo.toml` for a 20-line script | `sorrel script.sor` |
 
 ```rust
@@ -486,7 +488,7 @@ on a shared machine vary by around 10% from run to run.
 
 1. A language server for editor support (`sorrel fmt` and `sorrel check` are the start).
 2. Faster function calls (where Sorrel is slowest next to Python), then native code.
-3. Parallel code, then a standard library for files, web requests, dates and regular expressions.
+3. A standard library for files, web requests, dates and regular expressions.
 
 ## License
 

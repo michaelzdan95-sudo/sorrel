@@ -25,6 +25,7 @@ All other methods leave their value alone and return a new one.
 | `random_float()` | a random `float` from 0 up to (not including) 1 |
 | `seed_random(n)` | makes the random numbers that follow repeatable |
 | `now()` | the current time, in seconds since 1970, as a `float` |
+| `spawn(f)` | runs the function `f` on a new thread: `JoinHandle<T>` ([Chapter 13](ch13-parallel.md)) |
 
 ## `int`
 
@@ -100,6 +101,7 @@ Appendix A for format specs like `{x:.2}`.
 | `find(f)` | the first item for which `f(item)` is true: `Option<T>` |
 | `any(f)`, `all(f)`, `count(f)` | whether `f(item)` is true for some / all items; for how many |
 | `map(f)`, `filter(f)`, `flat_map(f)` | a list of `f(item)`; the items where `f(item)` is true; the lists `f(item)` joined together |
+| `par_map(f)` | like `map`, with the items split between threads, one per core ([Chapter 13](ch13-parallel.md)) |
 | `fold(start, f)` | `start`, combined with each item in turn by `f(so_far, item)` |
 | `sum()`, `product()` | the total of a list of numbers (`0` / `1` if empty) |
 | `min()`, `max()` | the smallest / largest item: `Option<T>` |
@@ -156,6 +158,16 @@ value inside work directly on it, and can change it without `var`.
 | `set(v)` | *changes*: replaces the value inside |
 | `update(f)` | *changes*: replaces the value inside with `f(value)` |
 | `same(other)` | whether the two handles share one value (also what `==` means) |
+
+## `JoinHandle<T>`
+
+`spawn(f)` gives one ([Chapter 13](ch13-parallel.md)). Code sent to
+another thread can't use a `Shared` value or a `JoinHandle`.
+
+| Method | Gives |
+|---|---|
+| `join()` | waits for the thread to finish, then gives what `f` returned; joining again gives it again |
+| `is_done()` | whether the thread has finished, without waiting |
 
 ## Ranges
 

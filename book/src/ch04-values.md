@@ -305,7 +305,7 @@ found 1 problem; nothing was run
 
 Most of the time, keeping a value in one place and passing the parts that
 need it what they need, returning updated values, is the clearest way to
-write a program. The to-do list project in Chapter 13 is written this way.
+write a program. The to-do list project in Chapter 14 is written this way.
 For the times when two parts of a program really do need to share one
 changing value, there's `Shared`, coming up next.
 

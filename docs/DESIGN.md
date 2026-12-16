@@ -248,26 +248,29 @@ As in Rust, functions only see their parameters, constants and other
 functions. This keeps functions self-contained. The error message suggests
 passing the value in, or making it a `const`.
 
-## Open questions
+## Decisions
 
-These need a decision from whoever is steering the language:
+Decided so far:
 
-1. **Integer division.** `7 / 2` is `3`, as in Rust. This is predictable, but
-   it catches beginners: `[90, 85].sum() / 2` gives `87`, not `87.5`.
-   Python 3's answer is that `/` always gives a float and `//` divides
-   integers, but `//` is Sorrel's comment syntax. Options: keep Rust's rule;
-   make `/` always produce a float and add an `.div()` method; or warn when
-   an integer division result is converted to a float.
-2. **Static typing.** Should Sorrel infer types everywhere (like Rust or
-   TypeScript) and reject mismatches before running, or stay gradually typed
-   (only check what's written)? Full inference catches more bugs; gradual
-   typing keeps quick scripts quick.
-3. **Shared mutable data.** Value semantics covers most programs. For
-   graphs, caches and UI state, Sorrel will eventually need an explicit,
-   visible way to share something, such as a `Ref<T>` type.
-4. **Performance target.** Should Sorrel be a scripting language (an
-   interpreter is enough) or compete with Rust and Go (needs a compiler)?
-   The value-semantics design allows both.
+1. **Integer division.** `7 / 2` is `3`, as in Rust, with no warning. The
+   book explains it, and `.to_float()` gives a decimal division.
+2. **Static typing.** Types are inferred everywhere and mismatches are
+   reported before running (`src/types.rs`).
+3. **Shared mutable data.** `Shared::new(value)` is the one explicit way to
+   share a value; everything else is copied.
+4. **Threads.** `spawn` and `par_map` run code on other threads. Each worker
+   thread builds its own copy of the program from the same source, and
+   values cross as deep copies (`src/parallel.rs`), so value semantics
+   holds across threads too and there are no data races. `Shared` values
+   can't be sent, and the type checker says so before running.
+5. **Audience.** Rust learners first: Sorrel stays close to Rust in look
+   and strictness, and removes the parts that make Rust hard to learn.
+
+Still open:
+
+- **Performance target.** Should Sorrel stay an interpreter or grow a
+  compiler to compete with Rust and Go? The value-semantics design allows
+  both.
 
 ## Implementation notes
 

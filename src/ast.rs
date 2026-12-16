@@ -852,3 +852,157 @@ pub fn arrange_args(slots: &[(String, Option<Expr>)], args: &[Expr]) -> Result<O
             .collect(),
     ))
 }
+
+/// A closure or function found by [`find_by_span`].
+pub enum Found {
+    Closure(Rc<Closure>),
+    Fn(Rc<FnDecl>),
+}
+
+/// Find the closure or function that starts and ends at `span`. A worker
+/// thread builds its own copy of the program from the same source, so the
+/// spans match; this is how it finds the code it was asked to run.
+pub fn find_by_span(stmts: &[Stmt], span: Span) -> Option<Found> {
+    let mut f = Finder { span, found: None };
+    f.stmts(stmts);
+    f.found
+}
+
+struct Finder {
+    span: Span,
+    found: Option<Found>,
+}
+
+impl Finder {
+    fn stmts(&mut self, stmts: &[Stmt]) {
+        for s in stmts {
+            if self.found.is_some() {
+                return;
+            }
+            self.stmt(s);
+        }
+    }
+
+    fn func(&mut self, f: &Rc<FnDecl>) {
+        if f.span == self.span {
+            self.found = Some(Found::Fn(f.clone()));
+            return;
+        }
+        for p in &f.params {
+            if let Some(d) = &p.default {
+                self.expr(d);
+            }
+        }
+        self.stmts(&f.body.stmts);
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Let { value, .. } | Stmt::Const { value, .. } => self.expr(value),
+            Stmt::Assign { target, value, .. } => {
+                self.expr(target);
+                self.expr(value);
+            }
+            Stmt::Expr { expr, .. } => self.expr(expr),
+            Stmt::Fn(f) => self.func(f),
+            Stmt::Impl(i) => i.methods.iter().for_each(|m| self.func(m)),
+            Stmt::Trait(t) => t.methods.iter().for_each(|m| self.func(m)),
+            Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => {}
+        }
+    }
+
+    fn exprs(&mut self, xs: &[Expr]) {
+        xs.iter().for_each(|x| self.expr(x));
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        if self.found.is_some() {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Str(segs) => {
+                for s in segs {
+                    if let StrSeg::Expr(x, _) = s {
+                        self.expr(x);
+                    }
+                }
+            }
+            ExprKind::List(xs) | ExprKind::Tuple(xs) => self.exprs(xs),
+            ExprKind::Map(es) => {
+                for (k, v) in es {
+                    self.expr(k);
+                    self.expr(v);
+                }
+            }
+            ExprKind::StructLit { fields, base, .. } => {
+                fields.iter().for_each(|(_, x, _)| self.expr(x));
+                if let Some(b) = base {
+                    self.expr(b);
+                }
+            }
+            ExprKind::Unary(_, x)
+            | ExprKind::Field(x, ..)
+            | ExprKind::TupleIndex(x, ..)
+            | ExprKind::Try(x)
+            | ExprKind::Named(_, _, x)
+            | ExprKind::Widen(x, _) => self.expr(x),
+            ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            ExprKind::Range { start, end, .. } => {
+                self.expr(start);
+                self.expr(end);
+            }
+            ExprKind::Call(f, args) => {
+                self.expr(f);
+                self.exprs(args);
+            }
+            ExprKind::Method { recv, args, .. } => {
+                self.expr(recv);
+                self.exprs(args);
+            }
+            ExprKind::If { cond, then, els } => {
+                self.expr(cond);
+                self.stmts(&then.stmts);
+                if let Some(x) = els {
+                    self.expr(x);
+                }
+            }
+            ExprKind::IfLet { value, then, els, .. } => {
+                self.expr(value);
+                self.stmts(&then.stmts);
+                if let Some(x) = els {
+                    self.expr(x);
+                }
+            }
+            ExprKind::While { cond, body } => {
+                self.expr(cond);
+                self.stmts(&body.stmts);
+            }
+            ExprKind::For { iter, body, .. } => {
+                self.expr(iter);
+                self.stmts(&body.stmts);
+            }
+            ExprKind::Loop(b) | ExprKind::Block(b) => self.stmts(&b.stmts),
+            ExprKind::Break(Some(x)) | ExprKind::Return(Some(x)) => self.expr(x),
+            ExprKind::Match { subject, arms } => {
+                self.expr(subject);
+                for a in arms {
+                    if let Some(g) = &a.guard {
+                        self.expr(g);
+                    }
+                    self.expr(&a.body);
+                }
+            }
+            ExprKind::Closure(c) => {
+                if c.span == self.span {
+                    self.found = Some(Found::Closure(c.clone()));
+                } else {
+                    self.expr(&c.body);
+                }
+            }
+            _ => {}
+        }
+    }
+}

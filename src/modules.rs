@@ -165,8 +165,11 @@ impl Loader<'_> {
         // uses this one back can still name its items.
         let defined = definitions(&block.stmts);
         if !public.is_empty() {
-            let private: HashMap<String, String> =
-                defined.iter().filter(|(_, owner)| !public.contains(owner)).map(|(n, o)| (n.clone(), o.clone())).collect();
+            let private: HashMap<String, String> = defined
+                .iter()
+                .filter(|(_, owner)| !public.contains(owner))
+                .map(|(n, o)| (n.clone(), o.clone()))
+                .collect();
             if !private.is_empty() {
                 self.rules.push(ImportRule {
                     file: (base, base + text.len()),
@@ -226,9 +229,9 @@ fn definitions(stmts: &[Stmt]) -> HashMap<String, String> {
 }
 
 fn private_item(module: &str, name: &str, span: Span) -> Diagnostic {
-    Diagnostic::error(format!("`{name}` is private to `{module}`"), span)
-        .label("not marked `pub`")
-        .help(format!("to share it, write `pub` before its definition in `{module}`; otherwise leave it out of this list"))
+    Diagnostic::error(format!("`{name}` is private to `{module}`"), span).label("not marked `pub`").help(format!(
+        "to share it, write `pub` before its definition in `{module}`; otherwise leave it out of this list"
+    ))
 }
 
 fn not_defined(module: &str, name: &str, span: Span, defined: &HashMap<String, String>) -> Diagnostic {
@@ -266,9 +269,7 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     for old in ["tn", "tarn"] {
         if root.join(&rel).with_extension(old).is_file() {
             let found = rel.with_extension(old).display().to_string();
-            return d.help(format!(
-                "`{found}` is from when this language was called Tarn; rename it to `{shown}`"
-            ));
+            return d.help(format!("`{found}` is from when this language was called Tarn; rename it to `{shown}`"));
         }
     }
     // A parent module that exists: `use geometry::area` where `geometry.sor` is a file.

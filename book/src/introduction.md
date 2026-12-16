@@ -46,7 +46,7 @@ can move quickly through the early chapters; if you know Rust,
 
 The chapters build on each other, so the first time through, read them in
 order. Two chapters are projects that pull the ideas together: a grade
-report in Chapter 2 and a command-line to-do list in Chapter 13.
+report in Chapter 2 and a command-line to-do list in Chapter 14.
 
 Every example in this book is run as part of Sorrel's test suite, and the
 output shown under it is what it really prints. When an example is meant to

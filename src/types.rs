@@ -347,7 +347,9 @@ impl TypeChecker {
     /// type arguments `args`, as in `Ty::Dyn`) are needed?
     fn satisfies(&mut self, t: &Ty, traits: &[Rc<str>], args: &[Ty]) -> bool {
         match self.resolve(t) {
-            Ty::Adt(n, targs) => traits.iter().all(|tr| self.impl_fits(&n, &targs, tr, &self.dyn_args(traits, args, tr))),
+            Ty::Adt(n, targs) => {
+                traits.iter().all(|tr| self.impl_fits(&n, &targs, tr, &self.dyn_args(traits, args, tr)))
+            }
             p @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool) => {
                 let n = Self::prim_name(&p).unwrap_or_default();
                 traits.iter().all(|tr| self.impl_fits(n, &[], tr, &self.dyn_args(traits, args, tr)))
@@ -438,6 +440,7 @@ impl TypeChecker {
                 None => Ty::Any,
             },
             Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => Ty::Any,
+            Value::Task(_) => Ty::Adt("JoinHandle".into(), vec![Ty::Any]),
             Value::Shared(c) => {
                 let inner = c.borrow().clone();
                 Ty::Adt("Shared".into(), vec![self.value_type(&inner)])
@@ -583,7 +586,9 @@ impl TypeChecker {
                     widen && self.satisfies(&b, x, xa)
                 }
             }
-            (Ty::Dyn(x, xa), Ty::Adt(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) => widen && self.satisfies(&b, x, xa),
+            (Ty::Dyn(x, xa), Ty::Adt(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) => {
+                widen && self.satisfies(&b, x, xa)
+            }
             _ => false,
         }
     }
@@ -802,6 +807,7 @@ impl TypeChecker {
                     "List" => list(arg(self, 0)),
                     "Map" => Ty::Map(Box::new(arg(self, 0)), Box::new(arg(self, 1))),
                     "Shared" => Ty::Adt("Shared".into(), vec![arg(self, 0)]),
+                    "JoinHandle" => Ty::Adt("JoinHandle".into(), vec![arg(self, 0)]),
                     name if self.traits.contains_key(name) => {
                         let a: Vec<Ty> = args.iter().map(|a| self.lower(a, gen)).collect();
                         self.make_dyn(vec![(name.into(), a)])
@@ -943,7 +949,8 @@ impl TypeChecker {
                 .map(|(_, b, _, a)| (b.as_str().into(), a.clone()))
                 .collect();
             if !bs.is_empty() {
-                let lowered = bs.iter().map(|(b, a)| (b.clone(), a.iter().map(|t| self.lower(t, &gen)).collect())).collect();
+                let lowered =
+                    bs.iter().map(|(b, a)| (b.clone(), a.iter().map(|t| self.lower(t, &gen)).collect())).collect();
                 let d = self.make_dyn(lowered);
                 gen.insert(g.clone(), d);
             }
@@ -2089,9 +2096,7 @@ impl TypeChecker {
                     Ty::Adt(n, _) if &**n == "Option" => {
                         "an `Option` holds at most one value: use `if let Some(x) = ...` instead"
                     }
-                    Ty::Adt(n, _) if &**n == "Shared" => {
-                        "loop over a copy of what's inside: `for x in shared.value()`"
-                    }
+                    Ty::Adt(n, _) if &**n == "Shared" => "loop over a copy of what's inside: `for x in shared.value()`",
                     _ => "you can loop over lists, maps, ranges and strings",
                 };
                 self.err(d.help(help));
@@ -2495,6 +2500,7 @@ impl TypeChecker {
             "random" => self.builtin_args(name, args, &[("range", Ty::Range)], Ty::Int, span),
             "random_float" | "now" => self.builtin_args(name, args, &[], Ty::Float, span),
             "seed_random" => self.builtin_args(name, args, &[("seed", Ty::Int)], Ty::Unit, span),
+            "spawn" => self.spawn(args, span),
             "assert" => {
                 if let Some((c, rest)) = args.split_first() {
                     self.cond(c, "assert");
@@ -2561,8 +2567,149 @@ impl TypeChecker {
                 self.shared_derefs.insert((recv.span.start, recv.span.end));
                 return self.method_on(inner, name, args, span, name_span);
             }
+            if &*n == "JoinHandle" {
+                let out = targs.first().cloned().unwrap_or(Ty::Any);
+                return match name {
+                    "join" => {
+                        self.args(name, args, Vec::new(), span);
+                        out
+                    }
+                    "is_done" => {
+                        self.args(name, args, Vec::new(), span);
+                        Ty::Bool
+                    }
+                    _ => {
+                        let ts = self.show(&rt);
+                        self.err(
+                            Diagnostic::error(format!("a `{ts}` has no method `{name}`"), name_span)
+                                .help("a `JoinHandle` has `.join()`, which waits for its thread to finish and gives the result, and `.is_done()`"),
+                        );
+                        for a in args {
+                            self.expr(a, Use::Yes);
+                        }
+                        Ty::Any
+                    }
+                };
+            }
         }
         self.method_on(rt, name, args, span, name_span)
+    }
+
+    /// `spawn(f)`: a `JoinHandle` that will give what `f` returns.
+    fn spawn(&mut self, args: &[Expr], span: Span) -> Ty {
+        if args.len() != 1 {
+            self.err(
+                Diagnostic::error(
+                    format!("`spawn` takes 1 argument but {} {} given", args.len(), was_were(args.len())),
+                    span,
+                )
+                .help("pass the code to run as a closure: `spawn(|| work())`"),
+            );
+            for a in args {
+                self.expr(a, Use::Yes);
+            }
+            return Ty::Adt("JoinHandle".into(), vec![Ty::Any]);
+        }
+        let u = self.fresh();
+        let out = self.args("spawn", args, vec![Arg::Func(Vec::new(), u)], span);
+        let out = out.map(|o| o[0].clone()).unwrap_or(Ty::Any);
+        self.check_send(&args[0], &[], &out, "a thread");
+        Ty::Adt("JoinHandle".into(), vec![out])
+    }
+
+    /// Code sent to another thread works on its own copies of values, so it
+    /// can't use a `Shared` (which would stop being shared) or a `JoinHandle`.
+    /// `f` is the function sent, `ins` the types of what it's given, and
+    /// `out` what it gives back.
+    fn check_send(&mut self, f: &Expr, ins: &[Ty], out: &Ty, who: &str) {
+        if let ExprKind::Closure(c) = &f.kind {
+            for name in &c.free {
+                let Some(t) = self.lookup_var(name).map(|v| v.ty.clone()) else { continue };
+                if let Some(bad) = self.unsendable(&t, &mut Vec::new()) {
+                    let ts = self.show(&t);
+                    let mut d = Diagnostic::error(
+                        format!("this closure uses `{name}`, a `{ts}`, so it can't run on another thread"),
+                        f.span,
+                    )
+                    .label(format!("`{name}` is used in here"));
+                    d = if bad == "Shared" {
+                        d.note(
+                            "each thread works on its own copies of values, so a shared value would stop being shared",
+                        )
+                        .help(format!(
+                            "copy what's inside before the closure, like `let n = {name}.value()`, and use that; \
+                                 to bring results back, return them from the closure"
+                        ))
+                    } else {
+                        d.help(format!("join the thread first, like `let n = {name}.join()`, and use what it gave"))
+                    };
+                    self.err(d);
+                    return;
+                }
+            }
+        }
+        for (t, what) in ins.iter().map(|t| (t, "be given")).chain(std::iter::once((out, "give back"))) {
+            if let Some(bad) = self.unsendable(t, &mut Vec::new()) {
+                let ts = self.show(t);
+                self.err(
+                    Diagnostic::error(format!("{who} can't {what} a `{ts}`"), f.span)
+                        .note(format!("values cross between threads as copies, and a `{bad}` can't be copied that way"))
+                        .help(if bad == "Shared" {
+                            "send the value inside instead, using `.value()`"
+                        } else {
+                            "join the thread first, and send what it gave"
+                        }),
+                );
+                return;
+            }
+        }
+    }
+
+    /// `Some("Shared")` or `Some("JoinHandle")` if a value of type `t` can hold one.
+    fn unsendable(&self, t: &Ty, seen: &mut Vec<String>) -> Option<&'static str> {
+        match self.resolve(t) {
+            Ty::Adt(n, args) => {
+                match &*n {
+                    "Shared" => return Some("Shared"),
+                    "JoinHandle" => return Some("JoinHandle"),
+                    _ => {}
+                }
+                if let Some(b) = args.iter().find_map(|a| self.unsendable(a, seen)) {
+                    return Some(b);
+                }
+                self.unsendable_decl(&n, seen)
+            }
+            Ty::List(a) => self.unsendable(&a, seen),
+            Ty::Map(a, b) => self.unsendable(&a, seen).or_else(|| self.unsendable(&b, seen)),
+            Ty::Tuple(ts) => ts.iter().find_map(|a| self.unsendable(a, seen)),
+            _ => None,
+        }
+    }
+
+    /// Does the struct or enum `name` have a field that can hold a `Shared` or `JoinHandle`?
+    fn unsendable_decl(&self, name: &str, seen: &mut Vec<String>) -> Option<&'static str> {
+        if seen.iter().any(|s| s == name) {
+            return None;
+        }
+        seen.push(name.to_string());
+        let types: Vec<TypeExpr> = match (self.structs.get(name), self.enums.get(name)) {
+            (Some(s), _) => s.fields.iter().filter_map(|(_, t)| t.clone()).collect(),
+            (_, Some(e)) => e.variants.iter().flat_map(|(_, ts)| ts.iter().cloned()).collect(),
+            _ => return None,
+        };
+        types.iter().find_map(|t| self.unsendable_expr(t, seen))
+    }
+
+    fn unsendable_expr(&self, t: &TypeExpr, seen: &mut Vec<String>) -> Option<&'static str> {
+        match t {
+            TypeExpr::Name(n, args, _) => match n.as_str() {
+                "Shared" => Some("Shared"),
+                "JoinHandle" => Some("JoinHandle"),
+                _ => args.iter().find_map(|a| self.unsendable_expr(a, seen)).or_else(|| self.unsendable_decl(n, seen)),
+            },
+            TypeExpr::Tuple(ts, _) => ts.iter().find_map(|a| self.unsendable_expr(a, seen)),
+            TypeExpr::Fn { .. } => None,
+        }
     }
 
     /// `Shared`'s own methods. `None` for any other name: those are the
@@ -2864,10 +3011,14 @@ impl TypeChecker {
             }
             Ty::Var(_) | Ty::Any | Ty::Never => r,
             other => {
-                self.err(Diagnostic::error(
-                    format!("`.{what}()` needs a function, but this is `{}`", self.show(&other)),
-                    a.span,
-                ));
+                let shown = self.show(&other);
+                let d = if what == "spawn" {
+                    Diagnostic::error(format!("`spawn` needs a function to run, but this is `{shown}`"), a.span)
+                        .help("wrap the code in a closure: `spawn(|| ...)`")
+                } else {
+                    Diagnostic::error(format!("`.{what}()` needs a function, but this is `{shown}`"), a.span)
+                };
+                self.err(d);
                 r
             }
         }
@@ -3147,6 +3298,15 @@ impl TypeChecker {
                 let u = self.fresh();
                 let out = self.args(name, args, vec![Func(vec![t], u)], span);
                 list(out.map(|o| o[0].clone()).unwrap_or(Ty::Any))
+            }
+            "par_map" => {
+                let u = self.fresh();
+                let out = self.args(name, args, vec![Func(vec![t.clone()], u)], span);
+                let out = out.map(|o| o[0].clone()).unwrap_or(Ty::Any);
+                if let Some(f) = args.first() {
+                    self.check_send(f, &[t], &out, "`par_map`'s function");
+                }
+                list(out)
             }
             "filter" => {
                 self.args(name, args, vec![pred()], span);

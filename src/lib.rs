@@ -19,6 +19,7 @@ pub mod json;
 pub mod lexer;
 pub mod modules;
 pub mod output;
+pub mod parallel;
 pub mod parser;
 pub mod resolve;
 mod small_alloc;
@@ -60,7 +61,13 @@ pub fn report(diags: &[Diagnostic], src: &Source, color: bool) -> usize {
 
 /// Run each `#[test]` function in `prog` (from every file it loads) whose
 /// name contains `filter`, each in a fresh interpreter. Returns 1 if any failed.
-fn run_tests(prog: &ast::Block, src: &Source, filter: &str, color: bool) -> i32 {
+fn run_tests(
+    prog: &ast::Block,
+    src: &Source,
+    filter: &str,
+    color: bool,
+    origin: std::sync::Arc<parallel::Origin>,
+) -> i32 {
     let tests: Vec<_> = prog
         .stmts
         .iter()
@@ -81,6 +88,8 @@ fn run_tests(prog: &ast::Block, src: &Source, filter: &str, color: bool) -> i32 
     let mut failures = Vec::new();
     for t in &tests {
         let mut it = interp::Interp::new();
+        it.origin = Some(origin.clone());
+        it.program = prog.stmts.clone();
         let result = it.run_test(prog, t);
         let failed = match result {
             Ok(()) => None,
@@ -141,12 +150,34 @@ pub fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
     d
 }
 
+/// Build a program again from its source, quietly, for a worker thread.
+/// The program already passed every check on the main thread.
+pub fn build_program(origin: &parallel::Origin) -> Option<ast::Block> {
+    let mut src = Source::new(origin.name.clone(), origin.text.clone());
+    let prog = parser::parse_program(&src.text, 0).ok()?;
+    let (mut prog, imports) = modules::load(prog, &mut src, origin.path.as_deref()).ok()?;
+    let (mut named, mut structs) = Default::default();
+    desugar::collect(&prog.stmts, &mut named, &mut structs);
+    if !desugar::rewrite(&mut prog, &named, &structs).is_empty() {
+        return None;
+    }
+    let (_, widenings) = check::check_program(&prog, &[], &[], &imports);
+    desugar::widen(&mut prog, widenings);
+    Some(prog)
+}
+
 /// Check a program, then run it or its tests, as `mode` says. Returns the exit code.
 ///
 /// `path` is the file's location, used to find the modules it `use`s; it is
 /// `None` where there is no file system. Module files are added to `src`.
 /// `args` is what the program's `args()` returns.
 pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[String], mode: Mode, color: bool) -> i32 {
+    let origin = std::sync::Arc::new(parallel::Origin {
+        name: src.name.clone(),
+        text: src.text.clone(),
+        path: path.map(|p| p.to_path_buf()),
+        args: args.to_vec(),
+    });
     let prog = match parser::parse_program(&src.text, 0) {
         Ok(p) => p,
         Err(d) => {
@@ -187,7 +218,7 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
         Mode::Test(filter) => {
             desugar::widen(&mut prog, widenings);
             resolve::program(&mut prog, &mut resolve::TopLevel::default());
-            return run_tests(&prog, src, &filter, color);
+            return run_tests(&prog, src, &filter, color, origin);
         }
         Mode::Run => {}
     }
@@ -195,6 +226,8 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
     let mut it = interp::Interp::new();
     resolve::program(&mut prog, &mut it.top);
     it.program_args = args.to_vec();
+    it.origin = Some(origin);
+    it.program = prog.stmts.clone();
     let result = it.run_program(&prog);
     output::flush();
     match result {

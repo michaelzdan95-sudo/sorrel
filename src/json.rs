@@ -131,6 +131,9 @@ fn write_value(v: &Value, pretty: bool, depth: usize, out: &mut String) -> Resul
                 out.push('}');
             }
         },
+        Value::Task(_) => {
+            return Err("a `JoinHandle` can't be written as JSON; join it first and write what it gave".into())
+        }
         Value::Shared(c) => {
             thread_local! {
                 /// The shared values being written, to catch one that contains itself.

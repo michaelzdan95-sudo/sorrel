@@ -1,0 +1,18 @@
+// expect: this closure uses `count`, a `Shared<int>`, so it can't run on another thread
+// expect: like `let n = count.value()`
+// expect: a thread can't give back a `Shared<str>`
+// expect: `par_map`'s function can't be given a `Holder`
+// expect: a `JoinHandle<int>` has no method `wait`
+// expect: `spawn` needs a function to run, but this is `int`
+// expect: `spawn` takes 1 argument but 0 were given
+struct Holder { inner: Shared<int> }
+
+let count = Shared::new(0)
+let a = spawn(|| count.value() + 1)
+let b = spawn(|| Shared::new("x"))
+let h = Holder { inner: Shared::new(1) }
+let c = [h].par_map(|x| 1)
+let d = spawn(|| 2)
+d.wait()
+let e = spawn(5)
+let f = spawn()

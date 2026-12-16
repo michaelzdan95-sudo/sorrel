@@ -14,8 +14,9 @@
 - [Closures](ch10-closures.md)
 - [Writing Tests](ch11-testing.md)
 - [Modules: Programs in Several Files](ch12-modules.md)
-- [A Complete Program: A To-Do List](ch13-project-todo.md)
-- [Tools](ch14-tools.md)
+- [Doing Several Things at Once](ch13-parallel.md)
+- [A Complete Program: A To-Do List](ch14-project-todo.md)
+- [Tools](ch15-tools.md)
 
 ---
 

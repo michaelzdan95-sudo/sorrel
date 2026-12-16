@@ -21,7 +21,7 @@ const MAX_DEPTH: usize = 5000;
 #[cfg(target_arch = "wasm32")]
 const MAX_DEPTH: usize = 350;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RtError {
     pub message: String,
     pub span: Span,
@@ -165,6 +165,12 @@ pub struct Interp {
     custom_to_str: bool,
     /// What `args()` returns: the words after the file name on the command line.
     pub program_args: Vec<String>,
+    /// Where the program came from, so `spawn` can build a copy of it on
+    /// another thread. `None` in the REPL and the browser.
+    pub origin: Option<std::sync::Arc<crate::parallel::Origin>>,
+    /// The program's statements, where values back from another thread
+    /// find their functions.
+    pub program: Vec<Stmt>,
 }
 
 impl Default for Interp {
@@ -196,10 +202,36 @@ impl Interp {
             custom_to_str: false,
             prim_methods: false,
             program_args: Vec::new(),
+            origin: None,
+            program: Vec::new(),
         };
         it.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
         it.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
         it
+    }
+
+    /// An interpreter for a worker thread: its own copy of the program,
+    /// with definitions and constants loaded and nothing else run.
+    pub fn worker(origin: std::sync::Arc<crate::parallel::Origin>) -> Option<Interp> {
+        let mut prog = crate::build_program(&origin)?;
+        let mut it = Interp::new();
+        crate::resolve::program(&mut prog, &mut it.top);
+        it.program_args = origin.args.clone();
+        it.register_items(&prog.stmts);
+        it.make_top_room();
+        for s in &prog.stmts {
+            if let Stmt::Const { .. } = s {
+                it.exec_stmt(s).ok()?;
+            }
+        }
+        it.program = prog.stmts;
+        it.origin = Some(origin);
+        Some(it)
+    }
+
+    /// Call `f` from outside any running code (a new task, or `par_map`).
+    pub fn call_from_worker(&mut self, f: Value, args: Vec<Value>, span: Span) -> Result<Value, RtError> {
+        self.call_value(f, args, span).map_err(|c| into_error(c, span))
     }
 
     fn add_enum(&mut self, name: &str, variants: Vec<(String, usize)>) {
@@ -2045,6 +2077,23 @@ impl Interp {
         if let Value::Shared(c) = &recv {
             return self.shared_method(c.clone(), name, argv, spans);
         }
+        if let Value::Task(t) = &recv {
+            return match name {
+                "join" if argv.is_empty() => t.join(span, &self.program).map_err(|e| Ctrl::Error(Box::new(e))),
+                "is_done" if argv.is_empty() => Ok(Value::Bool(t.is_done())),
+                "join" | "is_done" => rt_err(format!("`.{name}()` takes no arguments"), span),
+                _ => rt_err(format!("a `JoinHandle` has no method `{name}`"), name_span),
+            };
+        }
+        if name == "par_map" {
+            if let Value::List(l) = &recv {
+                if argv.len() != 1 {
+                    return rt_err("`.par_map()` takes 1 argument: the function to run on each item", span);
+                }
+                let f = argv.into_iter().next().unwrap_or(Value::Unit);
+                return crate::parallel::par_map(self, l, f, span).map_err(|e| Ctrl::Error(Box::new(e)));
+            }
+        }
         // Trait methods implemented for a built-in type: `impl Describe for int`.
         let prim = match &recv {
             _ if !self.prim_methods => None,
@@ -2137,7 +2186,8 @@ impl Interp {
                 Some(p) => {
                     drop(recv);
                     // Methods that take a function might look at a shared value while they run.
-                    let calls_back = argv.iter().any(|a| matches!(a, Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(_)));
+                    let calls_back =
+                        argv.iter().any(|a| matches!(a, Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(_)));
                     let mut taken = self.place_take(&p, recv_span, calls_back)?;
                     let r = builtins::call_method_mut(self, &mut taken, name, argv, span, name_span);
                     self.place_put(&p, recv_span, false, taken)?;
@@ -2184,7 +2234,9 @@ impl Interp {
             }
             "same" => match one(&mut argv, "another shared value")? {
                 Value::Shared(d) => Ok(Value::Bool(Rc::ptr_eq(&c, &d))),
-                other => rt_err(format!("`.same()` compares two shared values, but this is {}", other.type_name()), span),
+                other => {
+                    rt_err(format!("`.same()` compares two shared values, but this is {}", other.type_name()), span)
+                }
             },
             "to_str" if argv.is_empty() => Ok(Value::str(&Value::Shared(c).display())),
             _ => {
@@ -2486,43 +2538,43 @@ fn walk_place<'a>(mut cur: &'a mut Value, segs: &[Seg], from: usize, span: Span,
             return Ok(Walked::Shared(c.clone(), i));
         }
         cur = match (seg, cur) {
-        (Seg::Field(f), Value::Struct(s)) => {
-            let s = Rc::make_mut(s);
-            let sname = s.name.clone();
-            match s.fields.iter_mut().find(|(n, _)| &**n == f.as_str()) {
-                Some((_, v)) => v,
-                None => return rt_err(format!("`{sname}` has no field `{f}`"), span),
+            (Seg::Field(f), Value::Struct(s)) => {
+                let s = Rc::make_mut(s);
+                let sname = s.name.clone();
+                match s.fields.iter_mut().find(|(n, _)| &**n == f.as_str()) {
+                    Some((_, v)) => v,
+                    None => return rt_err(format!("`{sname}` has no field `{f}`"), span),
+                }
             }
-        }
-        (Seg::Index(Value::Int(idx)), Value::List(l)) => {
-            let len = l.len();
-            let at = check_index(*idx, len, "list", span)?;
-            &mut Rc::make_mut(l)[at]
-        }
-        (Seg::Index(k), Value::Map(m)) => {
-            if !(insert && last) && m.position(k).is_none() {
-                return missing_key(k, span);
+            (Seg::Index(Value::Int(idx)), Value::List(l)) => {
+                let len = l.len();
+                let at = check_index(*idx, len, "list", span)?;
+                &mut Rc::make_mut(l)[at]
             }
-            Rc::make_mut(m).entry(k, Value::Unit)
-        }
-        (Seg::Tuple(idx), Value::Tuple(t)) => {
-            let t = Rc::make_mut(t);
-            let len = t.len();
-            match t.get_mut(*idx) {
-                Some(v) => v,
-                None => return rt_err(format!("this tuple has {len} items, so `.{idx}` doesn't exist"), span),
+            (Seg::Index(k), Value::Map(m)) => {
+                if !(insert && last) && m.position(k).is_none() {
+                    return missing_key(k, span);
+                }
+                Rc::make_mut(m).entry(k, Value::Unit)
             }
-        }
-        (Seg::Index(Value::Int(_)), Value::Str(_)) => {
-            return rt_err_help(
-                "can't change one character of a string",
-                span,
-                "build a new string instead, e.g. with `.replace()` or interpolation",
-            )
-        }
-        (_, other) => {
-            return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span)
-        }
+            (Seg::Tuple(idx), Value::Tuple(t)) => {
+                let t = Rc::make_mut(t);
+                let len = t.len();
+                match t.get_mut(*idx) {
+                    Some(v) => v,
+                    None => return rt_err(format!("this tuple has {len} items, so `.{idx}` doesn't exist"), span),
+                }
+            }
+            (Seg::Index(Value::Int(_)), Value::Str(_)) => {
+                return rt_err_help(
+                    "can't change one character of a string",
+                    span,
+                    "build a new string instead, e.g. with `.replace()` or interpolation",
+                )
+            }
+            (_, other) => {
+                return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span)
+            }
         };
     }
     Ok(Walked::At(cur))

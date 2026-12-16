@@ -15,7 +15,8 @@ use crate::modules::ImportRule;
 /// Built-in types that traits can be implemented for.
 const PRIM_TRAIT_TYPES: &[&str] = &["int", "float", "str", "bool"];
 
-const BUILTIN_TYPES: &[&str] = &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range", "Shared"];
+const BUILTIN_TYPES: &[&str] =
+    &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range", "Shared", "JoinHandle"];
 
 #[derive(Clone)]
 enum TypeInfo {
@@ -660,9 +661,12 @@ impl Checker {
     /// the module defining `name`, and `name` isn't on the list, say so.
     fn check_import(&mut self, name: &str, span: Span) {
         let at = span.start;
-        if let Some((i, rule)) = self.imports.iter().enumerate().find(|(_, r)| {
-            r.private && !(at >= r.file.0 && at < r.file.1) && r.defined.contains_key(name)
-        }) {
+        if let Some((i, rule)) = self
+            .imports
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.private && !(at >= r.file.0 && at < r.file.1) && r.defined.contains_key(name))
+        {
             let owner = rule.defined[name].clone();
             if self.reported_imports.insert((i, owner.clone())) {
                 let what = if owner == name { format!("`{name}`") } else { format!("`{name}` (part of `{owner}`)") };
@@ -1245,7 +1249,7 @@ impl Checker {
     }
 
     fn check_path(&mut self, ty: &str, member: &str, span: Span) {
-        if ty == "Shared" {
+        if ty == "Shared" || ty == "JoinHandle" {
             return; // `Shared::new`, checked in types.rs
         }
         self.check_import(ty, span);

@@ -279,8 +279,12 @@ impl Parser {
                 if !item {
                     let what = match self.peek_at(1) {
                         Tok::Impl => "`impl` blocks don't take `pub`: their methods are visible wherever the type is",
-                        Tok::Let | Tok::Var => "`pub` only goes on top-level items; for a value other files can use, write `pub const`",
-                        Tok::Ident(t) if t == "use" => "Sorrel has no `pub use`; files that need a module's items can `use` it themselves",
+                        Tok::Let | Tok::Var => {
+                            "`pub` only goes on top-level items; for a value other files can use, write `pub const`"
+                        }
+                        Tok::Ident(t) if t == "use" => {
+                            "Sorrel has no `pub use`; files that need a module's items can `use` it themselves"
+                        }
                         _ => "`pub` goes before `fn`, `struct`, `enum`, `trait` or `const`",
                     };
                     return Err(Diagnostic::error("`pub` can't go here", start).label("remove this").help(what));
@@ -690,7 +694,8 @@ impl Parser {
     }
 
     fn check_capitalized(name: &str, span: Span, what: &str) -> PResult<()> {
-        if what != "variant" && matches!(name, "List" | "Map" | "Option" | "Result" | "Range" | "Shared") {
+        if what != "variant" && matches!(name, "List" | "Map" | "Option" | "Result" | "Range" | "Shared" | "JoinHandle")
+        {
             return Err(Diagnostic::error(format!("`{name}` is already a built-in type"), span)
                 .label("can't be declared again")
                 .help(format!("give your {what} a different name, like `My{name}`")));
@@ -868,7 +873,14 @@ impl Parser {
             self.skip_terminators();
         }
         self.impl_name = old;
-        Ok(Stmt::Impl(Rc::new(ImplDecl { type_name: name, trait_name, trait_args, type_span: name_span, methods, span: start })))
+        Ok(Stmt::Impl(Rc::new(ImplDecl {
+            type_name: name,
+            trait_name,
+            trait_args,
+            type_span: name_span,
+            methods,
+            span: start,
+        })))
     }
 
     fn parse_block(&mut self) -> PResult<Block> {

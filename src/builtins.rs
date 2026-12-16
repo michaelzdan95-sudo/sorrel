@@ -23,6 +23,7 @@ pub const BUILTIN_FNS: &[&str] = &[
     "random_float",
     "seed_random",
     "now",
+    "spawn",
 ];
 
 pub const MUTATING_METHODS: &[&str] = &[
@@ -391,6 +392,24 @@ fn want_bool(v: Value, method: &str, span: Span) -> R<bool> {
 
 pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<Value> {
     match name {
+        "spawn" => {
+            if args.len() != 1 {
+                return rt_err("`spawn` takes 1 argument: the function to run, like `spawn(|| work())`", span);
+            }
+            let f = args.into_iter().next().unwrap_or(Value::Unit);
+            crate::parallel::Task::spawn(it, f, span).map_err(|e| crate::interp::Ctrl::Error(Box::new(e)))
+        }
+        // How a worker thread runs its part of `par_map`.
+        "__map" => {
+            let mut args = args.into_iter();
+            let (f, part) = (args.next().unwrap_or(Value::Unit), args.next().unwrap_or(Value::Unit));
+            let Value::List(xs) = part else { return rt_err("internal error: `__map` needs a list", span) };
+            let mut out = Vec::with_capacity(xs.len());
+            for x in xs.iter() {
+                out.push(it.call_value(f.clone(), vec![x.clone()], span)?);
+            }
+            Ok(Value::list(out))
+        }
         "print" => {
             let parts = args.iter().map(|a| it.display(a, span)).collect::<R<Vec<String>>>()?;
             let mut line = parts.join(" ");
