@@ -178,7 +178,7 @@ impl Rewriter<'_> {
         if reordered {
             let call = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
             lets.push(Stmt::Expr { expr: call, semi: false });
-            *e = Expr { kind: ExprKind::Block(Block { stmts: lets, span }), span };
+            *e = Expr { kind: ExprKind::Block(Block { stmts: lets, span, slots: (0, 0) }), span };
         }
     }
 
@@ -189,6 +189,8 @@ impl Rewriter<'_> {
             | ExprKind::Bool(_)
             | ExprKind::Unit
             | ExprKind::Ident(_)
+            | ExprKind::Local(..)
+            | ExprKind::FnRef(..)
             | ExprKind::Path(..)
             | ExprKind::Continue => {}
             ExprKind::Str(segs) => {

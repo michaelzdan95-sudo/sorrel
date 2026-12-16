@@ -108,6 +108,39 @@ pub struct FnDecl {
     pub span: Span,
     /// Marked `#[test]`: run by `tarn test`, skipped otherwise.
     pub test: bool,
+    /// Set by `resolve`: how many variable slots a call needs.
+    pub nslots: u32,
+    /// Set by `resolve`: the `TypeKind` of each parameter's type, then of
+    /// the return type, so a call can check its values quickly.
+    pub kinds: Vec<TypeKind>,
+}
+
+/// A declared type, as far as a quick check at run time needs to know.
+/// (Parameters without a type, or code the type checker can't see into,
+/// can pass any value, so typed parameters are still checked when called.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeKind {
+    Int,
+    Str,
+    Bool,
+    Float,
+    /// Any other type: checked the slow way.
+    Other,
+}
+
+impl TypeKind {
+    pub fn of(t: &TypeExpr) -> TypeKind {
+        match t {
+            TypeExpr::Name(n, args, _) if args.is_empty() => match n.as_str() {
+                "int" => TypeKind::Int,
+                "str" => TypeKind::Str,
+                "bool" => TypeKind::Bool,
+                "float" => TypeKind::Float,
+                _ => TypeKind::Other,
+            },
+            _ => TypeKind::Other,
+        }
+    }
 }
 
 impl FnDecl {
@@ -193,9 +226,14 @@ pub struct TraitDecl {
 pub struct Block {
     pub stmts: Vec<Stmt>,
     pub span: Span,
+    /// Set by `resolve`: the variable slots this block declares, cleared
+    /// when it ends.
+    pub slots: (u32, u32),
 }
 
 #[derive(Debug, Clone)]
+// A plain one-byte tag: the interpreter matches on this constantly.
+#[repr(u8)]
 pub enum Stmt {
     Let {
         pat: Pattern,
@@ -287,7 +325,7 @@ pub struct Expr {
 pub enum StrSeg {
     Lit(String),
     /// `{x}`, or `{x:.2}` with a format spec.
-    Expr(Expr, Option<FmtSpec>),
+    Expr(Expr, Option<Box<FmtSpec>>),
 }
 
 /// The part after `:` in `"{x:>8.2}"`, as in Rust:
@@ -363,6 +401,10 @@ pub struct Closure {
     /// Names the body refers to; the closure captures copies of these.
     pub free: Vec<String>,
     pub span: Span,
+    /// Set by `resolve`: how many variable slots a call needs, and the
+    /// outside slots copied into the first slots when the closure is made.
+    pub nslots: u32,
+    pub captures: Vec<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -373,6 +415,8 @@ pub struct Arm {
 }
 
 #[derive(Debug, Clone)]
+// A plain one-byte tag: the interpreter matches on this constantly.
+#[repr(u8)]
 pub enum ExprKind {
     Int(i64),
     Float(f64),
@@ -380,6 +424,12 @@ pub enum ExprKind {
     Str(Vec<StrSeg>),
     Unit,
     Ident(String),
+    /// A local variable, found by `resolve`: its slot in the running
+    /// function's frame. (Before that, every name is an `Ident`.)
+    Local(u32, String),
+    /// A top-level function, found by `resolve`: a number for the
+    /// interpreter to find it by quickly, and its name.
+    FnRef(u32, String),
     /// `Type::member`, e.g. `Shape::Circle` or `Point::new`
     Path(String, String),
     List(Vec<Expr>),
@@ -459,10 +509,14 @@ pub struct Pattern {
 }
 
 #[derive(Debug, Clone)]
+// A plain one-byte tag: the interpreter matches on this constantly.
+#[repr(u8)]
 pub enum PatKind {
     Wild,
     /// A name to bind; the flag says whether the binding is `var`.
     Bind(String, bool),
+    /// A binding after `resolve`: the slot it stores into.
+    Slot(u32),
     Int(i64),
     Float(f64),
     Str(String),
@@ -491,7 +545,7 @@ impl Pattern {
     /// Does this pattern match every value (of the right shape)?
     pub fn irrefutable(&self) -> bool {
         match &self.kind {
-            PatKind::Wild | PatKind::Bind(..) => true,
+            PatKind::Wild | PatKind::Bind(..) | PatKind::Slot(_) => true,
             PatKind::Tuple(ps) => ps.iter().all(|p| p.irrefutable()),
             PatKind::Struct { fields, .. } => fields.iter().all(|(_, p)| p.irrefutable()),
             PatKind::Or(ps) => ps.iter().any(|p| p.irrefutable()),

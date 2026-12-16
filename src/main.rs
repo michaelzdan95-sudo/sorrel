@@ -261,6 +261,9 @@ fn repl() -> i32 {
             continue;
         }
         tarn::desugar::widen(&mut prog, widenings);
+        // The checker reads earlier entries' items before slots are given out.
+        let unresolved = prog.stmts.clone();
+        tarn::resolve::program(&mut prog, &mut it.top);
         match it.repl_eval(&prog) {
             Ok(v) => {
                 if !matches!(v, value::Value::Unit) {
@@ -272,7 +275,7 @@ fn repl() -> i32 {
                 report(&[runtime_diag(e, &src)], &src, use_color());
             }
         }
-        for s in &prog.stmts {
+        for s in &unresolved {
             match s {
                 ast::Stmt::Let { pat, mutable, .. } => {
                     let mut binds = Vec::new();

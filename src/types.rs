@@ -1139,7 +1139,7 @@ impl TypeChecker {
     /// the names it binds.
     fn pattern(&mut self, p: &Pattern, t: &Ty) {
         match &p.kind {
-            PatKind::Wild => {}
+            PatKind::Wild | PatKind::Slot(_) => {}
             PatKind::Bind(n, _) => self.declare(n, t.clone(), None),
             PatKind::Int(_) | PatKind::Range(..) => self.pattern_literal(p, t, Ty::Int),
             PatKind::Float(_) => self.pattern_literal(p, t, Ty::Float),
@@ -1413,7 +1413,7 @@ impl TypeChecker {
                 for s in segs {
                     if let StrSeg::Expr(x, spec) = s {
                         let t = self.expr(x, Use::Yes);
-                        if let Some(FmtSpec { precision: Some(p), debug: false, span, .. }) = spec {
+                        if let Some(FmtSpec { precision: Some(p), debug: false, span, .. }) = spec.as_deref() {
                             let r = self.resolve(&t);
                             if self.known(&r) && !matches!(r, Ty::Int | Ty::Float | Ty::Str) {
                                 let shown = self.show(&r);
@@ -1431,7 +1431,7 @@ impl TypeChecker {
                 }
                 Ty::Str
             }
-            ExprKind::Ident(n) => match self.lookup_var(n) {
+            ExprKind::Ident(n) | ExprKind::Local(_, n) | ExprKind::FnRef(_, n) => match self.lookup_var(n) {
                 Some(v) => v.ty.clone(),
                 None => self.global(n),
             },

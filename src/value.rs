@@ -27,13 +27,19 @@ pub struct EnumVal {
 }
 
 /// A map's entries in insertion order, plus a hash index so looking up a
-/// key doesn't have to compare it with every other key.
+/// key doesn't have to compare it with every other key. The index is an
+/// open-addressing table of entry positions, as in Python's `dict`.
 #[derive(Clone, Debug, Default)]
 pub struct MapVal {
     entries: Vec<(Value, Value)>,
-    /// Key hash to the positions of the entries with that hash.
-    index: HashMap<u64, Vec<usize>>,
+    /// Each entry's key hash, so growing the index doesn't rehash keys.
+    hashes: Vec<u64>,
+    /// Entry positions; `EMPTY` where there's none. Its length is zero or a
+    /// power of two, kept at least twice the number of entries.
+    index: Vec<u32>,
 }
+
+const EMPTY: u32 = u32::MAX;
 
 impl MapVal {
     pub fn from_entries(entries: impl IntoIterator<Item = (Value, Value)>) -> MapVal {
@@ -44,8 +50,31 @@ impl MapVal {
         m
     }
 
+    /// Where `k` is in the index: `Ok(entry)` if it's there, or
+    /// `Err(free index slot)`.
+    #[inline]
+    fn find(&self, k: &Value, hash: u64) -> Result<usize, usize> {
+        let mask = self.index.len() - 1;
+        let mut at = (hash as usize) & mask;
+        loop {
+            match self.index[at] {
+                EMPTY => return Err(at),
+                e => {
+                    let e = e as usize;
+                    if self.hashes[e] == hash && values_equal(&self.entries[e].0, k) {
+                        return Ok(e);
+                    }
+                }
+            }
+            at = (at + 1) & mask;
+        }
+    }
+
     pub fn position(&self, k: &Value) -> Option<usize> {
-        self.index.get(&key_hash(k))?.iter().copied().find(|&i| values_equal(&self.entries[i].0, k))
+        if self.entries.is_empty() {
+            return None;
+        }
+        self.find(k, key_hash(k)).ok()
     }
 
     pub fn get(&self, k: &Value) -> Option<&Value> {
@@ -58,22 +87,53 @@ impl MapVal {
 
     /// Set a key's value. Returns the old value, if the key was there.
     pub fn insert(&mut self, k: Value, v: Value) -> Option<Value> {
-        match self.position(&k) {
-            Some(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
-            None => {
-                self.index.entry(key_hash(&k)).or_default().push(self.entries.len());
-                self.entries.push((k, v));
-                None
+        let hash = key_hash(&k);
+        if !self.entries.is_empty() {
+            if let Ok(i) = self.find(&k, hash) {
+                return Some(std::mem::replace(&mut self.entries[i].1, v));
             }
+        }
+        self.push_new(k, v, hash);
+        None
+    }
+
+    /// Add a key that isn't in the map yet.
+    fn push_new(&mut self, k: Value, v: Value, hash: u64) {
+        if (self.entries.len() + 1) * 2 > self.index.len() {
+            self.grow();
+        }
+        let Err(slot) = self.find(&k, hash) else { unreachable!("the key is new") };
+        self.index[slot] = self.entries.len() as u32;
+        self.entries.push((k, v));
+        self.hashes.push(hash);
+    }
+
+    fn grow(&mut self) {
+        let size = (self.index.len() * 2).max(8);
+        self.rebuild_index(size);
+    }
+
+    fn rebuild_index(&mut self, size: usize) {
+        self.index.clear();
+        self.index.resize(size, EMPTY);
+        let mask = size - 1;
+        for (e, &h) in self.hashes.iter().enumerate() {
+            let mut at = (h as usize) & mask;
+            while self.index[at] != EMPTY {
+                at = (at + 1) & mask;
+            }
+            self.index[at] = e as u32;
         }
     }
 
     /// The value for `k`, adding `k` with `default` first if it's missing.
     pub fn entry(&mut self, k: &Value, default: Value) -> &mut Value {
-        let i = match self.position(k) {
+        let hash = key_hash(k);
+        let found = if self.entries.is_empty() { None } else { self.find(k, hash).ok() };
+        let i = match found {
             Some(i) => i,
             None => {
-                self.insert(k.clone(), default);
+                self.push_new(k.clone(), default, hash);
                 self.entries.len() - 1
             }
         };
@@ -83,16 +143,16 @@ impl MapVal {
     pub fn remove(&mut self, k: &Value) -> Option<Value> {
         let i = self.position(k)?;
         let (_, v) = self.entries.remove(i);
+        self.hashes.remove(i);
         // Entries after `i` moved down by one.
-        self.index.clear();
-        for (j, (k, _)) in self.entries.iter().enumerate() {
-            self.index.entry(key_hash(k)).or_default().push(j);
-        }
+        let size = self.index.len();
+        self.rebuild_index(size);
         Some(v)
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.hashes.clear();
         self.index.clear();
     }
 }
@@ -106,9 +166,11 @@ impl std::ops::Deref for MapVal {
 
 /// A hash that agrees with [`values_equal`]: equal values hash the same.
 fn key_hash(v: &Value) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = crate::fxhash::FxHasher::default();
     hash_value(v, &mut h);
-    h.finish()
+    // Mix the high bits down: the index uses the low bits.
+    let x = h.finish();
+    (x ^ (x >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ (x >> 32)
 }
 
 fn hash_value(v: &Value, h: &mut impl Hasher) {
@@ -138,6 +200,35 @@ fn hash_value(v: &Value, h: &mut impl Hasher) {
     }
 }
 
+type NameSet = std::collections::HashSet<Rc<str>, std::hash::BuildHasherDefault<crate::fxhash::FxHasher>>;
+
+thread_local! {
+    /// One shared copy of each type, variant and field name.
+    static NAMES: std::cell::RefCell<NameSet> = std::cell::RefCell::new(NameSet::default());
+    static COMMON: [Rc<str>; 6] = ["Option", "Some", "None", "Result", "Ok", "Err"].map(intern);
+}
+
+/// The shared copy of a name, so making a value doesn't allocate its type,
+/// variant and field names again each time.
+pub fn intern(name: &str) -> Rc<str> {
+    NAMES.with(|set| {
+        let mut set = set.borrow_mut();
+        match set.get(name) {
+            Some(n) => n.clone(),
+            None => {
+                let n: Rc<str> = Rc::from(name);
+                set.insert(n.clone());
+                n
+            }
+        }
+    })
+}
+
+/// `Option`, `Some`, `None`, `Result`, `Ok` and `Err`, which are made often.
+fn common(i: usize) -> Rc<str> {
+    COMMON.with(|c| c[i].clone())
+}
+
 type VariantFields = std::cell::RefCell<HashMap<(Rc<str>, Rc<str>), Rc<[String]>>>;
 
 thread_local! {
@@ -157,8 +248,15 @@ pub fn variant_fields(e: &EnumVal) -> Option<Rc<[String]>> {
 
 #[derive(Debug)]
 pub enum FuncVal {
-    User { decl: Rc<FnDecl>, owner: Option<Rc<str>> },
-    Closure { decl: Rc<Closure>, captured: Vec<(Rc<str>, Value)> },
+    User {
+        decl: Rc<FnDecl>,
+        owner: Option<Rc<str>>,
+    },
+    /// `captured` holds copies of the outside variables the closure uses.
+    Closure {
+        decl: Rc<Closure>,
+        captured: Vec<Value>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -179,7 +277,8 @@ pub enum Value {
     Func(Rc<FuncVal>),
     Builtin(&'static str),
     /// An enum variant used as a function, like `Some` in `xs.map(Some)`.
-    VariantCtor(Rc<str>, Rc<str>, usize),
+    /// (enum, variant, number of values it holds); boxed to keep `Value` small.
+    VariantCtor(Rc<(Rc<str>, Rc<str>, usize)>),
 }
 
 impl Value {
@@ -196,23 +295,27 @@ impl Value {
     }
 
     pub fn variant(enum_name: &str, variant: &str, payload: Vec<Value>) -> Value {
-        Value::Enum(Rc::new(EnumVal { enum_name: enum_name.into(), variant: variant.into(), payload }))
+        Value::Enum(Rc::new(EnumVal { enum_name: intern(enum_name), variant: intern(variant), payload }))
+    }
+
+    fn common_variant(enum_name: usize, variant: usize, payload: Vec<Value>) -> Value {
+        Value::Enum(Rc::new(EnumVal { enum_name: common(enum_name), variant: common(variant), payload }))
     }
 
     pub fn some(v: Value) -> Value {
-        Value::variant("Option", "Some", vec![v])
+        Value::common_variant(0, 1, vec![v])
     }
 
     pub fn none() -> Value {
-        Value::variant("Option", "None", vec![])
+        Value::common_variant(0, 2, vec![])
     }
 
     pub fn ok(v: Value) -> Value {
-        Value::variant("Result", "Ok", vec![v])
+        Value::common_variant(3, 4, vec![v])
     }
 
     pub fn err(v: Value) -> Value {
-        Value::variant("Result", "Err", vec![v])
+        Value::common_variant(3, 5, vec![v])
     }
 
     pub fn option(v: Option<Value>) -> Value {
@@ -387,8 +490,8 @@ impl Value {
             Value::Builtin(n) => {
                 let _ = write!(out, "<fn {n}>");
             }
-            Value::VariantCtor(_, v, _) => {
-                let _ = write!(out, "<fn {v}>");
+            Value::VariantCtor(c) => {
+                let _ = write!(out, "<fn {}>", c.1);
             }
         }
     }
@@ -459,5 +562,14 @@ pub fn compare(a: &Value, b: &Value) -> Option<Ordering> {
             Some(x.len().cmp(&y.len()))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod size {
+    /// Values are copied around constantly; keep them three words long.
+    #[test]
+    fn value_is_small() {
+        assert_eq!(std::mem::size_of::<super::Value>(), 24);
     }
 }

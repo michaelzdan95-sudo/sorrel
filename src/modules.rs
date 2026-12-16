@@ -52,7 +52,7 @@ pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block
     }
     let mut stmts = loader.items;
     stmts.extend(prog.stmts);
-    Ok((Block { stmts, span: prog.span }, loader.rules))
+    Ok((Block { stmts, span: prog.span, slots: (0, 0) }, loader.rules))
 }
 
 struct Loader<'a> {

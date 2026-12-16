@@ -922,7 +922,7 @@ impl Checker {
                     }
                 }
             }
-            ExprKind::Ident(n) => match self.resolve(n) {
+            ExprKind::Ident(n) | ExprKind::Local(_, n) | ExprKind::FnRef(_, n) => match self.resolve(n) {
                 Res::NotFound => self.undefined(n, e.span, Res::NotFound),
                 Res::TopLevelVar => self.undefined(n, e.span, Res::TopLevelVar),
                 Res::Global => {

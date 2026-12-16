@@ -13,12 +13,14 @@ pub mod check;
 pub mod desugar;
 pub mod diag;
 pub mod fmt;
+pub mod fxhash;
 pub mod interp;
 pub mod json;
 pub mod lexer;
 pub mod modules;
 pub mod output;
 pub mod parser;
+pub mod resolve;
 pub mod types;
 pub mod value;
 
@@ -180,12 +182,14 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
         }
         Mode::Test(filter) => {
             desugar::widen(&mut prog, widenings);
+            resolve::program(&mut prog, &mut resolve::TopLevel::default());
             return run_tests(&prog, src, &filter, color);
         }
         Mode::Run => {}
     }
     desugar::widen(&mut prog, widenings);
     let mut it = interp::Interp::new();
+    resolve::program(&mut prog, &mut it.top);
     it.program_args = args.to_vec();
     let result = it.run_program(&prog);
     output::flush();

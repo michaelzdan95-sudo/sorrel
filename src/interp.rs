@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::builtins;
 use crate::diag::{suggest, Span};
+use crate::fxhash::FxMap;
 use crate::value::*;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -70,19 +71,16 @@ pub fn was_were(n: usize) -> &'static str {
     }
 }
 
-struct Var {
-    name: Rc<str>,
-    value: Value,
-    mutable: bool,
-    captured: bool,
-}
-
-struct Frame {
-    scopes: Vec<Vec<Var>>,
-}
-
 struct EnumInfo {
     variants: Vec<(String, usize)>,
+}
+
+/// What making a struct value needs, worked out once per struct type.
+struct StructInfo {
+    decl: Rc<StructDecl>,
+    name: Rc<str>,
+    fields: Vec<Rc<str>>,
+    kinds: Vec<TypeKind>,
 }
 
 enum Seg {
@@ -91,28 +89,40 @@ enum Seg {
     Tuple(usize),
 }
 
-/// A location that can be assigned to: `root.field[index].0`
+/// A location that can be assigned to: `root.field[index].0`, where
+/// `root` is a local variable's slot.
 struct Place {
-    root: String,
+    root: u32,
     segs: Vec<Seg>,
 }
 
 pub struct Interp {
-    structs: HashMap<String, Rc<StructDecl>>,
-    enums: HashMap<String, EnumInfo>,
-    variant_owner: HashMap<String, Vec<String>>,
-    fns: HashMap<String, Rc<FnDecl>>,
-    methods: HashMap<String, HashMap<String, Rc<FnDecl>>>,
-    consts: HashMap<String, Value>,
+    structs: FxMap<String, Rc<StructDecl>>,
+    struct_info: FxMap<String, Rc<StructInfo>>,
+    enums: FxMap<String, EnumInfo>,
+    variant_owner: FxMap<String, Vec<String>>,
+    fns: FxMap<String, Rc<FnDecl>>,
+    methods: FxMap<String, FxMap<String, Rc<FnDecl>>>,
+    consts: FxMap<String, Value>,
     /// Declared payload types of user enum variants, by (enum, variant).
-    variant_types: HashMap<(String, String), Vec<TypeExpr>>,
+    variant_types: FxMap<(String, String), Vec<TypeExpr>>,
     /// Each enum's generic parameters and variant names, in order.
-    enum_decls: HashMap<String, Rc<EnumDecl>>,
-    traits: HashMap<String, Rc<TraitDecl>>,
+    enum_decls: FxMap<String, Rc<EnumDecl>>,
+    traits: FxMap<String, Rc<TraitDecl>>,
     /// The types that implement each trait.
-    trait_impls: HashMap<String, Vec<String>>,
-    frames: Vec<Frame>,
+    trait_impls: FxMap<String, Vec<String>>,
+    /// The variables of every running call, one frame after another.
+    /// `resolve` gave each local variable a slot; it lives at `base + slot`.
+    stack: Vec<Value>,
+    base: usize,
+    /// The top level's variables, kept between REPL entries.
+    pub top: crate::resolve::TopLevel,
     depth: usize,
+    /// Top-level functions by the number `resolve` gave them, filled in as
+    /// they're first called.
+    fn_cache: Vec<Option<Rc<FnDecl>>>,
+    /// Does any `impl` add methods to `int`, `float`, `str` or `bool`?
+    prim_methods: bool,
     /// Does any type define its own `to_str`? (If not, printing takes a
     /// faster path.)
     custom_to_str: bool,
@@ -129,19 +139,24 @@ impl Default for Interp {
 impl Interp {
     pub fn new() -> Interp {
         let mut it = Interp {
-            structs: HashMap::new(),
-            enums: HashMap::new(),
-            variant_owner: HashMap::new(),
-            fns: HashMap::new(),
-            methods: HashMap::new(),
-            consts: HashMap::new(),
-            variant_types: HashMap::new(),
-            enum_decls: HashMap::new(),
-            traits: HashMap::new(),
-            trait_impls: HashMap::new(),
-            frames: vec![Frame { scopes: vec![Vec::new()] }],
+            structs: FxMap::default(),
+            struct_info: FxMap::default(),
+            enums: FxMap::default(),
+            variant_owner: FxMap::default(),
+            fns: FxMap::default(),
+            methods: FxMap::default(),
+            consts: FxMap::default(),
+            variant_types: FxMap::default(),
+            enum_decls: FxMap::default(),
+            traits: FxMap::default(),
+            trait_impls: FxMap::default(),
+            stack: Vec::new(),
+            base: 0,
+            top: crate::resolve::TopLevel::default(),
             depth: 0,
+            fn_cache: Vec::new(),
             custom_to_str: false,
+            prim_methods: false,
             program_args: Vec::new(),
         };
         it.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
@@ -160,6 +175,8 @@ impl Interp {
     }
 
     fn register_items(&mut self, stmts: &[Stmt]) {
+        // A REPL entry can define a function again.
+        self.fn_cache.clear();
         for s in stmts {
             if let Stmt::Trait(t) = s {
                 self.traits.insert(t.name.clone(), t.clone());
@@ -172,6 +189,13 @@ impl Interp {
                 }
                 Stmt::Struct(d) => {
                     self.structs.insert(d.name.clone(), d.clone());
+                    let info = StructInfo {
+                        decl: d.clone(),
+                        name: intern(&d.name),
+                        fields: d.fields.iter().map(|f| intern(&f.name)).collect(),
+                        kinds: d.fields.iter().map(|f| f.ty.as_ref().map_or(TypeKind::Other, TypeKind::of)).collect(),
+                    };
+                    self.struct_info.insert(d.name.clone(), Rc::new(info));
                 }
                 Stmt::Enum(d) => {
                     self.enum_decls.insert(d.name.clone(), d.clone());
@@ -185,6 +209,9 @@ impl Interp {
                     }
                 }
                 Stmt::Impl(i) => {
+                    if matches!(i.type_name.as_str(), "int" | "float" | "str" | "bool") {
+                        self.prim_methods = true;
+                    }
                     let m = self.methods.entry(i.type_name.clone()).or_default();
                     for f in &i.methods {
                         m.insert(f.name.clone(), f.clone());
@@ -352,6 +379,7 @@ impl Interp {
     /// Run a whole program: top-level statements first, then `main()` if it exists.
     pub fn run_program(&mut self, prog: &Block) -> Result<(), RtError> {
         self.register_items(&prog.stmts);
+        self.make_top_room();
         for s in &prog.stmts {
             match self.exec_stmt(s) {
                 Ok(_) => {}
@@ -389,6 +417,7 @@ impl Interp {
     /// with an error or returns `Err(...)`.
     pub fn run_test(&mut self, prog: &Block, test: &Rc<FnDecl>) -> Result<(), RtError> {
         self.register_items(&prog.stmts);
+        self.make_top_room();
         for s in &prog.stmts {
             if let Stmt::Const { .. } = s {
                 self.exec_stmt(s).map_err(|c| into_error(c, prog.span))?;
@@ -410,6 +439,7 @@ impl Interp {
     /// Run one REPL entry, keeping variables from earlier entries.
     pub fn repl_eval(&mut self, prog: &Block) -> Result<Value, RtError> {
         self.register_items(&prog.stmts);
+        self.make_top_room();
         let mut last = Value::Unit;
         for s in &prog.stmts {
             match self.exec_stmt(s) {
@@ -423,50 +453,47 @@ impl Interp {
 
     /// The current value of a top-level variable (used by the REPL).
     pub fn var_value(&self, name: &str) -> Option<Value> {
-        self.find_var(name).map(|v| v.value.clone())
+        let v = self.stack.get(self.top.slot(name)? as usize)?;
+        (!matches!(v, Value::Unit)).then(|| v.clone())
     }
 
-    // ---------------------------------------------------------------- scopes
+    // ---------------------------------------------------------------- variables
 
-    fn frame(&self) -> &Frame {
-        self.frames.last().expect("no frame")
+    /// Make room for the top level's variables (more of them after each
+    /// REPL entry). Only called while no function is running.
+    fn make_top_room(&mut self) {
+        let n = self.top.nslots() as usize;
+        if self.stack.len() < n {
+            self.stack.resize(n, Value::Unit);
+        }
     }
 
-    fn frame_mut(&mut self) -> &mut Frame {
-        self.frames.last_mut().expect("no frame")
+    #[inline]
+    fn slot(&self, slot: u32) -> &Value {
+        &self.stack[self.base + slot as usize]
     }
 
-    fn push_scope(&mut self) {
-        self.frame_mut().scopes.push(Vec::new());
-    }
-
-    fn pop_scope(&mut self) {
-        self.frame_mut().scopes.pop();
-    }
-
-    fn declare(&mut self, name: &str, value: Value, mutable: bool) {
-        self.frame_mut().scopes.last_mut().expect("no scope").push(Var {
-            name: name.into(),
-            value,
-            mutable,
-            captured: false,
-        });
-    }
-
-    fn find_var(&self, name: &str) -> Option<&Var> {
-        self.frame().scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|v| &*v.name == name)
-    }
-
-    fn find_var_mut(&mut self, name: &str) -> Option<&mut Var> {
-        self.frame_mut().scopes.iter_mut().rev().flat_map(|s| s.iter_mut().rev()).find(|v| &*v.name == name)
+    #[inline]
+    fn slot_mut(&mut self, slot: u32) -> &mut Value {
+        let i = self.base + slot as usize;
+        &mut self.stack[i]
     }
 
     // ---------------------------------------------------------------- statements
 
     fn exec_block(&mut self, b: &Block) -> R<Value> {
-        self.push_scope();
+        if let [Stmt::Expr { expr, semi: false }] = b.stmts.as_slice() {
+            if b.slots.0 == b.slots.1 {
+                return self.operand(expr);
+            }
+        }
         let r = self.exec_stmts(&b.stmts);
-        self.pop_scope();
+        // Forget the block's variables, so nothing keeps their values alive
+        // (a shared value would be copied when it's next changed).
+        let (start, end) = b.slots;
+        for i in start..end {
+            *self.slot_mut(i) = Value::Unit;
+        }
         r
     }
 
@@ -480,31 +507,18 @@ impl Interp {
 
     fn exec_stmt(&mut self, s: &Stmt) -> R<Value> {
         match s {
-            Stmt::Expr { expr, semi } => {
-                let v = self.eval(expr)?;
-                Ok(if *semi { Value::Unit } else { v })
-            }
-            Stmt::Let { pat, mutable, ty, value, .. } => {
-                let mut v = self.eval(value)?;
-                if let Some(t) = ty {
-                    v = match self.conform(v, t) {
-                        Ok(v) => v,
-                        Err(v) => {
-                            return rt_err(
-                                format!("this should be `{t}`, but it's {} `{}`", v.type_name(), v.short()),
-                                value.span,
-                            )
-                        }
-                    };
-                }
-                if !self.match_pattern(pat, &v, *mutable)? {
-                    return rt_err_help(
-                        format!("the value `{}` doesn't fit this pattern", v.short()),
-                        pat.span,
-                        "use `match` or `if let` when a value might not have this shape",
-                    );
-                }
+            Stmt::Expr { expr, semi: false } => self.eval(expr),
+            Stmt::Expr { expr, semi: true } => {
+                self.eval(expr)?;
                 Ok(Value::Unit)
+            }
+            Stmt::Let { pat, ty, value, .. } => {
+                let v = self.operand(value)?;
+                if let (PatKind::Slot(slot), None) = (&pat.kind, ty) {
+                    *self.slot_mut(*slot) = v;
+                    return Ok(Value::Unit);
+                }
+                self.exec_let(pat, ty.as_ref(), value, v)
             }
             Stmt::Const { name, value, .. } => {
                 let v = self.eval(value)?;
@@ -521,15 +535,61 @@ impl Interp {
         }
     }
 
+    #[inline(never)]
+    fn exec_let(&mut self, pat: &Pattern, ty: Option<&TypeExpr>, value: &Expr, mut v: Value) -> R<Value> {
+        if let Some(t) = ty {
+            v = match self.conform(v, t) {
+                Ok(v) => v,
+                Err(v) => {
+                    return rt_err(
+                        format!("this should be `{t}`, but it's {} `{}`", v.type_name(), v.short()),
+                        value.span,
+                    )
+                }
+            };
+        }
+        if !self.match_pattern(pat, &v)? {
+            return rt_err_help(
+                format!("the value `{}` doesn't fit this pattern", v.short()),
+                pat.span,
+                "use `match` or `if let` when a value might not have this shape",
+            );
+        }
+        Ok(Value::Unit)
+    }
+
     fn exec_assign(&mut self, target: &Expr, op: Option<BinOp>, value: &Expr, span: Span) -> R<()> {
-        let v = self.eval(value)?;
+        let v = self.operand(value)?;
+        // A plain variable: `x = v` or `x += v`.
+        if let ExprKind::Local(slot, _) = target.kind {
+            let new = match op {
+                None => v,
+                Some(op) => {
+                    let old = self.slot(slot);
+                    if let (Value::Int(a), Value::Int(b)) = (old, &v) {
+                        if let Some(n) = int_op(op, *a, *b) {
+                            *self.slot_mut(slot) = n;
+                            return Ok(());
+                        }
+                    }
+                    let old = old.clone();
+                    self.binary(op, old, v, span)?
+                }
+            };
+            *self.slot_mut(slot) = new;
+            return Ok(());
+        }
+        self.assign_place(target, op, v, span)
+    }
+
+    #[inline(never)]
+    fn assign_place(&mut self, target: &Expr, op: Option<BinOp>, v: Value, span: Span) -> R<()> {
         let Some(place) = self.try_place(target)? else {
             if let ExprKind::Ident(n) = &target.kind {
                 return rt_err(format!("can't find a variable named `{n}`"), target.span);
             }
             return rt_err("can't assign to this", target.span);
         };
-        self.check_mutable(&place.root, "change", target.span)?;
         let new = match op {
             Some(op) => {
                 let old = self.read_place(&place, target.span)?;
@@ -541,40 +601,11 @@ impl Interp {
         Ok(())
     }
 
-    fn check_mutable(&self, root: &str, action: &str, span: Span) -> R<()> {
-        let Some(var) = self.find_var(root) else {
-            return rt_err(format!("can't find a variable named `{root}`"), span);
-        };
-        if var.captured {
-            return rt_err_help(
-                format!("can't {action} `{root}` inside a closure"),
-                span,
-                "closures get their own copy of outside variables, so a change wouldn't be seen outside. Return the new value from the closure instead, or use a `for` loop",
-            );
-        }
-        if var.mutable {
-            return Ok(());
-        }
-        if root == "self" {
-            rt_err_help(
-                format!("can't {action} `self` in a method that takes `self`"),
-                span,
-                "make the method take `var self` instead, so it's allowed to change `self`",
-            )
-        } else {
-            rt_err_help(
-                format!("can't {action} `{root}` because it was declared with `let`"),
-                span,
-                format!("declare it with `var {root} = ...` to allow changes"),
-            )
-        }
-    }
-
     // ---------------------------------------------------------------- places
 
     fn try_place(&mut self, e: &Expr) -> R<Option<Place>> {
         match &e.kind {
-            ExprKind::Ident(n) => Ok(self.find_var(n).map(|_| Place { root: n.clone(), segs: Vec::new() })),
+            ExprKind::Local(slot, _) => Ok(Some(Place { root: *slot, segs: Vec::new() })),
             ExprKind::Field(inner, f, _) => Ok(self.try_place(inner)?.map(|mut p| {
                 p.segs.push(Seg::Field(f.clone()));
                 p
@@ -596,10 +627,7 @@ impl Interp {
     }
 
     fn read_place(&self, p: &Place, span: Span) -> R<Value> {
-        let Some(var) = self.find_var(&p.root) else {
-            return rt_err(format!("can't find a variable named `{}`", p.root), span);
-        };
-        let mut cur = var.value.clone();
+        let mut cur = self.slot(p.root).clone();
         for seg in &p.segs {
             cur = match seg {
                 Seg::Field(f) => self.get_field(&cur, f, span)?,
@@ -611,10 +639,7 @@ impl Interp {
     }
 
     fn place_mut(&mut self, p: &Place, span: Span, insert: bool) -> R<&mut Value> {
-        let Some(var) = self.find_var_mut(&p.root) else {
-            return rt_err(format!("can't find a variable named `{}`", p.root), span);
-        };
-        let mut cur: &mut Value = &mut var.value;
+        let mut cur: &mut Value = self.slot_mut(p.root);
         let n = p.segs.len();
         for (i, seg) in p.segs.iter().enumerate() {
             let last = i + 1 == n;
@@ -665,6 +690,159 @@ impl Interp {
 
     pub fn eval(&mut self, e: &Expr) -> R<Value> {
         match &e.kind {
+            ExprKind::Local(slot, _) => Ok(self.slot(*slot).clone()),
+            ExprKind::Int(n) => Ok(Value::Int(*n)),
+            ExprKind::Binary(op, l, r) if !matches!(op, BinOp::And | BinOp::Or) => {
+                let lv = self.operand(l)?;
+                let rv = self.operand(r)?;
+                match (lv, rv) {
+                    (Value::Int(a), Value::Int(b)) => match int_op(*op, a, b) {
+                        Some(v) => Ok(v),
+                        None => self.binary(*op, Value::Int(a), Value::Int(b), e.span),
+                    },
+                    (Value::Float(a), Value::Float(b)) => match float_op(*op, a, b) {
+                        Some(v) => Ok(v),
+                        None => self.binary(*op, Value::Float(a), Value::Float(b), e.span),
+                    },
+                    (lv, rv) => self.binary(*op, lv, rv, e.span),
+                }
+            }
+            ExprKind::If { cond, then, els } => {
+                if self.eval_cond(cond, "if")? {
+                    self.exec_block(then)
+                } else if let Some(x) = els {
+                    match &x.kind {
+                        ExprKind::Block(b) => self.exec_block(b),
+                        _ => self.eval(x),
+                    }
+                } else {
+                    Ok(Value::Unit)
+                }
+            }
+            ExprKind::Call(callee, args) => self.eval_call(callee, args, e.span),
+            ExprKind::Method { recv, name, args, name_span } => self.eval_method(recv, name, args, e.span, *name_span),
+            ExprKind::Field(inner, name, fsp) => {
+                if let ExprKind::Local(slot, _) = inner.kind {
+                    if let Value::Struct(s) = self.slot(slot) {
+                        if let Some((_, x)) = s.fields.iter().find(|(n, _)| same_name(n, name)) {
+                            return Ok(x.clone());
+                        }
+                    }
+                }
+                let v = self.eval(inner)?;
+                self.get_field(&v, name, *fsp)
+            }
+            ExprKind::Index(inner, idx) => {
+                let i = if let (ExprKind::Local(slot, _), true) = (&inner.kind, simple(idx)) {
+                    // Index a variable without copying it first. (Only when
+                    // working out the index can't change the variable.)
+                    let slot = *slot;
+                    let i = self.eval(idx)?;
+                    if let (Value::List(l), Value::Int(n)) = (self.slot(slot), &i) {
+                        if let Some(x) = usize::try_from(*n).ok().and_then(|n| l.get(n)) {
+                            return Ok(x.clone());
+                        }
+                    }
+                    let v = self.slot(slot).clone();
+                    return self.index(&v, &i, e.span);
+                } else {
+                    let v = self.eval(inner)?;
+                    (v, self.eval(idx)?)
+                };
+                self.index(&i.0, &i.1, e.span)
+            }
+            ExprKind::Block(b) => self.exec_block(b),
+            ExprKind::While { cond, body } => {
+                while self.eval_cond(cond, "while")? {
+                    match self.exec_block(body) {
+                        Ok(_) | Err(Ctrl::Continue) => {}
+                        Err(Ctrl::Break(_)) => break,
+                        Err(other) => return Err(other),
+                    }
+                }
+                Ok(Value::Unit)
+            }
+            ExprKind::For { pat, iter, body } => self.eval_for(pat, iter, body),
+            ExprKind::Return(Some(x)) => {
+                let v = self.eval(x)?;
+                Err(Ctrl::Return(v))
+            }
+            ExprKind::Float(f) => Ok(Value::Float(*f)),
+            ExprKind::Bool(b) => Ok(Value::Bool(*b)),
+            _ => self.eval_cold(e),
+        }
+    }
+
+    /// The top-level function `resolve` numbered `id`.
+    #[inline]
+    fn fn_by_id(&mut self, id: u32, name: &str) -> Option<Rc<FnDecl>> {
+        let i = id as usize;
+        if let Some(Some(f)) = self.fn_cache.get(i) {
+            return Some(f.clone());
+        }
+        let f = self.fns.get(name)?.clone();
+        if self.fn_cache.len() <= i {
+            self.fn_cache.resize(i + 1, None);
+        }
+        self.fn_cache[i] = Some(f.clone());
+        Some(f)
+    }
+
+    /// `eval`, but reading variables and numbers without a call.
+    #[inline(always)]
+    fn operand(&mut self, e: &Expr) -> R<Value> {
+        match &e.kind {
+            ExprKind::Local(slot, _) => Ok(match self.slot(*slot) {
+                Value::Int(n) => Value::Int(*n),
+                v => v.clone(),
+            }),
+            ExprKind::Int(n) => Ok(Value::Int(*n)),
+            ExprKind::Call(callee, args) => self.eval_call(callee, args, e.span),
+            _ => self.eval(e),
+        }
+    }
+
+    fn eval_call(&mut self, callee: &Expr, args: &[Expr], span: Span) -> R<Value> {
+        match &callee.kind {
+            ExprKind::Path(t, m) => {
+                if let Some(v) = self.type_function(t, m, args, span)? {
+                    return Ok(v);
+                }
+            }
+            // Calling a top-level function by name: put the arguments
+            // straight into its frame.
+            ExprKind::FnRef(id, name) => {
+                if let Some(decl) = self.fn_by_id(*id, name) {
+                    if decl.params.len() == args.len() && decl.self_kind == SelfKind::None {
+                        let frame = self.stack.len();
+                        for a in args {
+                            match self.operand(a) {
+                                Ok(v) => self.stack.push(v),
+                                Err(e) => {
+                                    self.stack.truncate(frame);
+                                    return Err(e);
+                                }
+                            }
+                        }
+                        return self.call_frame(&decl, None, frame, span).map(|(v, _)| v);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let f = self.eval(callee)?;
+        let mut argv = Vec::with_capacity(args.len());
+        for a in args {
+            argv.push(self.eval(a)?);
+        }
+        self.call_value(f, argv, span)
+    }
+
+    /// The kinds of expression that `eval` doesn't handle itself. Kept out
+    /// of `eval` so that function stays small and quick to enter.
+    #[inline(never)]
+    fn eval_cold(&mut self, e: &Expr) -> R<Value> {
+        match &e.kind {
             ExprKind::Widen(x, t) => Ok(coerce(self.eval(x)?, t)),
             // Calls are put in order before running; see `desugar::widen`.
             ExprKind::Named(n, sp, _) => {
@@ -697,7 +875,8 @@ impl Interp {
                 }
                 Ok(Value::str(&s))
             }
-            ExprKind::Ident(name) => self.lookup(name, e.span),
+            ExprKind::Local(slot, _) => Ok(self.slot(*slot).clone()),
+            ExprKind::Ident(name) | ExprKind::FnRef(_, name) => self.lookup(name, e.span),
             ExprKind::Path(ty, member) => self.eval_path(ty, member, e.span),
             ExprKind::List(items) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -757,19 +936,7 @@ impl Interp {
                 let rv = self.eval(r)?;
                 self.binary(*op, lv, rv, e.span)
             }
-            ExprKind::Call(callee, args) => {
-                if let ExprKind::Path(t, m) = &callee.kind {
-                    if let Some(v) = self.type_function(t, m, args, e.span)? {
-                        return Ok(v);
-                    }
-                }
-                let f = self.eval(callee)?;
-                let mut argv = Vec::with_capacity(args.len());
-                for a in args {
-                    argv.push(self.eval(a)?);
-                }
-                self.call_value(f, argv, e.span)
-            }
+            ExprKind::Call(callee, args) => self.eval_call(callee, args, e.span),
             ExprKind::Method { recv, name, args, name_span } => self.eval_method(recv, name, args, e.span, *name_span),
             ExprKind::Field(inner, name, fsp) => {
                 let v = self.eval(inner)?;
@@ -795,20 +962,9 @@ impl Interp {
             }
             ExprKind::IfLet { pat, value, then, els } => {
                 let v = self.eval(value)?;
-                self.push_scope();
-                let matched = match self.match_pattern(pat, &v, false) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        self.pop_scope();
-                        return Err(e);
-                    }
-                };
-                if matched {
-                    let r = self.exec_block(then);
-                    self.pop_scope();
-                    r
+                if self.match_pattern(pat, &v)? {
+                    self.exec_block(then)
                 } else {
-                    self.pop_scope();
                     match els {
                         Some(x) => self.eval(x),
                         None => Ok(Value::Unit),
@@ -851,12 +1007,7 @@ impl Interp {
             ExprKind::Block(b) => self.exec_block(b),
             ExprKind::Match { subject, arms } => self.eval_match(subject, arms),
             ExprKind::Closure(c) => {
-                let mut captured = Vec::new();
-                for name in &c.free {
-                    if let Some(var) = self.find_var(name) {
-                        captured.push((var.name.clone(), var.value.clone()));
-                    }
-                }
+                let captured = c.captures.iter().map(|s| self.slot(*s).clone()).collect();
                 Ok(Value::Func(Rc::new(FuncVal::Closure { decl: c.clone(), captured })))
             }
             ExprKind::Range { start, end, inclusive } => {
@@ -908,21 +1059,46 @@ impl Interp {
         }
     }
 
+    #[inline]
     fn eval_cond(&mut self, e: &Expr, what: &str) -> R<bool> {
+        if let ExprKind::Binary(op @ (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne), l, r) =
+            &e.kind
+        {
+            let lv = self.operand(l)?;
+            let rv = self.operand(r)?;
+            if let (Value::Int(a), Value::Int(b)) = (&lv, &rv) {
+                return Ok(match op {
+                    BinOp::Lt => a < b,
+                    BinOp::Le => a <= b,
+                    BinOp::Gt => a > b,
+                    BinOp::Ge => a >= b,
+                    BinOp::Eq => a == b,
+                    _ => a != b,
+                });
+            }
+            return match self.binary(*op, lv, rv, e.span)? {
+                Value::Bool(b) => Ok(b),
+                v => self.cond_error(v, e, what),
+            };
+        }
         match self.eval(e)? {
             Value::Bool(b) => Ok(b),
-            v => rt_err_help(
-                format!("`{what}` needs `true` or `false`, but this is {} `{}`", v.type_name(), v.short()),
-                e.span,
-                "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`",
-            ),
+            v => self.cond_error(v, e, what),
         }
     }
 
+    #[inline(never)]
+    fn cond_error(&self, v: Value, e: &Expr, what: &str) -> R<bool> {
+        rt_err_help(
+            format!("`{what}` needs `true` or `false`, but this is {} `{}`", v.type_name(), v.short()),
+            e.span,
+            "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`",
+        )
+    }
+
+    /// A name that isn't a local variable: a function, constant, enum
+    /// variant or built-in.
     fn lookup(&self, name: &str, span: Span) -> R<Value> {
-        if let Some(v) = self.find_var(name) {
-            return Ok(v.value.clone());
-        }
         if let Some(f) = self.fns.get(name) {
             return Ok(Value::Func(Rc::new(FuncVal::User { decl: f.clone(), owner: None })));
         }
@@ -984,9 +1160,27 @@ impl Interp {
         base: Option<&Expr>,
         span: Span,
     ) -> R<Value> {
-        let Some(decl) = self.structs.get(name).cloned() else {
+        let Some(info) = self.struct_info.get(name).cloned() else {
             return rt_err(format!("can't find a struct named `{name}`"), span);
         };
+        let decl = &info.decl;
+        // Quick: every field given, in the declared order.
+        if base.is_none()
+            && fields.len() == decl.fields.len()
+            && fields.iter().zip(&decl.fields).all(|((f, _, _), d)| same_name(f, &d.name))
+        {
+            let mut vals = Vec::with_capacity(fields.len());
+            for (i, ((_, expr, _), f)) in fields.iter().zip(&decl.fields).enumerate() {
+                let mut v = self.operand(expr)?;
+                if let Some(t) = &f.ty {
+                    if !fits_quickly(info.kinds.get(i), &mut v) {
+                        v = self.conform_field(v, t, &f.name, name, expr.span)?;
+                    }
+                }
+                vals.push((info.fields[i].clone(), v));
+            }
+            return Ok(Value::Struct(Rc::new(StructVal { name: info.name.clone(), fields: vals })));
+        }
         // Fields run in the order written, then `..base`.
         let mut given: Vec<Option<(Value, Span)>> = vec![None; decl.fields.len()];
         for (fname, expr, fsp) in fields {
@@ -1015,36 +1209,55 @@ impl Interp {
                 },
             };
             let v = match &f.ty {
-                Some(t) => match self.conform(v, t) {
-                    Ok(v) => v,
-                    Err(v) => {
-                        return rt_err(
-                            format!(
-                                "field `{}` of `{name}` should be `{t}`, but got {} `{}`",
-                                f.name,
-                                v.type_name(),
-                                v.short()
-                            ),
-                            vspan,
-                        )
-                    }
-                },
+                Some(t) => self.conform_field(v, t, &f.name, name, vspan)?,
                 None => v,
             };
-            vals.push((Rc::from(f.name.as_str()), v));
+            vals.push((info.fields[i].clone(), v));
         }
-        Ok(Value::Struct(Rc::new(StructVal { name: name.into(), fields: vals })))
+        Ok(Value::Struct(Rc::new(StructVal { name: info.name.clone(), fields: vals })))
+    }
+
+    fn conform_field(&self, v: Value, t: &TypeExpr, field: &str, name: &str, span: Span) -> R<Value> {
+        match self.conform(v, t) {
+            Ok(v) => Ok(v),
+            Err(v) => rt_err(
+                format!("field `{field}` of `{name}` should be `{t}`, but got {} `{}`", v.type_name(), v.short()),
+                span,
+            ),
+        }
     }
 
     fn eval_for(&mut self, pat: &Pattern, iter: &Expr, body: &Block) -> R<Value> {
         let it = self.eval(iter)?;
-        let items: Box<dyn Iterator<Item = Value>> = match it {
-            Value::Range(a, b) => Box::new((a..b).map(Value::Int)),
-            Value::List(l) => Box::new((0..l.len()).map(move |i| l[i].clone())),
-            Value::Map(m) => Box::new((0..m.len()).map(move |i| Value::tuple(vec![m[i].0.clone(), m[i].1.clone()]))),
+        match it {
+            Value::Range(a, b) => {
+                for n in a..b {
+                    if !self.for_step(pat, Value::Int(n), body)? {
+                        break;
+                    }
+                }
+            }
+            Value::List(l) => {
+                for x in l.iter() {
+                    if !self.for_step(pat, x.clone(), body)? {
+                        break;
+                    }
+                }
+            }
+            Value::Map(m) => {
+                for (k, v) in m.iter() {
+                    if !self.for_step(pat, Value::tuple(vec![k.clone(), v.clone()]), body)? {
+                        break;
+                    }
+                }
+            }
             Value::Str(s) => {
-                let chars: Vec<Value> = s.chars().map(|c| Value::str(&c.to_string())).collect();
-                Box::new(chars.into_iter())
+                let mut buf = [0u8; 4];
+                for c in s.chars() {
+                    if !self.for_step(pat, Value::str(c.encode_utf8(&mut buf)), body)? {
+                        break;
+                    }
+                }
             }
             Value::Int(n) => {
                 return rt_err_help(
@@ -1054,31 +1267,29 @@ impl Interp {
                 )
             }
             other => return rt_err(format!("can't loop over a `{}` value", other.type_name()), iter.span),
-        };
-        for item in items {
-            self.push_scope();
-            let r = match self.match_pattern(pat, &item, false) {
-                Ok(true) => self.exec_block(body),
-                Ok(false) => rt_err(format!("the value `{}` doesn't fit this pattern", item.short()), pat.span),
-                Err(e) => Err(e),
-            };
-            self.pop_scope();
-            match r {
-                Ok(_) | Err(Ctrl::Continue) => {}
-                Err(Ctrl::Break(_)) => break,
-                Err(e) => return Err(e),
-            }
         }
         Ok(Value::Unit)
+    }
+
+    /// One pass of a `for` loop. `false` means stop (`break`).
+    #[inline]
+    fn for_step(&mut self, pat: &Pattern, item: Value, body: &Block) -> R<bool> {
+        if let PatKind::Slot(slot) = pat.kind {
+            *self.slot_mut(slot) = item;
+        } else if !self.match_pattern(pat, &item)? {
+            return rt_err(format!("the value `{}` doesn't fit this pattern", item.short()), pat.span);
+        }
+        match self.exec_block(body) {
+            Ok(_) | Err(Ctrl::Continue) => Ok(true),
+            Err(Ctrl::Break(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     fn eval_match(&mut self, subject: &Expr, arms: &[Arm]) -> R<Value> {
         let v = self.eval(subject)?;
         for arm in arms {
-            self.push_scope();
-            let r = self.try_arm(arm, &v);
-            self.pop_scope();
-            if let Some(out) = r? {
+            if let Some(out) = self.try_arm(arm, &v)? {
                 return Ok(out);
             }
         }
@@ -1090,7 +1301,7 @@ impl Interp {
     }
 
     fn try_arm(&mut self, arm: &Arm, v: &Value) -> R<Option<Value>> {
-        if !self.match_pattern(&arm.pat, v, false)? {
+        if !self.match_pattern(&arm.pat, v)? {
             return Ok(None);
         }
         if let Some(g) = &arm.guard {
@@ -1101,12 +1312,15 @@ impl Interp {
         Ok(Some(self.eval(&arm.body)?))
     }
 
-    fn match_pattern(&mut self, p: &Pattern, v: &Value, mutable: bool) -> R<bool> {
+    fn match_pattern(&mut self, p: &Pattern, v: &Value) -> R<bool> {
         Ok(match (&p.kind, v) {
             (PatKind::Wild, _) => true,
-            (PatKind::Bind(name, m), _) => {
-                self.declare(name, v.clone(), *m || mutable);
+            (PatKind::Slot(slot), _) => {
+                *self.slot_mut(*slot) = v.clone();
                 true
+            }
+            (PatKind::Bind(name, _), _) => {
+                return rt_err(format!("internal error: `{name}` wasn't given a slot before running"), p.span)
             }
             (PatKind::Int(n), Value::Int(x)) => n == x,
             (PatKind::Int(n), Value::Float(x)) => (*n as f64) == *x,
@@ -1121,7 +1335,7 @@ impl Interp {
                     return Ok(false);
                 }
                 for (p, x) in ps.iter().zip(items.iter()) {
-                    if !self.match_pattern(p, x, mutable)? {
+                    if !self.match_pattern(p, x)? {
                         return Ok(false);
                     }
                 }
@@ -1151,7 +1365,7 @@ impl Interp {
                     );
                 }
                 for (p, x) in args.iter().zip(e.payload.iter()) {
-                    if !self.match_pattern(p, x, mutable)? {
+                    if !self.match_pattern(p, x)? {
                         return Ok(false);
                     }
                 }
@@ -1165,7 +1379,7 @@ impl Interp {
                     let Some((_, x)) = s.fields.iter().find(|(n, _)| &**n == f.as_str()) else {
                         return rt_err(format!("`{name}` has no field `{f}`"), p.span);
                     };
-                    if !self.match_pattern(p, x, mutable)? {
+                    if !self.match_pattern(p, x)? {
                         return Ok(false);
                     }
                 }
@@ -1173,7 +1387,7 @@ impl Interp {
             }
             (PatKind::Or(alts), _) => {
                 for a in alts {
-                    if self.match_pattern(a, v, mutable)? {
+                    if self.match_pattern(a, v)? {
                         return Ok(true);
                     }
                 }
@@ -1269,7 +1483,7 @@ impl Interp {
     fn get_field(&self, v: &Value, name: &str, span: Span) -> R<Value> {
         match v {
             Value::Struct(s) => {
-                if let Some((_, x)) = s.fields.iter().find(|(n, _)| &**n == name) {
+                if let Some((_, x)) = s.fields.iter().find(|(n, _)| same_name(n, name)) {
                     return Ok(x.clone());
                 }
                 let names: Vec<&str> = s.fields.iter().map(|(n, _)| &**n).collect();
@@ -1329,7 +1543,8 @@ impl Interp {
     pub fn call_value(&mut self, f: Value, args: Vec<Value>, span: Span) -> R<Value> {
         match f {
             Value::Builtin(name) => builtins::call_fn(self, name, args, span),
-            Value::VariantCtor(en, vn, arity) => {
+            Value::VariantCtor(c) => {
+                let (en, vn, arity) = (*c).clone();
                 if args.len() != arity {
                     return rt_err(
                         format!(
@@ -1375,16 +1590,35 @@ impl Interp {
         }
     }
 
-    fn enter(&mut self, span: Span) -> R<()> {
+    /// Run `body` in the frame starting at `frame`, which already holds the
+    /// arguments; makes room for the call's other variables first. The
+    /// caller removes the frame afterwards. The outer `Err` is only for
+    /// too much recursion; the inner result is the body's.
+    fn run_frame(
+        &mut self,
+        frame: usize,
+        nslots: u32,
+        span: Span,
+        body: impl FnOnce(&mut Self) -> R<Value>,
+    ) -> R<R<Value>> {
         if self.depth >= MAX_DEPTH {
+            self.stack.truncate(frame);
             return rt_err_help(
                 format!("too much recursion (more than {MAX_DEPTH} nested calls)"),
                 span,
                 "check that your recursive function has a base case that stops it",
             );
         }
+        let need = frame + nslots as usize;
+        if self.stack.len() < need {
+            self.stack.resize(need, Value::Unit);
+        }
         self.depth += 1;
-        Ok(())
+        let outer = std::mem::replace(&mut self.base, frame);
+        let r = body(self);
+        self.base = outer;
+        self.depth -= 1;
+        Ok(r)
     }
 
     /// Call a user-defined function. Returns the result and, for `var self`
@@ -1397,15 +1631,11 @@ impl Interp {
         mut args: Vec<Value>,
         span: Span,
     ) -> R<(Value, Option<Value>)> {
-        let qual = match &owner {
-            Some(o) => format!("{o}::{}", decl.name),
-            None => decl.name.clone(),
-        };
         let mut self_val = self_val;
         if decl.self_kind != SelfKind::None && self_val.is_none() {
             if args.is_empty() {
                 return rt_err_help(
-                    format!("`{qual}` is a method, so it needs a value to work on"),
+                    format!("`{}` is a method, so it needs a value to work on", qual_name(decl, owner.as_ref())),
                     span,
                     format!("call it with a dot: `value.{}(...)`", decl.name),
                 );
@@ -1415,7 +1645,8 @@ impl Interp {
         if args.len() != decl.params.len() {
             return rt_err_help(
                 format!(
-                    "`{qual}` takes {} argument{} but {} {} given",
+                    "`{}` takes {} argument{} but {} {} given",
+                    qual_name(decl, owner.as_ref()),
                     decl.params.len(),
                     plural(decl.params.len()),
                     args.len(),
@@ -1425,56 +1656,69 @@ impl Interp {
                 format!("the signature is `{}`", decl.signature()),
             );
         }
-        let mut scope = Vec::with_capacity(args.len() + 1);
+        // The new frame starts with `self` and the arguments, in the slots
+        // `resolve` gave them.
+        let frame = self.stack.len();
         if let Some(sv) = self_val {
-            scope.push(Var {
-                name: "self".into(),
-                value: sv,
-                mutable: decl.self_kind == SelfKind::Var,
-                captured: false,
-            });
+            self.stack.push(sv);
         }
-        for (p, a) in decl.params.iter().zip(args) {
-            let a = match &p.ty {
-                Some(t) => match self.conform(a, t) {
-                    Ok(v) => v,
-                    Err(a) => {
-                        return rt_err(
-                            format!(
-                                "`{qual}` expects `{}` to be `{t}`, but got {} `{}`",
-                                p.name,
-                                a.type_name(),
-                                a.short()
-                            ),
-                            span,
-                        )
-                    }
-                },
-                None => a,
-            };
-            scope.push(Var { name: p.name.as_str().into(), value: a, mutable: p.mutable, captured: false });
+        self.stack.extend(args);
+        self.call_frame(decl, owner.as_ref(), frame, span)
+    }
+
+    /// Run `decl` with `self` (for a method) and the arguments already on the
+    /// stack from `frame` on. Removes the frame afterwards.
+    fn call_frame(
+        &mut self,
+        decl: &Rc<FnDecl>,
+        owner: Option<&Rc<str>>,
+        frame: usize,
+        span: Span,
+    ) -> R<(Value, Option<Value>)> {
+        let first = frame + usize::from(decl.self_kind != SelfKind::None);
+        for (i, p) in decl.params.iter().enumerate() {
+            let Some(t) = &p.ty else { continue };
+            if fits_quickly(decl.kinds.get(i), &mut self.stack[first + i]) {
+                continue;
+            }
+            let a = std::mem::replace(&mut self.stack[first + i], Value::Unit);
+            match self.conform(a, t) {
+                Ok(v) => self.stack[first + i] = v,
+                Err(a) => {
+                    self.stack.truncate(frame);
+                    return rt_err(
+                        format!(
+                            "`{}` expects `{}` to be `{t}`, but got {} `{}`",
+                            qual_name(decl, owner),
+                            p.name,
+                            a.type_name(),
+                            a.short()
+                        ),
+                        span,
+                    );
+                }
+            }
         }
-        self.enter(span)?;
-        self.frames.push(Frame { scopes: vec![scope] });
-        let r = self.exec_block(&decl.body);
-        let frame = self.frames.pop().expect("frame");
-        self.depth -= 1;
-        let final_self = if decl.self_kind == SelfKind::Var {
-            frame.scopes.into_iter().next().and_then(|s| s.into_iter().find(|v| &*v.name == "self")).map(|v| v.value)
+        let r = self.run_frame(frame, decl.nslots, span, |it| it.exec_block(&decl.body));
+        let final_self = if decl.self_kind == SelfKind::Var && self.stack.len() > frame {
+            Some(std::mem::replace(&mut self.stack[frame], Value::Unit))
         } else {
             None
         };
-        let v = match r {
+        self.stack.truncate(frame);
+        let v = match r? {
             Ok(v) | Err(Ctrl::Return(v)) => v,
             Err(Ctrl::Error(mut e)) => {
-                e.trace.push((qual, span));
+                e.trace.push((qual_name(decl, owner), span));
                 return Err(Ctrl::Error(e));
             }
             Err(Ctrl::Break(_)) | Err(Ctrl::Continue) => {
                 return rt_err("`break` or `continue` used outside of a loop", span)
             }
         };
+        let mut v = v;
         let v = match &decl.ret {
+            Some(_) if fits_quickly(decl.kinds.get(decl.params.len()), &mut v) => v,
             Some(t) => match self.conform(v, t) {
                 Ok(v) => v,
                 Err(v) => {
@@ -1484,7 +1728,12 @@ impl Interp {
                         "change what the function returns, or change its declared return type"
                     };
                     return rt_err_help(
-                        format!("`{qual}` should return `{t}`, but it returned {} `{}`", v.type_name(), v.short()),
+                        format!(
+                            "`{}` should return `{t}`, but it returned {} `{}`",
+                            qual_name(decl, owner),
+                            v.type_name(),
+                            v.short()
+                        ),
                         decl.span,
                         help,
                     );
@@ -1495,13 +1744,7 @@ impl Interp {
         Ok((v, final_self))
     }
 
-    fn call_closure(
-        &mut self,
-        decl: &Rc<Closure>,
-        captured: &[(Rc<str>, Value)],
-        args: Vec<Value>,
-        span: Span,
-    ) -> R<Value> {
+    fn call_closure(&mut self, decl: &Rc<Closure>, captured: &[Value], args: Vec<Value>, span: Span) -> R<Value> {
         if args.len() != decl.params.len() {
             return rt_err(
                 format!(
@@ -1514,15 +1757,14 @@ impl Interp {
                 span,
             );
         }
-        let mut scope: Vec<Var> = captured
-            .iter()
-            .map(|(n, v)| Var { name: n.clone(), value: v.clone(), mutable: false, captured: true })
-            .collect();
+        let frame = self.stack.len();
+        self.stack.extend(captured.iter().cloned());
         for (p, a) in decl.params.iter().zip(args) {
             let a = match &p.ty {
                 Some(t) => match self.conform(a, t) {
                     Ok(v) => v,
                     Err(a) => {
+                        self.stack.truncate(frame);
                         return rt_err(
                             format!(
                                 "this closure expects `{}` to be `{t}`, but got {} `{}`",
@@ -1531,19 +1773,16 @@ impl Interp {
                                 a.short()
                             ),
                             span,
-                        )
+                        );
                     }
                 },
                 None => a,
             };
-            scope.push(Var { name: p.name.as_str().into(), value: a, mutable: p.mutable, captured: false });
+            self.stack.push(a);
         }
-        self.enter(span)?;
-        self.frames.push(Frame { scopes: vec![scope] });
-        let r = self.eval(&decl.body);
-        self.frames.pop();
-        self.depth -= 1;
-        match r {
+        let r = self.run_frame(frame, decl.nslots, span, |it| it.eval(&decl.body));
+        self.stack.truncate(frame);
+        match r? {
             Ok(v) | Err(Ctrl::Return(v)) => Ok(match &decl.ret {
                 Some(t) => coerce(v, t),
                 None => v,
@@ -1556,11 +1795,80 @@ impl Interp {
         }
     }
 
+    /// A method from an `impl` block for a struct or enum value: its type
+    /// name and declaration.
+    #[inline]
+    fn user_method(&self, recv: &Value, name: &str) -> Option<(Rc<str>, Rc<FnDecl>)> {
+        let t = match recv {
+            Value::Struct(s) => &s.name,
+            Value::Enum(e) if !matches!(&*e.enum_name, "Option" | "Result") => &e.enum_name,
+            _ => return None,
+        };
+        let decl = self.methods.get(&**t)?.get(name)?;
+        Some((t.clone(), decl.clone()))
+    }
+
+    /// Call a method that takes `self`, putting `self` and the arguments
+    /// straight into its frame.
+    fn call_method_quick(
+        &mut self,
+        t: &Rc<str>,
+        decl: &Rc<FnDecl>,
+        recv: Value,
+        args: &[Expr],
+        span: Span,
+    ) -> R<Value> {
+        if decl.params.len() != args.len() {
+            let mut argv = Vec::with_capacity(args.len());
+            for a in args {
+                argv.push(self.eval(a)?);
+            }
+            return self.call_user(decl, Some(t.clone()), Some(recv), argv, span).map(|r| r.0);
+        }
+        let frame = self.stack.len();
+        self.stack.push(recv);
+        for a in args {
+            match self.operand(a) {
+                Ok(v) => self.stack.push(v),
+                Err(e) => {
+                    self.stack.truncate(frame);
+                    return Err(e);
+                }
+            }
+        }
+        self.call_frame(decl, Some(t), frame, span).map(|r| r.0)
+    }
+
     fn eval_method(&mut self, recv_e: &Expr, name: &str, args: &[Expr], span: Span, name_span: Span) -> R<Value> {
-        let place = self.try_place(recv_e)?;
-        let recv = match &place {
-            Some(p) => self.read_place(p, recv_e.span)?,
-            None => self.eval(recv_e)?,
+        // Quick: a method that takes `self` (not `var self`), on a variable
+        // or a value that isn't stored anywhere.
+        let placeable = matches!(
+            recv_e.kind,
+            ExprKind::Local(..) | ExprKind::Field(..) | ExprKind::TupleIndex(..) | ExprKind::Index(..)
+        );
+        let (place, recv) = if let ExprKind::Local(slot, _) = recv_e.kind {
+            if let Some((t, decl)) = self.user_method(self.slot(slot), name) {
+                if decl.self_kind == SelfKind::Imm {
+                    let recv = self.slot(slot).clone();
+                    return self.call_method_quick(&t, &decl, recv, args, span);
+                }
+            }
+            (Some(Place { root: slot, segs: Vec::new() }), self.slot(slot).clone())
+        } else if !placeable {
+            let recv = self.eval(recv_e)?;
+            if let Some((t, decl)) = self.user_method(&recv, name) {
+                if decl.self_kind == SelfKind::Imm {
+                    return self.call_method_quick(&t, &decl, recv, args, span);
+                }
+            }
+            (None, recv)
+        } else {
+            let place = self.try_place(recv_e)?;
+            let recv = match &place {
+                Some(p) => self.read_place(p, recv_e.span)?,
+                None => self.eval(recv_e)?,
+            };
+            (place, recv)
         };
         let mut argv = Vec::with_capacity(args.len());
         for a in args {
@@ -1569,6 +1877,7 @@ impl Interp {
 
         // Trait methods implemented for a built-in type: `impl Describe for int`.
         let prim = match &recv {
+            _ if !self.prim_methods => None,
             Value::Int(_) => Some("int"),
             Value::Float(_) => Some("float"),
             Value::Str(_) => Some("str"),
@@ -1614,7 +1923,6 @@ impl Interp {
                     SelfKind::Imm => self.call_user(&decl, Some(t.clone()), Some(recv), argv, span).map(|r| r.0),
                     SelfKind::Var => match place {
                         Some(p) => {
-                            self.check_mutable(&p.root, &format!("call `.{name}()` on"), recv_e.span)?;
                             drop(recv);
                             // Move the value out while the method runs so it isn't shared
                             // (and therefore isn't copied when changed).
@@ -1657,7 +1965,6 @@ impl Interp {
         if builtins::is_mutating(&recv, name) {
             return match place {
                 Some(p) => {
-                    self.check_mutable(&p.root, &format!("call `.{name}()` on"), recv_e.span)?;
                     drop(recv);
                     let mut taken = std::mem::replace(self.place_mut(&p, recv_e.span, false)?, Value::Unit);
                     let r = builtins::call_method_mut(self, &mut taken, name, argv, span, name_span);
@@ -1690,16 +1997,11 @@ impl Interp {
                 "bool" => matches!(v, Value::Bool(_)),
                 "str" => matches!(v, Value::Str(_)),
                 "Range" => matches!(v, Value::Range(..)),
-                "List" => match v {
-                    Value::List(l) => args.first().is_none_or(|et| l.iter().all(|x| self.type_ok(x, et))),
-                    _ => false,
-                },
-                "Map" => match v {
-                    Value::Map(m) => {
-                        args.len() != 2 || m.iter().all(|(k, x)| self.type_ok(k, &args[0]) && self.type_ok(x, &args[1]))
-                    }
-                    _ => false,
-                },
+                // Only the outside: the type checker already checked the items,
+                // and looking at each one would make passing a long list to a
+                // function slow.
+                "List" => matches!(v, Value::List(_)),
+                "Map" => matches!(v, Value::Map(_)),
                 "Option" => match v {
                     Value::Enum(e) if &*e.enum_name == "Option" => match (args.first(), e.payload.first()) {
                         (Some(t), Some(x)) => self.type_ok(x, t),
@@ -1743,11 +2045,32 @@ impl Interp {
 
     /// Check a value against a type, converting `int` to `float` where a
     /// float is expected. Returns the value back as `Err` if it doesn't fit.
+    ///
+    /// Lists and maps aren't looked into: the type checker checked their
+    /// items, and put in the conversions they need (`ExprKind::Widen`).
+    #[inline]
     fn conform(&self, v: Value, t: &TypeExpr) -> Result<Value, Value> {
+        if let TypeExpr::Name(n, args, _) = t {
+            if args.is_empty() {
+                match (n.as_str(), &v) {
+                    ("int", Value::Int(_))
+                    | ("str", Value::Str(_))
+                    | ("bool", Value::Bool(_))
+                    | ("float", Value::Float(_)) => return Ok(v),
+                    ("float", Value::Int(i)) => return Ok(Value::Float(*i as f64)),
+                    _ => {}
+                }
+            }
+        }
+        self.conform_slow(v, t)
+    }
+
+    #[inline(never)]
+    fn conform_slow(&self, v: Value, t: &TypeExpr) -> Result<Value, Value> {
         if !self.type_ok(&v, t) {
             return Err(v);
         }
-        Ok(if mentions_float(t) { coerce(v, t) } else { v })
+        Ok(if mentions_float(t) { coerce_shallow(v, t) } else { v })
     }
 }
 
@@ -1759,14 +2082,106 @@ fn mentions_float(t: &TypeExpr) -> bool {
     }
 }
 
+/// Does `v` fit a parameter or return type of this kind? Converts an int
+/// for a `float`. `false` means "check it the slow way", not "it doesn't fit".
+#[inline]
+fn fits_quickly(kind: Option<&TypeKind>, v: &mut Value) -> bool {
+    match (kind, &*v) {
+        (Some(TypeKind::Int), Value::Int(_))
+        | (Some(TypeKind::Str), Value::Str(_))
+        | (Some(TypeKind::Bool), Value::Bool(_))
+        | (Some(TypeKind::Float), Value::Float(_)) => true,
+        (Some(TypeKind::Float), Value::Int(n)) => {
+            *v = Value::Float(*n as f64);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `a == b` for short names, without calling `memcmp`.
+#[inline]
+fn same_name(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    if a.len() > 16 {
+        return a == b;
+    }
+    a.iter().zip(b).all(|(x, y)| x == y)
+}
+
+/// A function's name as error messages show it: `area` or `Shape::area`.
+fn qual_name(decl: &FnDecl, owner: Option<&Rc<str>>) -> String {
+    match owner {
+        Some(o) => format!("{o}::{}", decl.name),
+        None => decl.name.clone(),
+    }
+}
+
+/// An expression that can't change any variable: a variable, a number, or
+/// arithmetic on those.
+fn simple(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Local(..) | ExprKind::Int(_) => true,
+        ExprKind::Binary(_, a, b) => simple(a) && simple(b),
+        _ => false,
+    }
+}
+
+/// `a op b` for two ints, or `None` if it's an error (overflow, division by
+/// zero), which `Interp::binary` then reports.
+#[inline]
+fn int_op(op: BinOp, a: i64, b: i64) -> Option<Value> {
+    Some(match op {
+        BinOp::Add => Value::Int(a.checked_add(b)?),
+        BinOp::Sub => Value::Int(a.checked_sub(b)?),
+        BinOp::Mul => Value::Int(a.checked_mul(b)?),
+        BinOp::Div => Value::Int(a.checked_div(b)?),
+        BinOp::Rem => Value::Int(a.checked_rem(b)?),
+        BinOp::Eq => Value::Bool(a == b),
+        BinOp::Ne => Value::Bool(a != b),
+        BinOp::Lt => Value::Bool(a < b),
+        BinOp::Le => Value::Bool(a <= b),
+        BinOp::Gt => Value::Bool(a > b),
+        BinOp::Ge => Value::Bool(a >= b),
+        BinOp::And | BinOp::Or => return None,
+    })
+}
+
+/// Float arithmetic, which never fails. (Comparisons go through
+/// `Interp::binary`, which handles NaN.)
+#[inline]
+fn float_op(op: BinOp, a: f64, b: f64) -> Option<Value> {
+    Some(Value::Float(match op {
+        BinOp::Add => a + b,
+        BinOp::Sub => a - b,
+        BinOp::Mul => a * b,
+        BinOp::Div => a / b,
+        BinOp::Rem => a % b,
+        _ => return None,
+    }))
+}
+
 /// Turn ints into floats wherever the type asks for a float.
 fn coerce(v: Value, t: &TypeExpr) -> Value {
+    coerce_in(v, t, true)
+}
+
+/// Like `coerce`, but leaves the items of lists and maps alone.
+fn coerce_shallow(v: Value, t: &TypeExpr) -> Value {
+    coerce_in(v, t, false)
+}
+
+fn coerce_in(v: Value, t: &TypeExpr, deep: bool) -> Value {
+    let coerce = |v: Value, t: &TypeExpr| coerce_in(v, t, deep);
     match (t, v) {
         (TypeExpr::Name(n, _, _), Value::Int(i)) if n == "float" => Value::Float(i as f64),
-        (TypeExpr::Name(n, args, _), Value::List(l)) if n == "List" && args.len() == 1 => {
+        (TypeExpr::Name(n, args, _), Value::List(l)) if deep && n == "List" && args.len() == 1 => {
             Value::list(l.iter().map(|x| coerce(x.clone(), &args[0])).collect())
         }
-        (TypeExpr::Name(n, args, _), Value::Map(m)) if n == "Map" && args.len() == 2 => Value::Map(Rc::new(
+        (TypeExpr::Name(n, args, _), Value::Map(m)) if deep && n == "Map" && args.len() == 2 => Value::Map(Rc::new(
             MapVal::from_entries(m.iter().map(|(k, x)| (coerce(k.clone(), &args[0]), coerce(x.clone(), &args[1])))),
         )),
         (TypeExpr::Name(n, args, _), Value::Enum(e)) if (n == "Option" || n == "Result") && !e.payload.is_empty() => {
@@ -1803,7 +2218,7 @@ fn variant_value(enum_name: &str, variant: &str, arity: usize) -> Value {
     if arity == 0 {
         Value::variant(enum_name, variant, Vec::new())
     } else {
-        Value::VariantCtor(enum_name.into(), variant.into(), arity)
+        Value::VariantCtor(Rc::new((intern(enum_name), intern(variant), arity)))
     }
 }
 
@@ -2028,9 +2443,9 @@ impl Interp {
                 (None, Some(TypeExpr::Name(t, _, _))) if t == "Option" => Value::variant("Option", "None", Vec::new()),
                 (None, _) => return Err(format!("`{path}` is missing the field \"{}\"", f.name)),
             };
-            fields.push((Rc::from(f.name.as_str()), v));
+            fields.push((intern(&f.name), v));
         }
-        Ok(Value::Struct(Rc::new(StructVal { name: n.into(), fields })))
+        Ok(Value::Struct(Rc::new(StructVal { name: intern(n), fields })))
     }
 
     fn decode_enum(

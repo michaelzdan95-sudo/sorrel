@@ -32,7 +32,7 @@ pub fn parse_program(src: &str, base: usize) -> PResult<Block> {
         p.end_stmt(&mut stmts)?;
     }
     add_type_generics_to_methods(&mut stmts);
-    Ok(Block { stmts, span: Span::new(base, base + src.len()) })
+    Ok(Block { stmts, span: Span::new(base, base + src.len()), slots: (0, 0) })
 }
 
 /// Methods can use their type's generic parameters (`T` in `struct Stack<T>`).
@@ -534,7 +534,7 @@ impl Parser {
         let ret = if self.eat(&Tok::Arrow) { Some(self.parse_type()?) } else { None };
         if in_trait && matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::RBrace) {
             let sp = self.prev_span();
-            let body = Block { stmts: Vec::new(), span: sp };
+            let body = Block { stmts: Vec::new(), span: sp, slots: (0, 0) };
             return Ok(FnDecl {
                 name,
                 generics,
@@ -546,6 +546,8 @@ impl Parser {
                 body,
                 span: name_span,
                 test: false,
+                nslots: 0,
+                kinds: Vec::new(),
             });
         }
         if !self.at(&Tok::LBrace) {
@@ -567,6 +569,8 @@ impl Parser {
             body,
             span: name_span,
             test: false,
+            nslots: 0,
+            kinds: Vec::new(),
         })
     }
 
@@ -810,7 +814,7 @@ impl Parser {
         }
         let end = self.advance();
         self.no_struct = old;
-        Ok(Block { stmts, span: start.to(end) })
+        Ok(Block { stmts, span: start.to(end), slots: (0, 0) })
     }
 
     // ---------------------------------------------------------------- expressions
@@ -1153,14 +1157,18 @@ impl Parser {
                     let span = sp.to(then.span);
                     let brk = Expr { kind: ExprKind::Break(None), span };
                     let els = Expr {
-                        kind: ExprKind::Block(Block { stmts: vec![Stmt::Expr { expr: brk, semi: false }], span }),
+                        kind: ExprKind::Block(Block {
+                            stmts: vec![Stmt::Expr { expr: brk, semi: false }],
+                            span,
+                            slots: (0, 0),
+                        }),
                         span,
                     };
                     let if_let = Expr {
                         kind: ExprKind::IfLet { pat, value: Box::new(value), then, els: Some(Box::new(els)) },
                         span,
                     };
-                    let body = Block { stmts: vec![Stmt::Expr { expr: if_let, semi: true }], span };
+                    let body = Block { stmts: vec![Stmt::Expr { expr: if_let, semi: true }], span, slots: (0, 0) };
                     return mk(ExprKind::Loop(body), span);
                 }
                 let cond = self.parse_expr_no_struct()?;
@@ -1248,7 +1256,7 @@ impl Parser {
                         return Err(Diagnostic::error("unexpected text inside `{...}` in this string", sub.span())
                             .help("only one expression can go between `{` and `}`; write `\\{` for a literal brace"));
                     }
-                    segs.push(StrSeg::Expr(e, spec));
+                    segs.push(StrSeg::Expr(e, spec.map(Box::new)));
                 }
             }
         }
@@ -1401,12 +1409,23 @@ impl Parser {
                 })
                 .collect();
             stmts.push(Stmt::Expr { expr: body, semi: false });
-            body = Expr { kind: ExprKind::Block(Block { stmts, span: bspan }), span: bspan };
+            body = Expr { kind: ExprKind::Block(Block { stmts, span: bspan, slots: (0, 0) }), span: bspan };
         }
         let span = sp.to(body.span);
         let mut free = Vec::new();
         collect_idents(&body, &mut free);
-        Ok(Expr { kind: ExprKind::Closure(Rc::new(Closure { params, ret, body, free, span })), span })
+        Ok(Expr {
+            kind: ExprKind::Closure(Rc::new(Closure {
+                params,
+                ret,
+                body,
+                free,
+                span,
+                nslots: 0,
+                captures: Vec::new(),
+            })),
+            span,
+        })
     }
 
     fn parse_block_after_cond(&mut self) -> PResult<Block> {
