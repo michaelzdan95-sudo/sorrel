@@ -1134,7 +1134,9 @@ impl TypeChecker {
                 }
             }
             PatKind::Variant { enum_name, variant, args, rest } => {
-                let en = enum_name.clone().or_else(|| self.variant_owner.get(variant).and_then(|o| o.first().cloned()));
+                let en = enum_name
+                    .clone()
+                    .or_else(|| self.variant_owner.get(variant).filter(|o| o.len() == 1).map(|o| o[0].clone()));
                 let Some(info) = en.as_ref().and_then(|e| self.enums.get(e)) else {
                     for a in args {
                         self.pattern(a, &Ty::Any);
@@ -1971,7 +1973,7 @@ impl TypeChecker {
     fn variant_info(&self, enum_name: Option<&str>, variant: &str) -> Option<(String, Vec<String>, Vec<TypeExpr>)> {
         let en = match enum_name {
             Some(e) => e.to_string(),
-            None => self.variant_owner.get(variant)?.first()?.clone(),
+            None => self.variant_owner.get(variant).filter(|o| o.len() == 1)?[0].clone(),
         };
         let info = self.enums.get(&en)?;
         let fields = info.variants.iter().find(|(v, _)| v == variant)?.1.clone();

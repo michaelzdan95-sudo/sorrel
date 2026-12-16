@@ -72,6 +72,8 @@ impl Rewriter<'_> {
         let owners = self.named.get(name)?;
         match enum_name {
             Some(en) => owners.iter().find(|(e, _)| e == en).cloned(),
+            // Two enums share the name: check.rs asks for `Enum::Name`.
+            None if owners.len() > 1 => None,
             None => owners.first().cloned(),
         }
     }

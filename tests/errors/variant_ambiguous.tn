@@ -1,0 +1,5 @@
+enum Light { Red, Green }
+enum Paint { Red, Blue }
+let q: Paint = Red
+// expect: error: `Red` is ambiguous: it's a variant of Light and Paint
+// expect: write the enum name too, e.g. `Light::Red`

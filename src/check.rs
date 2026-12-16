@@ -614,6 +614,19 @@ impl Checker {
         }
     }
 
+    /// A bare variant name like `Red` that two enums both have.
+    fn check_ambiguous_variant(&mut self, n: &str, span: Span) {
+        if self.fns.contains_key(n) || self.consts.contains(n) {
+            return;
+        }
+        if let Some(owners) = self.variant_owner.get(n).filter(|o| o.len() > 1).cloned() {
+            self.err(
+                Diagnostic::error(format!("`{n}` is ambiguous: it's a variant of {}", owners.join(" and ")), span)
+                    .help(format!("write the enum name too, e.g. `{}::{n}`", owners[0])),
+            );
+        }
+    }
+
     fn resolve(&self, name: &str) -> Res {
         for i in (self.fn_base..self.scopes.len()).rev() {
             if let Some(l) = self.scopes[i].iter().rev().find(|l| l.name == name) {
@@ -727,7 +740,7 @@ impl Checker {
     fn variant_arity(&self, enum_name: Option<&str>, variant: &str) -> Option<usize> {
         let en = match enum_name {
             Some(en) => en.to_string(),
-            None => self.variant_owner.get(variant)?.first()?.clone(),
+            None => self.variant_owner.get(variant).filter(|o| o.len() == 1)?[0].clone(),
         };
         match self.types.get(&en)? {
             TypeInfo::Enum(vs) => vs.iter().find(|(v, _)| v == variant).map(|(_, a)| *a),
@@ -879,7 +892,10 @@ impl Checker {
             ExprKind::Ident(n) => match self.resolve(n) {
                 Res::NotFound => self.undefined(n, e.span, Res::NotFound),
                 Res::TopLevelVar => self.undefined(n, e.span, Res::TopLevelVar),
-                Res::Global => self.check_import(n, e.span),
+                Res::Global => {
+                    self.check_import(n, e.span);
+                    self.check_ambiguous_variant(n, e.span);
+                }
                 Res::Local { .. } => {}
             },
             ExprKind::Path(ty, member) => self.check_path(ty, member, e.span),
@@ -1157,6 +1173,9 @@ impl Checker {
                         .help(format!("create a value with `{name}::Variant`")),
                 );
             }
+            None if self.variant_owner.get(name).is_some_and(|o| o.len() > 1) => {
+                self.check_ambiguous_variant(name, span);
+            }
             None => {
                 let mut d = Diagnostic::error(format!("can't find a struct named `{name}`"), span);
                 let names: Vec<String> = self.types.keys().cloned().collect();
@@ -1360,7 +1379,9 @@ impl Checker {
     fn pattern_enum(&self, p: &Pattern) -> Option<String> {
         match &p.kind {
             PatKind::Variant { enum_name: Some(en), .. } => Some(en.clone()),
-            PatKind::Variant { variant, .. } => self.variant_owner.get(variant).and_then(|o| o.first().cloned()),
+            PatKind::Variant { variant, .. } => {
+                self.variant_owner.get(variant).filter(|o| o.len() == 1).map(|o| o[0].clone())
+            }
             PatKind::Or(alts) => alts.iter().find_map(|a| self.pattern_enum(a)),
             _ => None,
         }
