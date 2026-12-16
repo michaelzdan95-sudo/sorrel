@@ -1161,15 +1161,8 @@ fn list_method(
     }
 }
 
-fn map_method(
-    m: Rc<Vec<(Value, Value)>>,
-    recv: &Value,
-    name: &str,
-    args: Vec<Value>,
-    span: Span,
-    name_span: Span,
-) -> R<Value> {
-    let find = |k: &Value| m.iter().find(|(kk, _)| values_equal(kk, k)).map(|(_, v)| v.clone());
+fn map_method(m: Rc<MapVal>, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+    let find = |k: &Value| m.get(k).cloned();
     match name {
         "len" => {
             want(name, &args, 0, span)?;
@@ -1440,22 +1433,14 @@ pub fn call_method_mut(
                 want(name, &args, 2, span)?;
                 let mut args = args.into_iter();
                 let (k, v) = (args.next().expect("checked"), args.next().expect("checked"));
-                let m = Rc::make_mut(m);
-                match m.iter_mut().find(|(kk, _)| values_equal(kk, &k)) {
-                    Some(slot) => Ok(Value::some(std::mem::replace(&mut slot.1, v))),
-                    None => {
-                        m.push((k, v));
-                        Ok(Value::none())
-                    }
-                }
+                Ok(Value::option(Rc::make_mut(m).insert(k, v)))
             }
             "remove" => {
                 want(name, &args, 1, span)?;
-                let m = Rc::make_mut(m);
-                match m.iter().position(|(kk, _)| values_equal(kk, &args[0])) {
-                    Some(i) => Ok(Value::some(m.remove(i).1)),
-                    None => Ok(Value::none()),
+                if m.position(&args[0]).is_none() {
+                    return Ok(Value::none());
                 }
+                Ok(Value::option(Rc::make_mut(m).remove(&args[0])))
             }
             "clear" => {
                 want(name, &args, 0, span)?;

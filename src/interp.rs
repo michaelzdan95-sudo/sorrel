@@ -573,15 +573,10 @@ impl Interp {
                     &mut Rc::make_mut(l)[at]
                 }
                 (Seg::Index(k), Value::Map(m)) => {
-                    let m = Rc::make_mut(m);
-                    match m.iter().position(|(kk, _)| values_equal(kk, k)) {
-                        Some(at) => &mut m[at].1,
-                        None if insert && last => {
-                            m.push((k.clone(), Value::Unit));
-                            &mut m.last_mut().expect("just pushed").1
-                        }
-                        None => return missing_key(k, span),
+                    if !(insert && last) && m.position(k).is_none() {
+                        return missing_key(k, span);
                     }
+                    Rc::make_mut(m).entry(k, Value::Unit)
                 }
                 (Seg::Tuple(idx), Value::Tuple(t)) => {
                     let t = Rc::make_mut(t);
@@ -647,14 +642,11 @@ impl Interp {
                 Ok(Value::list(out))
             }
             ExprKind::Map(entries) => {
-                let mut out: Vec<(Value, Value)> = Vec::with_capacity(entries.len());
+                let mut out = MapVal::default();
                 for (k, v) in entries {
                     let k = self.eval(k)?;
                     let v = self.eval(v)?;
-                    match out.iter_mut().find(|(kk, _)| values_equal(kk, &k)) {
-                        Some(slot) => slot.1 = v,
-                        None => out.push((k, v)),
-                    }
+                    out.insert(k, v);
                 }
                 Ok(Value::Map(Rc::new(out)))
             }
@@ -1197,8 +1189,8 @@ impl Interp {
                 let (a, b) = check_slice(*a, *b, len, span)?;
                 Ok(Value::str(&s.chars().skip(a).take(b - a).collect::<String>()))
             }
-            (Value::Map(m), k) => match m.iter().find(|(kk, _)| values_equal(kk, k)) {
-                Some((_, x)) => Ok(x.clone()),
+            (Value::Map(m), k) => match m.get(k) {
+                Some(x) => Ok(x.clone()),
                 None => missing_key(k, span),
             },
             (Value::Tuple(_), Value::Int(n)) => {
@@ -1620,7 +1612,7 @@ fn coerce(v: Value, t: &TypeExpr) -> Value {
             Value::list(l.iter().map(|x| coerce(x.clone(), &args[0])).collect())
         }
         (TypeExpr::Name(n, args, _), Value::Map(m)) if n == "Map" && args.len() == 2 => Value::Map(Rc::new(
-            m.iter().map(|(k, x)| (coerce(k.clone(), &args[0]), coerce(x.clone(), &args[1]))).collect(),
+            MapVal::from_entries(m.iter().map(|(k, x)| (coerce(k.clone(), &args[0]), coerce(x.clone(), &args[1])))),
         )),
         (TypeExpr::Name(n, args, _), Value::Enum(e)) if (n == "Option" || n == "Result") && !e.payload.is_empty() => {
             let idx = usize::from(&*e.variant == "Err");

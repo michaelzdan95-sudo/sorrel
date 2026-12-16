@@ -6,7 +6,9 @@
 //! changed while shared (copy-on-write), so passing them around stays cheap.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::ast::{Closure, FnDecl};
@@ -24,6 +26,118 @@ pub struct EnumVal {
     pub payload: Vec<Value>,
 }
 
+/// A map's entries in insertion order, plus a hash index so looking up a
+/// key doesn't have to compare it with every other key.
+#[derive(Clone, Debug, Default)]
+pub struct MapVal {
+    entries: Vec<(Value, Value)>,
+    /// Key hash to the positions of the entries with that hash.
+    index: HashMap<u64, Vec<usize>>,
+}
+
+impl MapVal {
+    pub fn from_entries(entries: impl IntoIterator<Item = (Value, Value)>) -> MapVal {
+        let mut m = MapVal::default();
+        for (k, v) in entries {
+            m.insert(k, v);
+        }
+        m
+    }
+
+    pub fn position(&self, k: &Value) -> Option<usize> {
+        self.index.get(&key_hash(k))?.iter().copied().find(|&i| values_equal(&self.entries[i].0, k))
+    }
+
+    pub fn get(&self, k: &Value) -> Option<&Value> {
+        self.position(k).map(|i| &self.entries[i].1)
+    }
+
+    pub fn get_mut(&mut self, k: &Value) -> Option<&mut Value> {
+        self.position(k).map(|i| &mut self.entries[i].1)
+    }
+
+    /// Set a key's value. Returns the old value, if the key was there.
+    pub fn insert(&mut self, k: Value, v: Value) -> Option<Value> {
+        match self.position(&k) {
+            Some(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
+            None => {
+                self.index.entry(key_hash(&k)).or_default().push(self.entries.len());
+                self.entries.push((k, v));
+                None
+            }
+        }
+    }
+
+    /// The value for `k`, adding `k` with `default` first if it's missing.
+    pub fn entry(&mut self, k: &Value, default: Value) -> &mut Value {
+        let i = match self.position(k) {
+            Some(i) => i,
+            None => {
+                self.insert(k.clone(), default);
+                self.entries.len() - 1
+            }
+        };
+        &mut self.entries[i].1
+    }
+
+    pub fn remove(&mut self, k: &Value) -> Option<Value> {
+        let i = self.position(k)?;
+        let (_, v) = self.entries.remove(i);
+        // Entries after `i` moved down by one.
+        self.index.clear();
+        for (j, (k, _)) in self.entries.iter().enumerate() {
+            self.index.entry(key_hash(k)).or_default().push(j);
+        }
+        Some(v)
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.index.clear();
+    }
+}
+
+impl std::ops::Deref for MapVal {
+    type Target = [(Value, Value)];
+    fn deref(&self) -> &[(Value, Value)] {
+        &self.entries
+    }
+}
+
+/// A hash that agrees with [`values_equal`]: equal values hash the same.
+fn key_hash(v: &Value) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    hash_value(v, &mut h);
+    h.finish()
+}
+
+fn hash_value(v: &Value, h: &mut impl Hasher) {
+    match v {
+        Value::Unit => 0u8.hash(h),
+        Value::Bool(b) => (1u8, b).hash(h),
+        // `1 == 1.0`, so whole floats and ints hash alike.
+        Value::Int(n) => (2u8, (*n as f64).to_bits()).hash(h),
+        Value::Float(f) => (2u8, if *f == 0.0 { 0 } else { f.to_bits() }).hash(h),
+        Value::Str(s) => (3u8, &**s).hash(h),
+        Value::List(xs) | Value::Tuple(xs) => {
+            (4u8, xs.len()).hash(h);
+            xs.iter().for_each(|x| hash_value(x, h));
+        }
+        // Map equality ignores order, so only the size goes in.
+        Value::Map(m) => (5u8, m.len()).hash(h),
+        Value::Struct(s) => {
+            (6u8, &*s.name).hash(h);
+            s.fields.iter().for_each(|(_, x)| hash_value(x, h));
+        }
+        Value::Enum(e) => {
+            (7u8, &*e.enum_name, &*e.variant).hash(h);
+            e.payload.iter().for_each(|x| hash_value(x, h));
+        }
+        Value::Range(a, b) => (8u8, a, b).hash(h),
+        Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => 9u8.hash(h),
+    }
+}
+
 #[derive(Debug)]
 pub enum FuncVal {
     User { decl: Rc<FnDecl>, owner: Option<Rc<str>> },
@@ -39,7 +153,7 @@ pub enum Value {
     Str(Rc<str>),
     List(Rc<Vec<Value>>),
     /// Insertion-ordered map.
-    Map(Rc<Vec<(Value, Value)>>),
+    Map(Rc<MapVal>),
     Tuple(Rc<Vec<Value>>),
     Struct(Rc<StructVal>),
     Enum(Rc<EnumVal>),

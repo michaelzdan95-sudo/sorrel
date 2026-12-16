@@ -1,0 +1,16 @@
+// Maps: mixed int/float keys, tuple and list keys, removal, and equality.
+var m = [1: "a", 2.0: "b"]
+m[1.0] = "A"
+print(m, m.len(), m[2], m.get(3))
+m.insert(3, "c")
+print(m.remove(1), m, m.has(1), m.has(3))
+var n: Map<(int, int), str> = [:]
+n[(1, 2)] = "x"
+n[(1, 2)] += "y"
+print(n, n[(1, 2)])
+let a = [[1]: 1, [2, 3]: 2]
+print(a[[2, 3]], [1: 2, 3: 4] == [3: 4, 1: 2])
+var big: Map<int, int> = [:]
+for i in 0..1000 { big[i] = i * i }
+for i in 0..500 { big.remove(i * 2) }
+print(big.len(), big[999], big.get(998), big.keys().take(3))
