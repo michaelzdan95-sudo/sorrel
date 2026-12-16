@@ -1,0 +1,4 @@
+# Keep Unix line endings everywhere, so expected outputs match on Windows too.
+* text=auto eol=lf
+*.wasm binary
+*.png binary
