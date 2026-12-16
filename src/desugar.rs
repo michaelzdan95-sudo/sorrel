@@ -210,8 +210,9 @@ impl Rewriter<'_> {
 
     /// `Circle { radius: 2.0 }` becomes `Circle(2.0)`.
     fn struct_lit(&mut self, e: &mut Expr) {
-        let ExprKind::StructLit { name, fields } = &mut e.kind else { return };
-        let Some((_, names)) = self.lookup(None, name) else { return };
+        let ExprKind::StructLit { enum_name, name, fields } = &mut e.kind else { return };
+        let Some((owner, names)) = self.lookup(enum_name.as_deref(), name) else { return };
+        let qualified = enum_name.is_some();
         let mut args: Vec<Option<Expr>> = vec![None; names.len()];
         let mut ok = true;
         for (f, x, sp) in std::mem::take(fields) {
@@ -242,7 +243,8 @@ impl Rewriter<'_> {
             ok = false;
         }
         if ok {
-            let callee = Expr { kind: ExprKind::Ident(name.clone()), span: e.span };
+            let kind = if qualified { ExprKind::Path(owner, name.clone()) } else { ExprKind::Ident(name.clone()) };
+            let callee = Expr { kind, span: e.span };
             e.kind = ExprKind::Call(Box::new(callee), args.into_iter().flatten().collect());
         }
     }

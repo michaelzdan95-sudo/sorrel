@@ -1,0 +1,7 @@
+enum Shape {
+    Circle(float)
+    Rect { w: float, h: float }
+}
+let c = Shape::Rectt { w: 1.0, h: 2.0 }
+// expect: error: `Shape` has no variant `Rectt`
+// expect: did you mean `Rect`?

@@ -1,0 +1,7 @@
+enum Shape {
+    Circle(float)
+    Rect { w: float, h: float }
+}
+let a = Shape::Circle { r: 1.0 }
+// expect: error: `Shape::Circle` has no field names
+// expect: give its values in order: `Shape::Circle(...)`

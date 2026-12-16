@@ -991,10 +991,13 @@ impl Parser {
                 };
                 if self.eat(&Tok::ColonColon) {
                     let (member, msp) = self.expect_ident("a name after `::`")?;
+                    if !self.no_struct && self.at(&Tok::LBrace) && starts_upper(&member) && starts_upper(&name) {
+                        return self.parse_struct_lit(Some(name), member, sp);
+                    }
                     return mk(ExprKind::Path(name, member), sp.to(msp));
                 }
                 if !self.no_struct && self.at(&Tok::LBrace) && starts_upper(&name) {
-                    return self.parse_struct_lit(name, sp);
+                    return self.parse_struct_lit(None, name, sp);
                 }
                 mk(ExprKind::Ident(name), sp)
             }
@@ -1187,7 +1190,7 @@ impl Parser {
         result
     }
 
-    fn parse_struct_lit(&mut self, name: String, sp: Span) -> PResult<Expr> {
+    fn parse_struct_lit(&mut self, enum_name: Option<String>, name: String, sp: Span) -> PResult<Expr> {
         self.expect(&Tok::LBrace, "`{`")?;
         let old = std::mem::replace(&mut self.no_struct, false);
         let mut fields = Vec::new();
@@ -1221,7 +1224,7 @@ impl Parser {
         }
         let end = self.advance();
         self.no_struct = old;
-        Ok(Expr { kind: ExprKind::StructLit { name, fields }, span: sp.to(end) })
+        Ok(Expr { kind: ExprKind::StructLit { enum_name, name, fields }, span: sp.to(end) })
     }
 
     fn parse_closure(&mut self) -> PResult<Expr> {

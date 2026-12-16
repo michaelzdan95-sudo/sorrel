@@ -374,6 +374,9 @@ pub enum ExprKind {
     Map(Vec<(Expr, Expr)>),
     Tuple(Vec<Expr>),
     StructLit {
+        /// `Shape::Rect { .. }` names its enum; `Rect { .. }` and plain
+        /// structs don't.
+        enum_name: Option<String>,
         name: String,
         fields: Vec<(String, Expr, Span)>,
     },

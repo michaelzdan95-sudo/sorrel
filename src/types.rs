@@ -1451,7 +1451,7 @@ impl TypeChecker {
                 Ty::Map(Box::new(kt), Box::new(vt))
             }
             ExprKind::Tuple(xs) => Ty::Tuple(xs.iter().map(|x| self.expr(x, Use::Yes)).collect()),
-            ExprKind::StructLit { name, fields } => self.struct_lit(name, fields),
+            ExprKind::StructLit { name, fields, .. } => self.struct_lit(name, fields),
             ExprKind::Unary(UnOp::Neg, x) => {
                 let t = self.expr(x, Use::Yes);
                 match self.resolve(&t) {

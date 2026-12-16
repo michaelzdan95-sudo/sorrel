@@ -697,7 +697,7 @@ impl Interp {
                 }
                 Ok(Value::tuple(out))
             }
-            ExprKind::StructLit { name, fields } => self.make_struct(name, fields, e.span),
+            ExprKind::StructLit { name, fields, .. } => self.make_struct(name, fields, e.span),
             ExprKind::Unary(op, inner) => {
                 let v = self.eval(inner)?;
                 match (op, v) {

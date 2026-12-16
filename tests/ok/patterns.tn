@@ -32,3 +32,5 @@ print(quadrant(Point { x: 0, y: 0 }), quadrant(Point { x: 2, y: 3 }), quadrant(P
 let Point { x, y } = Point { x: 7, y: 8 }
 print(x * y, "{shapes[1]}", [Rect { w: 1.0, h: 1.0 }])
 if let Rect { w, .. } = shapes[1] { print("width {w}") }
+let qualified = Shape::Rect { h: 4.0, w: 0.5 }
+if let Shape::Rect { w, h } = qualified { print("qualified {w} {h}") }

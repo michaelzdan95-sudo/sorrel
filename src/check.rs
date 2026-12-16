@@ -894,7 +894,10 @@ impl Checker {
                     self.check_expr(v);
                 }
             }
-            ExprKind::StructLit { name, fields } => self.check_struct_lit(name, fields, e.span),
+            ExprKind::StructLit { enum_name, name, fields } => match enum_name {
+                Some(en) => self.check_variant_lit(en, name, fields, e.span),
+                None => self.check_struct_lit(name, fields, e.span),
+            },
             ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) => self.check_expr(x),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.check_expr(a);
@@ -1079,6 +1082,32 @@ impl Checker {
                 self.err(d);
             }
         }
+    }
+
+    /// `Enum::Variant { .. }` that desugaring couldn't turn into a call: the
+    /// variant doesn't exist or has no named fields.
+    fn check_variant_lit(&mut self, en: &str, variant: &str, fields: &[(String, Expr, Span)], span: Span) {
+        for (_, x, _) in fields {
+            self.check_expr(x);
+        }
+        let d = match self.types.get(en) {
+            Some(TypeInfo::Enum(vs)) => match vs.iter().find(|(v, _)| v == variant) {
+                Some((_, 0)) => Diagnostic::error(format!("`{en}::{variant}` has no fields"), span)
+                    .help(format!("write just `{en}::{variant}`")),
+                Some(_) => Diagnostic::error(format!("`{en}::{variant}` has no field names"), span)
+                    .help(format!("give its values in order: `{en}::{variant}(...)`")),
+                None => {
+                    let mut d = Diagnostic::error(format!("`{en}` has no variant `{variant}`"), span);
+                    if let Some(s) = suggest(variant, vs.iter().map(|(v, _)| v.as_str())) {
+                        d = d.help(format!("did you mean `{s}`?"));
+                    }
+                    d
+                }
+            },
+            Some(_) => Diagnostic::error(format!("`{en}` isn't an enum, so `{en}::{variant}` isn't a variant"), span),
+            None => Diagnostic::error(format!("can't find an enum named `{en}`"), span),
+        };
+        self.err(d);
     }
 
     fn check_struct_lit(&mut self, name: &str, fields: &[(String, Expr, Span)], span: Span) {
