@@ -2845,7 +2845,11 @@ impl TypeChecker {
                 self.args(name, args, vec![Val(Ty::Int)], span);
                 opt(t)
             }
-            "first" | "last" | "min" | "max" | "pop" => self.ret0(name, args, span, opt(t)),
+            "min" | "max" => {
+                self.need_order(&t, name, span);
+                self.ret0(name, args, span, opt(t))
+            }
+            "first" | "last" | "pop" => self.ret0(name, args, span, opt(t)),
             "map" => {
                 let u = self.fresh();
                 let out = self.args(name, args, vec![Func(vec![t], u)], span);
@@ -2897,7 +2901,11 @@ impl TypeChecker {
                     }
                 }
             }
-            "sorted" | "reversed" => self.ret0(name, args, span, lt),
+            "sorted" => {
+                self.need_order(&t, name, span);
+                self.ret0(name, args, span, lt)
+            }
+            "reversed" => self.ret0(name, args, span, lt),
             "sorted_by" => {
                 let k = self.fresh();
                 self.args(name, args, vec![Func(vec![t], k)], span);
@@ -2943,7 +2951,11 @@ impl TypeChecker {
                 self.args(name, args, vec![Val(Ty::Int)], span);
                 t
             }
-            "clear" | "sort" | "reverse" => self.ret0(name, args, span, Ty::Unit),
+            "sort" => {
+                self.need_order(&t, name, span);
+                self.ret0(name, args, span, Ty::Unit)
+            }
+            "clear" | "reverse" => self.ret0(name, args, span, Ty::Unit),
             "sort_by" => {
                 let k = self.fresh();
                 self.args(name, args, vec![Func(vec![t], k)], span);
@@ -3097,6 +3109,39 @@ impl TypeChecker {
                 Ty::Any
             }
         }
+    }
+
+    /// Whether values of `t` can be put in order (`<`, sorting), as far as
+    /// is known: a struct or enum can't.
+    fn orderable(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::List(x) => self.orderable(&x),
+            Ty::Tuple(xs) => xs.iter().all(|x| self.orderable(x)),
+            Ty::Adt(n, _) => !(self.structs.contains_key(&*n) || self.enums.contains_key(&*n)),
+            Ty::Map(..) | Ty::Fn(..) | Ty::Unit | Ty::Range => false,
+            _ => true,
+        }
+    }
+
+    /// `.sort()`, `.sorted()`, `.min()` and `.max()` need items with an order.
+    fn need_order(&mut self, item: &Ty, method: &str, span: Span) {
+        if self.orderable(item) {
+            return;
+        }
+        let shown = self.show(item);
+        let keyed = match method {
+            "sort" => "sort_by",
+            "sorted" => "sorted_by",
+            "min" => "min_by_key",
+            _ => "max_by_key",
+        };
+        self.err(
+            Diagnostic::error(
+                format!("`.{method}()` needs items that can be put in order, but these are `{shown}`"),
+                span,
+            )
+            .help(format!("choose what to order them by: `.{keyed}(|x| x.field)`")),
+        );
     }
 
     // ---------------------------------------------------------------- operators

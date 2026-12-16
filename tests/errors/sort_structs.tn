@@ -1,0 +1,5 @@
+struct P { x: int }
+let ps = [P { x: 2 }, P { x: 1 }]
+print(ps.sorted())
+// expect: error: `.sorted()` needs items that can be put in order, but these are `P`
+// expect: choose what to order them by: `.sorted_by(|x| x.field)`
