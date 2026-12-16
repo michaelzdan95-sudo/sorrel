@@ -238,6 +238,26 @@ impl Point {
 }
 ```
 
+### Splitting a program into files
+
+`use` loads another file and brings in everything it defines. There's no
+`mod`, `pub` or per-item import list to keep in sync:
+
+```rust
+// main.tn
+use geometry           // loads geometry.tn, next to main.tn
+use shapes::circle     // loads shapes/circle.tn
+
+let p = Point { x: 3.0, y: 4.0 }
+print(p.dist(origin()))
+```
+
+Paths always start from the folder of the file you ran, like `crate::` in
+Rust. A module file holds only definitions (`fn`, `struct`, `enum`, `impl`,
+`trait`, `const`); a `fn main` in it is ignored, so you can still run it on
+its own to try it out. Each file is loaded once, however many files use it.
+(The browser playground runs a single file, so `use` isn't available there.)
+
 See [`examples/`](examples/) for complete programs and
 [`docs/DESIGN.md`](docs/DESIGN.md) for why each choice was made.
 
@@ -264,6 +284,7 @@ Indexing: `xs[0]`, `xs[1..3]`, `text[0]`, `map["key"]`, `pair.0`.
 | ---- | ------------ |
 | `src/lexer.rs`    | Source text to tokens, including newline handling and interpolation |
 | `src/parser.rs`   | Tokens to a syntax tree (`src/ast.rs`) |
+| `src/modules.rs`  | Finds and loads the files that `use` names |
 | `src/check.rs`    | Checks names, mutability, `match` coverage and argument counts before the program runs |
 | `src/types.rs`    | Type checking with inference, also before the program runs |
 | `src/interp.rs`   | Tree-walking interpreter |
@@ -280,8 +301,8 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. Modules (multiple files), and traits for built-in types.
-2. Named fields in enum variants and struct patterns.
+1. Named fields in enum variants and struct patterns.
+2. Traits for built-in types, and importing single items (`use a::{b, c}`).
 3. A formatter (`tarn fmt`) and a language server for editor support.
 4. A faster backend (bytecode VM, then native code).
 

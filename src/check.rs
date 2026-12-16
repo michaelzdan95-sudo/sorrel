@@ -633,7 +633,7 @@ impl Checker {
                     self.check_fn(m);
                 }
             }
-            Stmt::Struct(_) | Stmt::Enum(_) => {}
+            Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => {}
         }
     }
 

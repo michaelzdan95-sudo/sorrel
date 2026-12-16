@@ -1,0 +1,13 @@
+// Modules: paths start from this file's folder, and each file loads once
+// even though both this file and lib/geometry.tn use lib::shapes::circle.
+use lib::geometry
+use lib::shapes::circle
+
+fn main() {
+    let a = Point { x: 0.0, y: 0.0 }
+    print("distance: {a.dist(Point { x: 3.0, y: 4.0 })}")
+    let shapes: List<HasArea> = [Circle { r: 1.0 }, Circle { r: 2.0 }]
+    for s in shapes {
+        print("area: {s.area()}")
+    }
+}

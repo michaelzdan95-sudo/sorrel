@@ -74,8 +74,8 @@ fn run_file(path: &str, check_only: bool) -> i32 {
             return 1;
         }
     };
-    let src = Source { name: path.to_string(), text };
-    tarn::run_source(&src, check_only, use_color())
+    let mut src = Source::new(path, text);
+    tarn::run_source(&mut src, Some(std::path::Path::new(path)), check_only, use_color())
 }
 
 /// Is this REPL input unfinished (an open bracket or string)?
@@ -143,7 +143,7 @@ fn repl() -> i32 {
         }
         let base = history.len();
         history.push_str(&input);
-        let src = Source { name: "<repl>".into(), text: history.clone() };
+        let src = Source::new("<repl>", history.clone());
         let prog = match parser::parse_program(&input, base) {
             Ok(p) => p,
             Err(d) => {

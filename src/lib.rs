@@ -13,6 +13,7 @@ pub mod check;
 pub mod diag;
 pub mod interp;
 pub mod lexer;
+pub mod modules;
 pub mod output;
 pub mod parser;
 pub mod types;
@@ -42,21 +43,21 @@ pub fn report(diags: &[Diagnostic], src: &Source, color: bool) -> usize {
 pub fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
     let mut d = Diagnostic::runtime(e.message, e.span);
     // Collapse repeated frames (deep recursion) and keep the trace short.
-    let mut frames: Vec<(String, usize, usize)> = Vec::new();
+    let mut frames: Vec<(String, String, usize)> = Vec::new();
     for (name, span) in &e.trace {
         if name == "main" {
             continue;
         }
-        let (line, _) = src.line_col(span.start);
+        let place = src.place(span.start);
         match frames.last_mut() {
-            Some((n, l, count)) if n == name && *l == line => *count += 1,
-            _ => frames.push((name.clone(), line, 1)),
+            Some((n, l, count)) if n == name && *l == place => *count += 1,
+            _ => frames.push((name.clone(), place, 1)),
         }
     }
     const SHOWN: usize = 8;
-    for (name, line, count) in frames.iter().take(SHOWN) {
+    for (name, place, count) in frames.iter().take(SHOWN) {
         let times = if *count > 1 { format!(" ({count} times)") } else { String::new() };
-        d = d.note(format!("this happened inside `{name}`, called on line {line}{times}"));
+        d = d.note(format!("this happened inside `{name}`, called on {place}{times}"));
     }
     if frames.len() > SHOWN {
         d = d.note(format!("... and {} more calls", frames.len() - SHOWN));
@@ -68,7 +69,10 @@ pub fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
 }
 
 /// Check and (unless `check_only`) run a program. Returns the exit code.
-pub fn run_source(src: &Source, check_only: bool, color: bool) -> i32 {
+///
+/// `path` is the file's location, used to find the modules it `use`s; it is
+/// `None` where there is no file system. Module files are added to `src`.
+pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, check_only: bool, color: bool) -> i32 {
     let prog = match parser::parse_program(&src.text, 0) {
         Ok(p) => p,
         Err(d) => {
@@ -76,6 +80,15 @@ pub fn run_source(src: &Source, check_only: bool, color: bool) -> i32 {
             return 1;
         }
     };
+    let prog = match modules::load(prog, src, path) {
+        Ok(p) => p,
+        Err(diags) => {
+            let errors = report(&diags, src, color);
+            output::err(&format!("found {errors} problem{}; nothing was run\n", interp::plural(errors)));
+            return 1;
+        }
+    };
+    let src = &*src;
     let diags = check::check_program(&prog, &[], &[]);
     let errors = report(&diags, src, color);
     if errors > 0 {

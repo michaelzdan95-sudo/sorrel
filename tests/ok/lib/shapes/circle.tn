@@ -1,0 +1,15 @@
+const PI = 3.14159
+
+trait HasArea {
+    fn area(self) -> float
+}
+
+struct Circle {
+    r: float
+}
+
+impl HasArea for Circle {
+    fn area(self) -> float {
+        PI * self.r * self.r
+    }
+}

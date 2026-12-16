@@ -1,0 +1,5 @@
+// Types are checked across files.
+use lib::helpers
+
+print(double("four"))
+// expect: error: `double` expects `n` to be `int`, but this is `str`

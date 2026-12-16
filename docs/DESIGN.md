@@ -136,6 +136,20 @@ interpolation, `.join()` and `.to_str()` use it, also for values inside
 lists, maps and options. Rust needs `impl fmt::Display` with a formatter
 argument; one method that returns text covers the common case.
 
+### `use` loads a whole file; no `mod` or `pub`
+
+Rust needs `mod geometry;` in a parent file, `pub` on every item and a
+`use` for each name, and beginners hit all three at once. In Tarn,
+`use geometry` loads `geometry.tn` and brings in everything it defines.
+Paths start from the folder of the file you ran (like `crate::`), so the
+same `use` line means the same file wherever it's written.
+
+Bringing in everything risks name clashes; those are reported as
+"defined more than once", pointing at both files, so they can't silently
+shadow each other. Module files may only define things, so loading one
+never runs code. Importing single items (`use a::{b}`) and private helpers
+are left for later, once real programs show whether they're needed.
+
 ### `and` / `or` / `not`
 
 These read like English and avoid the `&` vs `&&` and `|` vs `||` confusion.

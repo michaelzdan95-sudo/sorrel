@@ -1,0 +1,4 @@
+// Importing one function, Rust-style.
+use lib::helpers::double
+// expect: error: can't find module `lib::helpers::double`
+// expect: `lib::helpers` is a file, so `use lib::helpers` brings in everything in it, including `double`

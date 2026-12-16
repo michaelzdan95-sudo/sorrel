@@ -391,7 +391,7 @@ impl Interp {
                 self.exec_assign(target, *op, value, *span)?;
                 Ok(Value::Unit)
             }
-            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) => Ok(Value::Unit),
+            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) | Stmt::Use { .. } => Ok(Value::Unit),
         }
     }
 

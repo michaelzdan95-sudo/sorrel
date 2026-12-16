@@ -191,6 +191,8 @@ pub enum Stmt {
     Enum(Rc<EnumDecl>),
     Impl(Rc<ImplDecl>),
     Trait(Rc<TraitDecl>),
+    /// `use geometry` or `use shapes::circle`: load another file.
+    Use { path: Vec<String>, span: Span },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

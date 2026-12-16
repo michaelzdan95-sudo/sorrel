@@ -1,0 +1,4 @@
+use lib::runs_code
+// expect: error: a module can only define things
+// expect: --> lib/runs_code.tn:1:1
+// expect: move this code into a function

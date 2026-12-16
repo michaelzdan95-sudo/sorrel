@@ -1,0 +1,5 @@
+print("loading")
+
+fn helper() -> int {
+    1
+}

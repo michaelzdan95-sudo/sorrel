@@ -227,9 +227,32 @@ impl Parser {
             }
             Tok::Ident(w) if w == "pub" => Err(Diagnostic::error("`pub` isn't needed", start)
                 .label("remove this")
-                .help("everything in a Tarn file is visible everywhere in that file")),
-            Tok::Ident(w) if w == "use" || w == "mod" => Err(Diagnostic::error(format!("`{w}` isn't supported yet"), start)
-                .help("Tarn programs are a single file for now; modules are on the roadmap")),
+                .help("everything a file defines is already visible, in that file and in any file that `use`s it")),
+            Tok::Ident(w) if w == "mod" && matches!(self.peek_at(1), Tok::Ident(_)) => {
+                let name = match self.peek_at(1) {
+                    Tok::Ident(n) => n.clone(),
+                    _ => String::new(),
+                };
+                Err(Diagnostic::error("Tarn doesn't need `mod`", start)
+                    .label("remove this")
+                    .help(format!("to load `{name}.tn`, write `use {name}` (it brings in everything `{name}.tn` defines)")))
+            }
+            Tok::Ident(w) if w == "use" && matches!(self.peek_at(1), Tok::Ident(_)) => {
+                if !top {
+                    return Err(Diagnostic::error("`use` must be at the top level of a file", start));
+                }
+                self.advance();
+                let mut path = vec![self.expect_ident("a module name")?.0];
+                while self.eat(&Tok::ColonColon) {
+                    if self.at(&Tok::LBrace) || self.at(&Tok::Star) {
+                        let module = path.join("::");
+                        return Err(Diagnostic::error("importing single items isn't supported yet", start.to(self.span()))
+                            .help(format!("write `use {module}`: it brings in everything the module defines")));
+                    }
+                    path.push(self.expect_ident("a module name")?.0);
+                }
+                Ok(Stmt::Use { path, span: start.to(self.prev_span()) })
+            }
             _ => {
                 let expr = self.parse_expr()?;
                 let op = match self.peek() {
@@ -709,7 +732,12 @@ impl Parser {
                 Tok::Percent => BinOp::Rem,
                 _ => return Ok(lhs),
             };
-            self.advance();
+            let sp = self.advance();
+            if op == BinOp::Mul && self.at(&Tok::Star) && self.span().start == sp.end {
+                return Err(Diagnostic::error("Tarn doesn't have a `**` operator", sp.to(self.span()))
+                    .label("not an operator")
+                    .help("to raise to a power, use `.pow()`: `x.pow(2)`, or `x.pow(0.5)` for a float"));
+            }
             let rhs = self.parse_unary()?;
             lhs = Self::binary(op, lhs, rhs);
         }

@@ -681,6 +681,7 @@ fn stmt_span(s: &Stmt) -> Span {
         Stmt::Enum(d) => d.span,
         Stmt::Impl(i) => i.span,
         Stmt::Trait(t) => t.span,
+        Stmt::Use { span, .. } => *span,
     }
 }
 
@@ -917,7 +918,7 @@ impl TypeChecker {
                 Ty::Unit
             }
             // Constants were checked first; types have nothing to check.
-            Stmt::Const { .. } | Stmt::Struct(_) | Stmt::Enum(_) => Ty::Unit,
+            Stmt::Const { .. } | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Use { .. } => Ty::Unit,
         }
     }
 

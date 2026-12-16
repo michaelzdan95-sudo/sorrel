@@ -78,24 +78,67 @@ impl Diagnostic {
     }
 }
 
+/// The program's source text. Spans are byte offsets into one offset space:
+/// the main file comes first, then each module file (see `add_file`).
 pub struct Source {
     pub name: String,
     pub text: String,
+    pub extra: Vec<SourceFile>,
+}
+
+pub struct SourceFile {
+    pub name: String,
+    pub text: String,
+    /// Where this file starts in the shared offset space.
+    pub base: usize,
 }
 
 impl Source {
-    /// 1-based line and column (in characters) of a byte offset.
+    pub fn new(name: impl Into<String>, text: impl Into<String>) -> Source {
+        Source { name: name.into(), text: text.into(), extra: Vec::new() }
+    }
+
+    /// Add another file. Returns the offset its text starts at.
+    pub fn add_file(&mut self, name: impl Into<String>, text: impl Into<String>) -> usize {
+        let base = self.extra.last().map_or(self.text.len(), |f| f.base + f.text.len()) + 1;
+        self.extra.push(SourceFile { name: name.into(), text: text.into(), base });
+        base
+    }
+
+    /// The name, text and base offset of the file holding `offset`.
+    pub fn file_at(&self, offset: usize) -> (&str, &str, usize) {
+        match self.extra.iter().rev().find(|f| offset >= f.base) {
+            Some(f) => (&f.name, &f.text, f.base),
+            None => (&self.name, &self.text, 0),
+        }
+    }
+
+    /// 1-based line and column (in characters) of a byte offset, within its file.
     pub fn line_col(&self, offset: usize) -> (usize, usize) {
-        let offset = floor_boundary(&self.text, offset);
-        let before = &self.text[..offset];
+        let (_, text, base) = self.file_at(offset);
+        let offset = floor_boundary(text, offset - base);
+        let before = &text[..offset];
         let line = before.matches('\n').count() + 1;
         let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-        let col = self.text[line_start..offset].chars().count() + 1;
+        let col = text[line_start..offset].chars().count() + 1;
         (line, col)
     }
 
-    pub fn line(&self, n: usize) -> &str {
-        self.text.split('\n').nth(n - 1).unwrap_or("").trim_end_matches('\r')
+    /// Line `n` of the file holding `offset`.
+    pub fn line_of(&self, offset: usize, n: usize) -> &str {
+        let (_, text, _) = self.file_at(offset);
+        text.split('\n').nth(n - 1).unwrap_or("").trim_end_matches('\r')
+    }
+
+    /// "line 3" for a one-file program, "geometry.tn:3" once there are modules.
+    pub fn place(&self, offset: usize) -> String {
+        let (name, _, _) = self.file_at(offset);
+        let (line, _) = self.line_col(offset);
+        if self.extra.is_empty() {
+            format!("line {line}")
+        } else {
+            format!("{name}:{line}")
+        }
     }
 }
 
@@ -144,12 +187,13 @@ pub fn render(d: &Diagnostic, src: &Source, color: bool) -> String {
     let _ = writeln!(out, "{}{tc}{title}{}{}: {}{}", c.bold, c.reset, c.bold, d.message, c.reset);
 
     let (line, col) = src.line_col(d.span.start);
+    let (fname, _, primary_base) = src.file_at(d.span.start);
     let mut max_line = line;
     for (s, _) in &d.secondary {
         max_line = max_line.max(src.line_col(s.start).0);
     }
     let w = max_line.to_string().len();
-    let _ = writeln!(out, "{:w$}{}-->{} {}:{}:{}", "", c.blue, c.reset, src.name, line, col);
+    let _ = writeln!(out, "{:w$}{}-->{} {}:{}:{}", "", c.blue, c.reset, fname, line, col);
     let _ = writeln!(out, "{:w$} {}|{}", "", c.blue, c.reset);
 
     // Every underlined span, grouped by line so a line is shown only once.
@@ -157,16 +201,26 @@ pub fn render(d: &Diagnostic, src: &Source, color: bool) -> String {
     for (sp, l) in &d.secondary {
         marks.push(mark(src, *sp, l, '-', c.blue));
     }
-    marks.sort_by_key(|m| (m.line, m.pad));
+    // The main span's file first, then any others.
+    marks.sort_by_key(|m| (m.base != primary_base, m.base, m.line, m.pad));
     let mut i = 0;
-    let mut prev_line = None;
+    let mut prev: Option<(usize, usize)> = None;
     while i < marks.len() {
-        let line_no = marks[i].line;
-        if prev_line.is_some_and(|p: usize| line_no > p + 1) {
-            let _ = writeln!(out, "{}...{}", c.blue, c.reset);
+        let (base, line_no) = (marks[i].base, marks[i].line);
+        match prev {
+            Some((b, _)) if b != base => {
+                let (name, _, _) = src.file_at(marks[i].start);
+                let (_, col) = src.line_col(marks[i].start);
+                let _ = writeln!(out, "{:w$}{}:::{} {}:{}:{}", "", c.blue, c.reset, name, line_no, col);
+                let _ = writeln!(out, "{:w$} {}|{}", "", c.blue, c.reset);
+            }
+            Some((_, p)) if line_no > p + 1 => {
+                let _ = writeln!(out, "{}...{}", c.blue, c.reset);
+            }
+            _ => {}
         }
-        prev_line = Some(line_no);
-        let group: Vec<&Mark> = marks[i..].iter().take_while(|m| m.line == line_no).collect();
+        prev = Some((base, line_no));
+        let group: Vec<&Mark> = marks[i..].iter().take_while(|m| m.line == line_no && m.base == base).collect();
         i += group.len();
         snippet(&mut out, src, line_no, &group, w, &c);
     }
@@ -184,6 +238,8 @@ pub fn render(d: &Diagnostic, src: &Source, color: bool) -> String {
 }
 
 struct Mark<'a> {
+    start: usize,
+    base: usize,
     line: usize,
     pad: usize,
     width: usize,
@@ -195,18 +251,19 @@ struct Mark<'a> {
 fn mark<'a>(src: &Source, span: Span, label: &'a str, ch: char, color: &'a str) -> Mark<'a> {
     let (line, col) = src.line_col(span.start);
     let (end_line, end_col) = src.line_col(span.end);
-    let chars: Vec<char> = src.line(line).chars().collect();
+    let (_, _, base) = src.file_at(span.start);
+    let chars: Vec<char> = src.line_of(span.start, line).chars().collect();
     let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { (chars.len() + 1).saturating_sub(col).max(1) };
     let visual = |n: usize| -> usize { chars.iter().take(n).map(|ch| if *ch == '\t' { 4 } else { 1 }).sum() };
     let pad = visual(col - 1);
     let width = visual(col - 1 + width).saturating_sub(pad).max(1);
-    Mark { line, pad, width, ch, color, label }
+    Mark { start: span.start, base, line, pad, width, ch, color, label }
 }
 
 /// Show one source line with its underlines. The rightmost label goes on
 /// the underline row; any others go on rows below, under their marks.
 fn snippet(out: &mut String, src: &Source, line: usize, marks: &[&Mark], w: usize, c: &Colors) {
-    let shown = src.line(line).replace('\t', "    ");
+    let shown = src.line_of(marks[0].start, line).replace('\t', "    ");
     let _ = writeln!(out, "{}{:>w$} |{} {}", c.blue, line, c.reset, shown);
     let mut row = String::new();
     let mut at = 0;
