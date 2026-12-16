@@ -600,7 +600,8 @@ impl<'a> Lexer<'a> {
                 self.depth.pop();
             }
             // `List<` (a type name right before `<`; not a constant like `MAX`) opens type arguments...
-            Tok::Lt if matches!(self.toks.last(), Some((Tok::Ident(n), sp))
+            Tok::Lt
+                if matches!(self.toks.last(), Some((Tok::Ident(n), sp))
                 if n.starts_with(|c: char| c.is_ascii_uppercase())
                     && (n.len() == 1 || n.chars().any(|c| c.is_lowercase()))
                     && sp.end == self.base + start) =>
