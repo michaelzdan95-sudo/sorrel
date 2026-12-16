@@ -152,7 +152,7 @@ impl Loader<'_> {
                 return None;
             }
         };
-        let name = file.strip_prefix(root).unwrap_or(&file).display().to_string();
+        let name = slashes(file.strip_prefix(root).unwrap_or(&file));
         let base = self.src.add_file(name.clone(), text.clone());
         let (block, public) = match crate::parser::parse_module(&text, base) {
             Ok(b) => b,
@@ -324,15 +324,21 @@ fn find(root: &Path, rel: &Path) -> Option<PathBuf> {
     Some(root.join(rel).with_extension(EXT)).filter(|p| is_file(p))
 }
 
+/// A path relative to the project, written with `/` on every system, so
+/// messages read the same on Windows.
+fn slashes(p: &Path) -> String {
+    p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     let rel: PathBuf = path.iter().collect();
-    let shown = rel.with_extension(EXT).display().to_string();
+    let shown = slashes(&rel.with_extension(EXT));
     let mut d = Diagnostic::error(format!("can't find module `{}`", path.join("::")), span)
         .label(format!("looked for `{shown}`"));
     // A file from before the rename: `geometry.tn`.
     for old in ["tn", "tarn"] {
         if is_file(&root.join(&rel).with_extension(old)) {
-            let found = rel.with_extension(old).display().to_string();
+            let found = slashes(&rel.with_extension(old));
             return d.help(format!("`{found}` is from when this language was called Tarn; rename it to `{shown}`"));
         }
     }
