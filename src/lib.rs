@@ -1,6 +1,6 @@
-//! Tarn: a friendly, Rust-flavored programming language.
+//! Sorrel: a friendly, Rust-flavored programming language.
 //!
-//! The `tarn` command (src/main.rs) and the browser playground
+//! The `sorrel` command (src/main.rs) and the browser playground
 //! (src/wasm.rs) both use [`run_source`].
 
 // Diagnostics carry rich help text, so error values are large on purpose.

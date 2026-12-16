@@ -20,7 +20,7 @@ print(t.tags, Config {}.tags)
 
 // `..base` copies the fields you don't set; the original doesn't change.
 struct Song { title: str, plays: int }
-let s = Song { title: "Tarn", plays: 1 }
+let s = Song { title: "Sorrel", plays: 1 }
 let more = Song { plays: s.plays + 1, ..s }
 print(more, s)
 

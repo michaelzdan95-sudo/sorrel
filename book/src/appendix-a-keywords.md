@@ -2,7 +2,7 @@
 
 ## Keywords
 
-These words have a special meaning in Tarn and can't be used as names
+These words have a special meaning in Sorrel and can't be used as names
 for variables, functions or types.
 
 | Keyword | Meaning | Chapter |
@@ -33,11 +33,11 @@ or `trait`, means the type being implemented.
 
 ## Words from other languages
 
-Tarn recognizes many words and symbols from Rust and other languages, and
+Sorrel recognizes many words and symbols from Rust and other languages, and
 explains what to write instead. You'll never get a bare "syntax error" for
 these:
 
-| You wrote | Tarn suggests |
+| You wrote | Sorrel suggests |
 |---|---|
 | `let mut x` | `var x` |
 | `&x`, `&mut x`, `&self`, `&mut self` | just `x`; `self` or `var self` (Chapter 4) |

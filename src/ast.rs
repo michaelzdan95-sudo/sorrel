@@ -106,7 +106,7 @@ pub struct FnDecl {
     pub ret: Option<TypeExpr>,
     pub body: Block,
     pub span: Span,
-    /// Marked `#[test]`: run by `tarn test`, skipped otherwise.
+    /// Marked `#[test]`: run by `sorrel test`, skipped otherwise.
     pub test: bool,
     /// Set by `resolve`: how many variable slots a call needs.
     pub nslots: u32,

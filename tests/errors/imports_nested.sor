@@ -6,4 +6,4 @@ use lib::uses_palette
 
 print(favorite())
 // expect: `mix` isn't imported
-// expect: lib/uses_palette.tn:4:5
+// expect: lib/uses_palette.sor:4:5

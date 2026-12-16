@@ -1,4 +1,4 @@
-// Tarn checks the whole program
+// Sorrel checks the whole program
 // before it runs. Each mistake
 // below gets a fix. Fix them one
 // by one and press Run again.

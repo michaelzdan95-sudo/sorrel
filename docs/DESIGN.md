@@ -1,7 +1,7 @@
-# Tarn design notes
+# Sorrel design notes
 
-Tarn's goal is to make programming easier without making programs sloppier.
-Rust shows that a language can prevent whole classes of bugs. Tarn asks how
+Sorrel's goal is to make programming easier without making programs sloppier.
+Rust shows that a language can prevent whole classes of bugs. Sorrel asks how
 much of that safety you can keep while removing most of what makes Rust
 slow to learn.
 
@@ -9,7 +9,7 @@ slow to learn.
 
 1. **Errors are part of the user interface.** Every error message says what
    went wrong, points at the code, and suggests a fix. A message that just
-   says "syntax error" is a bug in Tarn. Every rule in `tests/errors/` is
+   says "syntax error" is a bug in Sorrel. Every rule in `tests/errors/` is
    tested so the messages can't quietly get worse.
 2. **No hidden state.** Variables don't change unless they're declared
    `var`. Values don't change behind your back because something else holds
@@ -20,9 +20,9 @@ slow to learn.
 4. **One obvious way.** One integer type, one decimal type, one string type,
    one list type, one map type.
 5. **Meet people where they are.** Recognize habits from Rust, Python and
-   JavaScript, and explain the Tarn way when someone uses them.
+   JavaScript, and explain the Sorrel way when someone uses them.
 
-## What Tarn keeps from Rust
+## What Sorrel keeps from Rust
 
 | Feature | Why it stays |
 | ------- | ------------ |
@@ -34,7 +34,7 @@ slow to learn.
 | Integer overflow checks | Overflow is an error, never a silent wrap-around |
 | Error-message style | Rust's compiler set the standard for friendly diagnostics |
 
-## What Tarn changes, and why
+## What Sorrel changes, and why
 
 ### No references, no borrow checker: value semantics instead
 
@@ -42,8 +42,8 @@ This is the biggest change. In Rust, `let b = a` either moves `a` (so you
 can't use it anymore) or, with `&a`, creates a reference governed by
 lifetime rules. Learning those rules is most of Rust's learning curve.
 
-In Tarn, `let b = a` makes `b` an independent copy. Changing `b` never
-changes `a`. This gives Tarn the property that makes Rust's references safe
+In Sorrel, `let b = a` makes `b` an independent copy. Changing `b` never
+changes `a`. This gives Sorrel the property that makes Rust's references safe
 (no shared mutable state, so no "spooky action at a distance") without asking
 you to prove it to a compiler.
 
@@ -77,7 +77,7 @@ A line starting with `.` continues a method chain. Semicolons still work
 when you want two statements on one line.
 
 Rust uses a trailing semicolon to decide whether a block returns its last
-value, which confuses beginners. In Tarn, a block's value is simply its last
+value, which confuses beginners. In Sorrel, a block's value is simply its last
 expression.
 
 ### Inferred types, checked before running
@@ -129,7 +129,7 @@ implement a needed trait, each with the code to add.
 
 The difference: a trait can be used directly as a type. `List<Shape>` holds
 any values whose types implement `Shape`. In Rust this needs
-`Vec<Box<dyn Shape>>`, which exposes how the values are stored; Tarn values
+`Vec<Box<dyn Shape>>`, which exposes how the values are stored; Sorrel values
 already carry their type at runtime, so there's nothing to box. Through a
 trait type you can only call the trait's methods, so code stays honest about
 what it relies on.
@@ -153,7 +153,7 @@ argument; one method that returns text covers the common case.
 ### A standard library you don't have to install
 
 Rust keeps randomness, time formatting and more in crates, so a first dice
-game starts with editing `Cargo.toml`. Tarn has `random(1..=6)`,
+game starts with editing `Cargo.toml`. Sorrel has `random(1..=6)`,
 `random_float()`, `now()`, `args()` and `write_file()` built in. Method names
 follow Rust (`trim_start`, `split_once`, `strip_prefix`, `retain`,
 `max_by_key`, `chunks`), so what you learn carries over; the differences are
@@ -168,8 +168,8 @@ the program runs.
 ### `use` loads a whole file; no `mod` or `pub`
 
 Rust needs `mod geometry;` in a parent file, `pub` on every item and a
-`use` for each name, and beginners hit all three at once. In Tarn,
-`use geometry` loads `geometry.tn` and brings in everything it defines.
+`use` for each name, and beginners hit all three at once. In Sorrel,
+`use geometry` loads `geometry.sor` and brings in everything it defines.
 Paths start from the folder of the file you ran (like `crate::`), so the
 same `use` line means the same file wherever it's written.
 
@@ -195,13 +195,13 @@ real programs show whether they're needed.
 ### Tests: Rust's `#[test]`, without `mod tests`
 
 A test is a function marked `#[test]`, exactly as in Rust, so there's
-nothing new to learn and Rust habits carry over. What Tarn drops is the
+nothing new to learn and Rust habits carry over. What Sorrel drops is the
 setup around it: no `#[cfg(test)] mod tests { use super::*; ... }` and no
-separate test crate. `tarn test` loads the program's definitions and
+separate test crate. `sorrel test` loads the program's definitions and
 constants, runs each test in a fresh interpreter, and never runs top-level
 code or `main`. A test may return `Result`, so `?` reads naturally, and the
 checker rejects a test that takes parameters or returns anything else,
-since `tarn test` couldn't call it or judge it.
+since `sorrel test` couldn't call it or judge it.
 
 `#[test]` is the only attribute. Others get a targeted error: `#[derive]`
 explains that values can already be printed, compared and copied, and a
@@ -247,17 +247,17 @@ These need a decision from whoever is steering the language:
 1. **Integer division.** `7 / 2` is `3`, as in Rust. This is predictable, but
    it catches beginners: `[90, 85].sum() / 2` gives `87`, not `87.5`.
    Python 3's answer is that `/` always gives a float and `//` divides
-   integers, but `//` is Tarn's comment syntax. Options: keep Rust's rule;
+   integers, but `//` is Sorrel's comment syntax. Options: keep Rust's rule;
    make `/` always produce a float and add an `.div()` method; or warn when
    an integer division result is converted to a float.
-2. **Static typing.** Should Tarn infer types everywhere (like Rust or
+2. **Static typing.** Should Sorrel infer types everywhere (like Rust or
    TypeScript) and reject mismatches before running, or stay gradually typed
    (only check what's written)? Full inference catches more bugs; gradual
    typing keeps quick scripts quick.
 3. **Shared mutable data.** Value semantics covers most programs. For
-   graphs, caches and UI state, Tarn will eventually need an explicit,
+   graphs, caches and UI state, Sorrel will eventually need an explicit,
    visible way to share something, such as a `Ref<T>` type.
-4. **Performance target.** Should Tarn be a scripting language (an
+4. **Performance target.** Should Sorrel be a scripting language (an
    interpreter is enough) or compete with Rust and Go (needs a compiler)?
    The value-semantics design allows both.
 
@@ -269,11 +269,11 @@ These need a decision from whoever is steering the language:
   variable plus a number, a call to a known function, a field read) picked
   out ahead of time. Anything it doesn't handle falls back to walking the
   syntax tree (`interp.rs`), which shares the same frames, so a new feature
-  only has to be added to the tree walker to work. Together they make Tarn
+  only has to be added to the tree walker to work. Together they make Sorrel
   about as fast as Python; see the README's Speed section.
 - The checker (`src/check.rs`) is a separate pass, so it can report all
-  problems at once and run without executing anything (`tarn check`).
-- `tarn fmt` works on tokens, not the syntax tree: it keeps your line
+  problems at once and run without executing anything (`sorrel check`).
+- `sorrel fmt` works on tokens, not the syntax tree: it keeps your line
   breaks and comments and only fixes indentation and spacing, like `gofmt`.
   It refuses to write a file unless the result has the same tokens as the
   input, so a formatter bug can't change what a program does.

@@ -1,4 +1,4 @@
-// Tests: mark a function with #[test], then run `tarn test testing.tn`
+// Tests: mark a function with #[test], then run `sorrel test testing.sor`
 // (in the playground, press Test). A normal run skips the tests.
 
 fn word_count(text: str) -> int {
@@ -34,5 +34,5 @@ fn average_is_exact() {
     assert_eq(scores.sum() / scores.len(), 87.5)
 }
 
-print("{word_count("hello tarn world")} words")
+print("{word_count("hello sorrel world")} words")
 print(parse_score("x"))

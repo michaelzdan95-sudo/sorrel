@@ -1,8 +1,8 @@
-//! Modules: `use geometry` loads `geometry.tn` (or `geometry.tarn`) and
+//! Modules: `use geometry` loads `geometry.sor` and
 //! brings in everything it defines.
 //!
 //! Module paths always start from the folder of the file you ran, like
-//! `crate::` in Rust: `use shapes::circle` loads `shapes/circle.tn`, from
+//! `crate::` in Rust: `use shapes::circle` loads `shapes/circle.sor`, from
 //! the main file and from any module alike. Each file is loaded once, so
 //! two modules can both `use` a third.
 //!
@@ -103,11 +103,10 @@ impl Loader<'_> {
     /// path, or `None` if it couldn't be found.
     fn load_one(&mut self, path: &[String], span: Span) -> Option<PathBuf> {
         let Some(root) = self.root else {
-            self.diags.push(
-                Diagnostic::error("modules aren't available here", span).label("can't load other files").help(
-                    "the playground runs one file; put everything in it, or run `tarn` on your computer to use modules",
-                ),
-            );
+            self.diags
+                .push(Diagnostic::error("modules aren't available here", span).label("can't load other files").help(
+                "the playground runs one file; put everything in it, or run `sorrel` on your computer to use modules",
+            ));
             return None;
         };
         let rel: PathBuf = path.iter().collect();
@@ -202,17 +201,19 @@ fn not_defined(module: &str, name: &str, span: Span, defined: &HashMap<String, S
     d
 }
 
-/// `root/rel.tn`, else `root/rel.tarn`.
+/// `root/rel.sor`.
+const EXT: &str = "sor";
+
 fn find(root: &Path, rel: &Path) -> Option<PathBuf> {
-    ["tn", "tarn"].iter().map(|ext| root.join(rel).with_extension(ext)).find(|p| p.is_file())
+    Some(root.join(rel).with_extension(EXT)).filter(|p| p.is_file())
 }
 
 fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     let rel: PathBuf = path.iter().collect();
-    let shown = rel.with_extension("tn").display().to_string();
+    let shown = rel.with_extension(EXT).display().to_string();
     let mut d = Diagnostic::error(format!("can't find module `{}`", path.join("::")), span)
         .label(format!("looked for `{shown}`"));
-    // A parent module that exists: `use geometry::area` where `geometry.tn` is a file.
+    // A parent module that exists: `use geometry::area` where `geometry.sor` is a file.
     for n in (1..path.len()).rev() {
         let parent: PathBuf = path[..n].iter().collect();
         if find(root, &parent).is_some() {
@@ -229,7 +230,7 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
             let p = e.path();
-            if matches!(p.extension().and_then(|x| x.to_str()), Some("tn" | "tarn")) {
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("sor" | "sorrel")) {
                 if let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
                     names.push(stem.to_string());
                 }

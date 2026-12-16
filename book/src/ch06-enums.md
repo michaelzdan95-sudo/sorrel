@@ -4,11 +4,11 @@ A struct holds several values at once. An *enum* is a value that is one of
 a fixed set of possibilities, called *variants*. A traffic light is red,
 yellow *or* green; a shape is a circle *or* a rectangle; a search finds
 something *or* nothing. Enums, together with `match`, are one of the most
-useful tools Tarn borrows from Rust.
+useful tools Sorrel borrows from Rust.
 
 ## Defining an enum
 
-```tarn
+```sorrel
 enum Light {
     Red
     Yellow
@@ -34,7 +34,7 @@ value.
 `match` compares a value against a list of *patterns* and runs the arm for
 the first one that fits:
 
-```tarn
+```sorrel
 enum Light {
     Red
     Yellow
@@ -64,7 +64,7 @@ Inside a `match`, and anywhere else the name is clear, you can leave off
 the enum name and write just the variant. This reads more lightly, and the
 rest of the book often does it:
 
-```tarn
+```sorrel
 enum Light {
     Red
     Yellow
@@ -86,15 +86,15 @@ print(next(Light::Red), next(Light::Yellow))
 Green Red
 ```
 
-If two enums both have a variant with the same name, Tarn will ask you to
+If two enums both have a variant with the same name, Sorrel will ask you to
 write the enum name so it's clear which one you mean.
 
 ### Every case must be handled
 
-A `match` must cover every possible value. Forget one and Tarn tells you,
+A `match` must cover every possible value. Forget one and Sorrel tells you,
 before the program runs, exactly which one is missing:
 
-```tarn,error
+```sorrel,error
 enum Light {
     Red
     Yellow
@@ -111,7 +111,7 @@ fn seconds(light: Light) -> int {
 
 ```output
 error: this `match` doesn't handle every `Light`
- --> main.tn:8:5
+ --> main.sor:8:5
   |
 8 |     match light {
   |     ^^^^^ missing `Yellow`
@@ -122,12 +122,12 @@ found 1 problem; nothing was run
 ```
 
 This is more useful than it first looks. When you add a variant to an enum
-later, Tarn points out every `match` that needs to learn about it.
+later, Sorrel points out every `match` that needs to learn about it.
 
 The pattern `_` matches anything. Use it as the last arm to mean "every
 other case":
 
-```tarn
+```sorrel
 enum Light {
     Red
     Yellow
@@ -153,7 +153,7 @@ true false
 A variant can hold values. Each variant can hold different kinds and
 amounts of data:
 
-```tarn
+```sorrel
 enum Shape {
     Circle(float)
     Rect(float, float)
@@ -194,7 +194,7 @@ exists inside the `Circle` arm.
 When a variant holds several values, names make it clearer which is which.
 Write the fields in braces, as in a struct:
 
-```tarn
+```sorrel
 enum Event {
     Click { x: int, y: int }
     Key { name: str, shift: bool }
@@ -238,7 +238,7 @@ values as well as names: `shift: true` must be `true` for the arm to run.
 strings, ranges and tuples, can be combined with `|`, and an arm can add a
 condition with `if`, called a *guard*:
 
-```tarn
+```sorrel
 fn describe(n: int) -> str {
     match n {
         0 => "zero"
@@ -264,7 +264,7 @@ for n in [0, 2, 7, -4, 100] {
 
 Matching on a tuple lets you look at two values at once:
 
-```tarn
+```sorrel
 fn fizzbuzz(n: int) -> str {
     match (n % 3, n % 5) {
         (0, 0) => "FizzBuzz"
@@ -282,14 +282,14 @@ print([1, 3, 5, 15].map(fizzbuzz))
 ```
 
 There are infinitely many `int`s and `str`s, so a `match` on them almost
-always needs a `_` arm at the end. Tarn will remind you if it's missing.
+always needs a `_` arm at the end. Sorrel will remind you if it's missing.
 
 ## Methods on enums
 
 Enums can have methods too, in an `impl` block. Inside, `match self`
 is the usual way to start:
 
-```tarn
+```sorrel
 enum Coin {
     Penny
     Nickel
@@ -320,7 +320,7 @@ When no variant holds data, `Coin::all()` gives every variant, in the order
 they're declared. It's handy for menus, tables and tests that should cover
 every case:
 
-```tarn
+```sorrel
 enum Coin {
     Penny
     Nickel
@@ -346,20 +346,20 @@ Quarter
 
 Many languages have a special value, often called `null`, that means "no
 value here". It's convenient, and it's the source of countless crashes,
-because any variable might secretly be null. Tarn, like Rust, has no null:
+because any variable might secretly be null. Sorrel, like Rust, has no null:
 
-```tarn,error
+```sorrel,error
 let middle_name = null
 ```
 
 ```output
 error: can't find `null` here
- --> main.tn:1:19
+ --> main.sor:1:19
   |
 1 | let middle_name = null
   |                   ^^^^ not found
   |
-  = help: Tarn has no null. Use `None` to mean "no value" (it's an `Option`)
+  = help: Sorrel has no null. Use `None` to mean "no value" (it's an `Option`)
 
 found 1 problem; nothing was run
 ```
@@ -367,7 +367,7 @@ found 1 problem; nothing was run
 Instead, a value that might be missing has the type `Option`. It's an
 ordinary enum, built in, that looks like this:
 
-```tarn,ignore
+```sorrel,ignore
 enum Option<T> {
     Some(T)
     None
@@ -379,7 +379,7 @@ inside or `None`. Because `Some` and `None` are used so often, you write
 them without `Option::`. Many built-in methods return an `Option`, such as
 looking something up in a list:
 
-```tarn
+```sorrel
 let names = ["Ada", "Grace", "Linus"]
 print(names.find(|n| n.starts_with("G")))
 print(names.find(|n| n.starts_with("Z")))
@@ -393,7 +393,7 @@ None
 The point of `Option` is that you can't forget the missing case. An
 `Option<str>` is not a `str`, so you can't use it as one by accident:
 
-```tarn,error
+```sorrel,error
 let names = ["Ada", "Grace", "Linus"]
 let found = names.find(|n| n.starts_with("G"))
 print(found.len())
@@ -401,7 +401,7 @@ print(found.len())
 
 ```output
 error: `Option` has no method named `len`
- --> main.tn:3:13
+ --> main.sor:3:13
   |
 3 | print(found.len())
   |             ^^^ this is an `Option<str>`
@@ -413,7 +413,7 @@ found 1 problem; nothing was run
 
 To get the value out, handle both cases. `match` always works:
 
-```tarn
+```sorrel
 let names = ["Ada", "Grace", "Linus"]
 
 for letter in ["G", "Z"] {
@@ -434,7 +434,7 @@ Z: nobody
 When you only care about one case, `if let` is shorter than a `match`. It
 runs its block only if the pattern fits, and can have an `else`:
 
-```tarn
+```sorrel
 let scores = ["ada": 91, "grace": 87]
 
 if let Some(s) = scores.get("ada") {
@@ -456,7 +456,7 @@ no score for linus
 `while let` repeats as long as the pattern fits. Here `pop` returns
 `Some(item)` until the list is empty, then `None`:
 
-```tarn
+```sorrel
 var todo = ["write", "test", "ship"]
 while let Some(task) = todo.pop() {
     print("doing {task}")
@@ -476,7 +476,7 @@ otherwise. `let ... else` says exactly that: it takes a value apart with a
 pattern, and if the pattern doesn't fit, runs the `else` block, which must
 leave with `return`, `break`, `continue` or `panic`:
 
-```tarn
+```sorrel
 fn initials(name: str) -> str {
     let Some(first) = name.words().first() else {
         return "?"
@@ -502,7 +502,7 @@ main path of a function unindented, instead of nesting it inside `if let`.
 
 Some patterns come up so often that `Option` has methods for them:
 
-```tarn
+```sorrel
 let some: Option<int> = Some(4)
 let none: Option<int> = None
 
@@ -525,14 +525,14 @@ There's also `unwrap()`, which gives the value and stops the program with
 an error if there isn't one. It's fine in quick experiments and in tests,
 but in a real program it's a crash waiting to happen:
 
-```tarn,error
+```sorrel,error
 let empty: List<int> = []
 print(empty.first().unwrap())
 ```
 
 ```output
 runtime error: called `.unwrap()` on `None`
- --> main.tn:2:7
+ --> main.sor:2:7
   |
 2 | print(empty.first().unwrap())
   |       ^^^^^^^^^^^^^^^^^^^^^^
@@ -559,4 +559,4 @@ along.
   `unwrap_or`.
 
 So far we've stored many values in lists without looking at them closely.
-The next chapter covers Tarn's collections: lists, maps and sets.
+The next chapter covers Sorrel's collections: lists, maps and sets.

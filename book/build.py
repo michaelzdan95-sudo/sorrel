@@ -7,7 +7,7 @@ Reads the chapters in the order book/src/SUMMARY.md lists them and turns
 their Markdown into HTML, with no libraries needed. It understands the
 Markdown the book uses: headings, paragraphs, lists, tables, block quotes,
 links, emphasis, inline code and fenced code blocks, including the
-```tarn block flags described in tests/book.rs.
+```sorrel block flags described in tests/book.rs.
 """
 
 import html
@@ -163,12 +163,12 @@ def code_block(info, code, nxt):
         return f'<div class="sh"><pre>{color_output(code)}</pre></div>'
     if lang == "rust":
         return f'<div class="code rust"><div class="lab"><span class="file">Rust</span></div><pre>{esc(code)}</pre></div>'
-    if lang != "tarn":
+    if lang != "sorrel":
         return f'<div class="code"><pre>{esc(code)}</pre></div>'
     if "hide" in flags:
-        cmd = "tarn test" if "test" in flags else "tarn"
+        cmd = "sorrel test" if "test" in flags else "sorrel"
         args = (" " + opts["args"]) if opts.get("args") else ""
-        line = f"$ {cmd} {opts.get('name', 'main.tn')}{args}"
+        line = f"$ {cmd} {opts.get('name', 'main.sor')}{args}"
         return f'<div class="sh run"><pre>{esc(line)}</pre></div>'
     label = ""
     if "file" in opts:
@@ -176,7 +176,7 @@ def code_block(info, code, nxt):
     elif "error" in flags:
         label = '<span class="bad">Stops with an error</span>'
     elif "test" in flags:
-        label = '<span>Run with <code>tarn test</code></span>'
+        label = '<span>Run with <code>sorrel test</code></span>'
     elif "ignore" in flags:
         label = '<span>Not run on its own</span>'
     elif "args" in opts:

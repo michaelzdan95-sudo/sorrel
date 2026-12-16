@@ -3,10 +3,10 @@
 
 Usage: python3 book/update_outputs.py [chapter.md ...]
 
-Runs each ```tarn example the way `cargo test --test book` does (see
+Runs each ```sorrel example the way `cargo test --test book` does (see
 tests/book.rs for the block flags) and writes what it printed into the
 ```output block that follows it. Review the diff afterwards: this records
-what Tarn does, not what the book means to say.
+what Sorrel does, not what the book means to say.
 """
 
 import os
@@ -17,16 +17,16 @@ import sys
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-tarn = root / "target" / "debug" / "tarn"
+sorrel = root / "target" / "debug" / "sorrel"
 subprocess.run(["cargo", "build", "-q"], cwd=root, check=True)
 
 
 def run(code, flags, workdir):
-    (workdir / "main.tn").write_text(code)
-    cmd = [str(tarn)]
+    (workdir / "main.sor").write_text(code)
+    cmd = [str(sorrel)]
     if "test" in flags:
         cmd.append("test")
-    cmd.append("main.tn")
+    cmd.append("main.sor")
     for f in flags:
         if f.startswith("args="):
             cmd += f[len("args="):].split(" ")
@@ -38,7 +38,7 @@ def run(code, flags, workdir):
 
 def update(path):
     lines = path.read_text().split("\n")
-    workdir = pathlib.Path(tempfile.mkdtemp(prefix="tarn-book-"))
+    workdir = pathlib.Path(tempfile.mkdtemp(prefix="sorrel-book-"))
     out, i, last = [], 0, None
     changed = 0
     while i < len(lines):
@@ -62,7 +62,7 @@ def update(path):
             i = j + 1
             continue
         out += lines[i : j + 1]
-        if parts[0] == "tarn":
+        if parts[0] == "sorrel":
             flags = parts[1:]
             file = next((f[len("file="):] for f in flags if f.startswith("file=")), None)
             if file:

@@ -1,15 +1,15 @@
 [package]
-name = "tarn"
+name = "sorrel"
 version = "0.1.0"
 edition = "2021"
-description = "Tarn: a friendly, Rust-flavored programming language"
+description = "Sorrel: a friendly, Rust-flavored programming language"
 license = "Apache-2.0"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
 
 [[bin]]
-name = "tarn"
+name = "sorrel"
 path = "src/main.rs"
 
 [dependencies]

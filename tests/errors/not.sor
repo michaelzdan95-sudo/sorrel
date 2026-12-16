@@ -1,0 +1,2 @@
+// expect: Sorrel uses `not` instead of `!`
+let ok = !true

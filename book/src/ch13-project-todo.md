@@ -9,13 +9,13 @@ files.
 Here's what using it will look like:
 
 ```console
-$ tarn todo.tn add buy milk
+$ sorrel todo.sor add buy milk
 Added #1: buy milk
-$ tarn todo.tn add call mum
+$ sorrel todo.sor add call mum
 Added #2: call mum
-$ tarn todo.tn done 1
+$ sorrel todo.sor done 1
 Done: buy milk
-$ tarn todo.tn
+$ sorrel todo.sor
  1. [x] buy milk
  2. [ ] call mum
 ```
@@ -37,16 +37,16 @@ Each of these becomes a module:
 
 | File | Holds |
 |---|---|
-| `tasks.tn` | the `Task` struct, and turning tasks into lines of text and back |
-| `commands.tn` | the `Command` enum, and working out the command from the arguments |
-| `app.tn` | loading and saving the list, and carrying out each command |
-| `todo.tn` | the main program, which hands the arguments to `app.tn` |
+| `tasks.sor` | the `Task` struct, and turning tasks into lines of text and back |
+| `commands.sor` | the `Command` enum, and working out the command from the arguments |
+| `app.sor` | loading and saving the list, and carrying out each command |
+| `todo.sor` | the main program, which hands the arguments to `app.sor` |
 
 ## Tasks
 
-`tasks.tn` starts with the `Task` struct and three methods:
+`tasks.sor` starts with the `Task` struct and three methods:
 
-```tarn,file=tasks.tn
+```sorrel,file=tasks.sor
 // A task, and how tasks are written to and read from a text file.
 
 struct Task {
@@ -124,11 +124,11 @@ sure a bad line is reported with its line number.
 
 ## Commands
 
-Next, `commands.tn` works out what the user asked for. An enum is the
+Next, `commands.sor` works out what the user asked for. An enum is the
 natural fit: each command is one variant, and those that need more
 information carry it.
 
-```tarn,file=commands.tn
+```sorrel,file=commands.sor
 // What the user asked for, worked out from the command-line arguments.
 
 enum Command {
@@ -189,9 +189,9 @@ that shouldn't.
 
 ## Putting it together
 
-`app.tn` uses the other two modules and does the actual work:
+`app.sor` uses the other two modules and does the actual work:
 
-```tarn,file=app.tn
+```sorrel,file=app.sor
 use tasks
 use commands
 
@@ -265,7 +265,7 @@ Look at how `Done` changes a task: `tasks[n - 1].done = true`. Because
 `tasks` is a `var`, we can change a field of one of its items directly.
 
 The `match` must handle every `Command`. If you add a variant to
-`Command` later, say `Undo(int)`, Tarn will point at this `match` until
+`Command` later, say `Undo(int)`, Sorrel will point at this `match` until
 you handle it.
 
 ## The main program
@@ -273,7 +273,7 @@ you handle it.
 The main file is short. `main` returns a `Result`, so an error from `run`
 is shown to the user, and the program exits with a failure status:
 
-```tarn,ignore
+```sorrel,ignore
 use app
 
 fn main() -> Result<(), str> {
@@ -285,7 +285,7 @@ fn main() -> Result<(), str> {
 
 Let's run it. With no file yet, there's nothing to do:
 
-```tarn,hide,name=todo.tn
+```sorrel,hide,name=todo.sor
 use app
 
 fn main() -> Result<(), str> {
@@ -299,7 +299,7 @@ Nothing to do!
 
 Add some tasks:
 
-```tarn,hide,name=todo.tn,args=add buy milk
+```sorrel,hide,name=todo.sor,args=add buy milk
 use app
 
 fn main() -> Result<(), str> {
@@ -311,7 +311,7 @@ fn main() -> Result<(), str> {
 Added #1: buy milk
 ```
 
-```tarn,hide,name=todo.tn,args=add call mum
+```sorrel,hide,name=todo.sor,args=add call mum
 use app
 
 fn main() -> Result<(), str> {
@@ -323,7 +323,7 @@ fn main() -> Result<(), str> {
 Added #2: call mum
 ```
 
-```tarn,hide,name=todo.tn,args=add water the plants
+```sorrel,hide,name=todo.sor,args=add water the plants
 use app
 
 fn main() -> Result<(), str> {
@@ -337,7 +337,7 @@ Added #3: water the plants
 
 Mark one as done and look at the list:
 
-```tarn,hide,name=todo.tn,args=done 2
+```sorrel,hide,name=todo.sor,args=done 2
 use app
 
 fn main() -> Result<(), str> {
@@ -349,7 +349,7 @@ fn main() -> Result<(), str> {
 Done: call mum
 ```
 
-```tarn,hide,name=todo.tn,args=list
+```sorrel,hide,name=todo.sor,args=list
 use app
 
 fn main() -> Result<(), str> {
@@ -373,7 +373,7 @@ fn main() -> Result<(), str> {
 
 Clear out the finished task:
 
-```tarn,hide,name=todo.tn,args=clear
+```sorrel,hide,name=todo.sor,args=clear
 use app
 
 fn main() -> Result<(), str> {
@@ -385,7 +385,7 @@ fn main() -> Result<(), str> {
 Removed 1 finished task(s)
 ```
 
-```tarn,hide,name=todo.tn
+```sorrel,hide,name=todo.sor
 use app
 
 fn main() -> Result<(), str> {
@@ -400,7 +400,7 @@ fn main() -> Result<(), str> {
 
 And try some mistakes:
 
-```tarn,error,hide,name=todo.tn,args=done 7
+```sorrel,error,hide,name=todo.sor,args=done 7
 use app
 
 fn main() -> Result<(), str> {
@@ -412,7 +412,7 @@ fn main() -> Result<(), str> {
 error: there's no task #7
 ```
 
-```tarn,error,hide,name=todo.tn,args=fly to the moon
+```sorrel,error,hide,name=todo.sor,args=fly to the moon
 use app
 
 fn main() -> Result<(), str> {
@@ -429,9 +429,9 @@ The errors are short and say what to do, because `main` returns them as
 
 ## Running the tests
 
-`tarn test todo.tn` runs the tests in every module the program uses:
+`sorrel test todo.sor` runs the tests in every module the program uses:
 
-```tarn,test,hide,name=todo.tn
+```sorrel,test,hide,name=todo.sor
 use app
 
 fn main() -> Result<(), str> {
@@ -454,7 +454,7 @@ test rejects_bad_commands ... ok
 The program is small enough to change easily. Some things to try:
 
 - **An `undo N` command** that marks a task as not done. Add a variant to
-  `Command`, and let Tarn show you where it needs handling.
+  `Command`, and let Sorrel show you where it needs handling.
 - **A `remove N` command** that deletes a task. Lists have a `remove`
   method.
 - **Priorities**: let `add !buy milk` mark a task as important, store it
@@ -468,7 +468,7 @@ you break something that used to work.
 
 ## Summary
 
-This chapter built a complete program from the parts of Tarn you've
+This chapter built a complete program from the parts of Sorrel you've
 learned:
 
 - **Structs** for the data (`Task`) and **enums** for the choices
@@ -479,4 +479,4 @@ learned:
   **tests** next to the code they check.
 - `args()`, `read_file` and `write_file` to talk to the outside world.
 
-The last chapter covers the tools that come with Tarn.
+The last chapter covers the tools that come with Sorrel.

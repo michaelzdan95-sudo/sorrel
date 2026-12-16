@@ -1,0 +1,3 @@
+#[inline]
+fn f() {}
+// expect: Sorrel doesn't have the attribute `#[inline]`

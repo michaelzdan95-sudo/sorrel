@@ -1,15 +1,15 @@
-# Appendix C: Tarn for Rust Programmers
+# Appendix C: Sorrel for Rust Programmers
 
-If you know Rust, you already know most of Tarn. This appendix starts
+If you know Rust, you already know most of Sorrel. This appendix starts
 with the things you'll stop writing if you switch, then lists what carries
 over, what's different, and what isn't there.
 
 ## Why switch: what you stop writing
 
-Tarn keeps what makes Rust code trustworthy: no null, enums with data,
+Sorrel keeps what makes Rust code trustworthy: no null, enums with data,
 `match` that must cover every case, `Result` and `?`, values that don't
 change unless you say so. What it drops is the ceremony. Here is the same
-job done both ways. The Rust is what you'd really write; the Tarn runs as
+job done both ways. The Rust is what you'd really write; the Sorrel runs as
 shown.
 
 ### Builder types for optional arguments
@@ -27,9 +27,9 @@ fn fetch(url: &str, timeout: Option<u64>, retries: Option<u32>) -> String {
 fetch("https://example.com", None, Some(3));
 ```
 
-In Tarn, parameters have defaults and calls can name what they set:
+In Sorrel, parameters have defaults and calls can name what they set:
 
-```tarn
+```sorrel
 fn fetch(url: str, timeout: int = 30, retries: int = 0) -> str {
     "GET {url} (timeout {timeout}s, {retries} retries)"
 }
@@ -66,9 +66,9 @@ impl Default for Config {
 let dev = Config { debug: true, ..Default::default() };
 ```
 
-In Tarn, the defaults sit on the fields:
+In Sorrel, the defaults sit on the fields:
 
-```tarn
+```sorrel
 struct Config {
     host: str = "localhost"
     port: int = 8080
@@ -108,9 +108,9 @@ let user: User = serde_json::from_str(text)?;
 let back = serde_json::to_string(&user)?;
 ```
 
-In Tarn, every type can already do it:
+In Sorrel, every type can already do it:
 
-```tarn
+```sorrel
 struct User {
     name: str
     tags: List<str> = []
@@ -135,9 +135,9 @@ The JSON layout is serde's, so the two can read each other's output.
 
 To print a Rust value, compare it, copy it or use it as a map key, you
 derive the traits first, and remember to add them to every type it
-contains. In Tarn every value can do all of that:
+contains. In Sorrel every value can do all of that:
 
-```tarn
+```sorrel
 struct Point {
     x: int
     y: int
@@ -167,9 +167,9 @@ enum Tree {
 let tree = Tree::Node(Box::new(Tree::Leaf), 1, Box::new(Tree::Leaf));
 ```
 
-In Tarn it's written as it's meant:
+In Sorrel it's written as it's meant:
 
-```tarn
+```sorrel
 enum Tree {
     Leaf
     Node(Tree, int, Tree)
@@ -193,10 +193,10 @@ print(sum(tree))
 ### The strum crate to list an enum's variants
 
 Rust can't list an enum's variants without a macro crate
-(`#[derive(EnumIter)]` from strum). In Tarn it's built in, for enums whose
+(`#[derive(EnumIter)]` from strum). In Sorrel it's built in, for enums whose
 variants hold no data:
 
-```tarn
+```sorrel
 enum Size { Small, Medium, Large }
 
 for s in Size::all() {
@@ -223,10 +223,10 @@ for s in &scores {
 }
 ```
 
-In Tarn, the loop works on its own copy of the list, so changing the list
+In Sorrel, the loop works on its own copy of the list, so changing the list
 inside it is fine, and does what you'd expect:
 
-```tarn
+```sorrel
 var scores = [1, 2, 3]
 for s in scores {
     if s > 1 {
@@ -246,17 +246,17 @@ no `.clone()` to make the compiler happy, and no `Rc<RefCell<...>>`.
 
 ### And the rest
 
-- **No compile step.** `tarn file.tn` runs a file at once; there's no
+- **No compile step.** `sorrel file.sor` runs a file at once; there's no
   `Cargo.toml` for a twenty-line script.
 - **Strings without the split.** No `String` versus `&str`, no
   `.to_string()`, and `name[0]` gives the first character.
 - **Closures without the zoo.** No `Fn`, `FnMut`, `FnOnce`, `move` or
   `Box<dyn Fn>`: a closure's type is just `fn(int) -> int`.
 - **Errors that know Rust.** Write `let mut`, `&self`, `println!` or `i32`
-  out of habit and Tarn tells you its word for it.
+  out of habit and Sorrel tells you its word for it.
 
-What you give up is in [Not in Tarn (yet)](appendix-c-rust.md#not-in-tarn-yet), below. The
-biggest item is speed: Tarn is interpreted, about as fast as Python, so
+What you give up is in [Not in Sorrel (yet)](appendix-c-rust.md#not-in-sorrel-yet), below. The
+biggest item is speed: Sorrel is interpreted, about as fast as Python, so
 it's for scripts, tools, prototypes and learning, not for code where every
 microsecond counts.
 
@@ -277,7 +277,7 @@ microsecond counts.
 
 ## Different from Rust
 
-| Rust | Tarn | Why |
+| Rust | Sorrel | Why |
 |---|---|---|
 | `let mut x` | `var x` | one word, and it reads as "variable" |
 | `&x`, `&mut x`, lifetimes | nothing | values are copied on assignment ([Chapter 4](ch04-values.md)) |
@@ -301,35 +301,35 @@ microsecond counts.
 | `Vec<Box<dyn Shape>>` | `List<Shape>` | a trait is a type |
 | `impl Fn(i32) -> i32`, `Box<dyn Fn>` | `fn(int) -> int` | one function type for functions and closures |
 | `Fn`, `FnMut`, `FnOnce`, `move` | nothing | closures capture copies and can't change them |
-| `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.tn` | paths start at the program's folder; everything is visible |
+| `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.sor` | paths start at the program's folder; everything is visible |
 | `std::env::args().skip(1)` | `args()` | |
 | `"héllo"[1..3]` (a byte range) | `"héllo"[1..3]` is `"él"` | strings are indexed by character |
 | `x as f64` | `x.to_float()`, or nothing | an `int` is converted to `float` automatically where one is expected |
 | iterators: `.iter().map(f).collect()` | `.map(f)` | list methods return lists |
 | `Err` from `main` prints `Error: ...` | prints `error: ...` | |
 | `#[cfg(test)] mod tests { use super::*; }` | nothing | `#[test]` functions can sit anywhere |
-| `cargo run`, `cargo test`, `rustfmt` | `tarn file.tn`, `tarn test`, `tarn fmt` | |
+| `cargo run`, `cargo test`, `rustfmt` | `sorrel file.sor`, `sorrel test`, `sorrel fmt` | |
 
 ### Values instead of references
 
 The biggest difference is in [Chapter 4](ch04-values.md). In Rust, `let b
 = a` moves `a` and `&a` borrows it, and the borrow checker makes sure that
-no one changes data while someone else is looking at it. Tarn gets the
+no one changes data while someone else is looking at it. Sorrel gets the
 same guarantee more simply: every assignment, argument and captured
 variable is an independent copy, so there's nothing to share and nothing
-to check. Copies are cheap, because Tarn only really copies a value when
+to check. Copies are cheap, because Sorrel only really copies a value when
 one of the copies is changed.
 
 The cost is that you can't have two parts of a program share one
-changing value. Where Rust code would pass `&mut`, Tarn code returns the
+changing value. Where Rust code would pass `&mut`, Sorrel code returns the
 new value, or uses a method with `var self`.
 
-## Not in Tarn (yet)
+## Not in Sorrel (yet)
 
-Tarn is young, and leaves out a lot of Rust. Some of it on purpose, some
+Sorrel is young, and leaves out a lot of Rust. Some of it on purpose, some
 of it not yet:
 
-- **Speed.** Tarn runs programs with an interpreter. It's about as fast as
+- **Speed.** Sorrel runs programs with an interpreter. It's about as fast as
   Python, which is many times slower than compiled Rust: fine for scripts,
   tools and learning; not for a game engine.
 - **Concurrency**: threads, `async`, channels.
@@ -340,7 +340,7 @@ of it not yet:
 - **Traits with type parameters or associated types**, `impl Trait`
   arguments, `where` clauses, and implementing traits for `List` or `Map`.
 - **Lazy iterators.** `map` and `filter` build a new list each time.
-- **Tuple structs** (`struct Meters(f64)`). Tarn explains what to write
+- **Tuple structs** (`struct Meters(f64)`). Sorrel explains what to write
   instead.
 - **`@` bindings** in patterns and **`if let` chains**.
 - **Private items in modules.** Everything a module defines can be used by
@@ -348,5 +348,5 @@ of it not yet:
 - **Packages.** There's no package manager; a program is the files in its
   folder.
 
-If you hit one of these, Tarn's error message will usually say so, and
-suggest the Tarn way of doing the same thing.
+If you hit one of these, Sorrel's error message will usually say so, and
+suggest the Sorrel way of doing the same thing.

@@ -1,4 +1,4 @@
-// Input for the formatter test: tests/fixtures/fmt_out.tn is the expected result.
+// Input for the formatter test: tests/fixtures/fmt_out.sor is the expected result.
 struct Point{x:float,y:float}
 impl Point{
 fn dist(self,other:Point)->float{

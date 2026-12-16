@@ -1,13 +1,13 @@
 //! The WebAssembly interface used by the browser playground.
 //!
-//! The page copies the program into memory from `tarn_alloc`, calls
-//! `tarn_run`, and receives output through its `tarn_emit` import. The
-//! clock and random seed come from the `tarn_now` and `tarn_entropy` imports.
+//! The page copies the program into memory from `sorrel_alloc`, calls
+//! `sorrel_run`, and receives output through its `sorrel_emit` import. The
+//! clock and random seed come from the `sorrel_now` and `sorrel_entropy` imports.
 
 use crate::diag::Source;
 
 #[no_mangle]
-pub extern "C" fn tarn_alloc(len: usize) -> *mut u8 {
+pub extern "C" fn sorrel_alloc(len: usize) -> *mut u8 {
     let mut v = Vec::<u8>::with_capacity(len);
     let p = v.as_mut_ptr();
     std::mem::forget(v);
@@ -15,12 +15,12 @@ pub extern "C" fn tarn_alloc(len: usize) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` must come from `tarn_alloc(len)`, with `len` bytes written to it.
+/// `ptr` must come from `sorrel_alloc(len)`, with `len` bytes written to it.
 #[no_mangle]
-pub unsafe extern "C" fn tarn_run(ptr: *mut u8, len: usize, mode: u32) -> i32 {
+pub unsafe extern "C" fn sorrel_run(ptr: *mut u8, len: usize, mode: u32) -> i32 {
     let bytes = Vec::from_raw_parts(ptr, len, len);
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    let mut src = Source::new("main.tn", text);
+    let mut src = Source::new("main.sor", text);
     let mode = match mode {
         0 => crate::Mode::Run,
         1 => crate::Mode::Check,
@@ -29,17 +29,17 @@ pub unsafe extern "C" fn tarn_run(ptr: *mut u8, len: usize, mode: u32) -> i32 {
     crate::run_source(&mut src, None, &[], mode, false)
 }
 
-/// Format the code (like `tarn fmt`): the result is written to output
+/// Format the code (like `sorrel fmt`): the result is written to output
 /// stream 0. Returns 1, with the reason on stream 1, if it can't be formatted.
 ///
 /// # Safety
-/// `ptr` must come from `tarn_alloc(len)`, with `len` bytes written to it.
+/// `ptr` must come from `sorrel_alloc(len)`, with `len` bytes written to it.
 #[no_mangle]
-pub unsafe extern "C" fn tarn_fmt(ptr: *mut u8, len: usize) -> i32 {
+pub unsafe extern "C" fn sorrel_fmt(ptr: *mut u8, len: usize) -> i32 {
     let bytes = Vec::from_raw_parts(ptr, len, len);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     if let Err(d) = crate::parser::parse_program(&text, 0) {
-        crate::report(&[d], &Source::new("main.tn", text), false);
+        crate::report(&[d], &Source::new("main.sor", text), false);
         crate::output::err("the code wasn't formatted, because of the error above\n");
         return 1;
     }

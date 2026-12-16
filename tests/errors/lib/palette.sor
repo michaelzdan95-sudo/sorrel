@@ -1,4 +1,4 @@
-// A module for tests/ok/imports.tn, which only takes some of it.
+// A module for tests/ok/imports.sor, which only takes some of it.
 enum Color {
     Red
     Green

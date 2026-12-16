@@ -1,0 +1,4 @@
+def greet(name: str) {
+    print(name)
+}
+// expect: error: Sorrel declares functions with `fn`, not `def`

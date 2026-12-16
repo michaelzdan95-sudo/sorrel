@@ -10,7 +10,7 @@ to give them methods, and how to control the way they're printed.
 `struct` lists the fields and their types, one per line (or separated by
 commas on one line):
 
-```tarn
+```sorrel
 struct Song {
     title: str
     artist: str
@@ -34,7 +34,7 @@ to choose a nicer form.
 
 When a variable has the same name as a field, you can write it once:
 
-```tarn
+```sorrel
 struct Song {
     title: str
     artist: str
@@ -51,10 +51,10 @@ print(song.title)
 Gymnopédie No. 1
 ```
 
-Tarn checks struct values before running. Forget a field, or misspell one,
+Sorrel checks struct values before running. Forget a field, or misspell one,
 and you'll hear about it:
 
-```tarn,error
+```sorrel,error
 struct Song {
     title: str
     artist: str
@@ -67,7 +67,7 @@ print(song.tilte)
 
 ```output
 error: missing field `plays` in `Song`
- --> main.tn:7:12
+ --> main.sor:7:12
   |
 7 | let song = Song { title: "Clair de Lune", artist: "Debussy" }
   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -75,7 +75,7 @@ error: missing field `plays` in `Song`
   = help: give `plays` a value, or a default in the struct: `plays: int = 0`
 
 error: `Song` has no field `tilte`
- --> main.tn:8:12
+ --> main.sor:8:12
   |
 8 | print(song.tilte)
   |            ^^^^^
@@ -90,7 +90,7 @@ found 2 problems; nothing was run
 A field can have a default value, written after its type. A struct value
 can then leave that field out:
 
-```tarn
+```sorrel
 struct Config {
     host: str = "localhost"
     port: int = 8080
@@ -118,7 +118,7 @@ nothing at all: `Config {}`.
 A struct in a `var` variable can have its fields changed. In a `let`
 variable it can't, field by field or as a whole:
 
-```tarn
+```sorrel
 struct Song {
     title: str
     artist: str
@@ -138,7 +138,7 @@ To make a new value that's like an existing one with a few fields changed,
 list the fields that change and end with `..` and the value to copy the
 rest from. The original stays as it was:
 
-```tarn
+```sorrel
 struct Song {
     title: str
     artist: str
@@ -165,7 +165,7 @@ and change the copy, field by field. Use whichever reads better.
 Functions that belong to a type go in an `impl` block for it. Their first
 parameter is `self`, the value the method is called on:
 
-```tarn
+```sorrel
 struct Room {
     name: str
     width: float
@@ -199,7 +199,7 @@ calls read naturally: `hall.fits(rug)` instead of `fits(hall, rug)`.
 A method that changes its value takes `var self` instead of `self`, as
 Chapter 4 explained:
 
-```tarn
+```sorrel
 struct Room {
     name: str
     width: float
@@ -225,9 +225,9 @@ print(kitchen.area())
 16.5
 ```
 
-Forget the `var` and Tarn says what to change:
+Forget the `var` and Sorrel says what to change:
 
-```tarn,error
+```sorrel,error
 struct Room {
     name: str
     width: float
@@ -243,7 +243,7 @@ impl Room {
 
 ```output
 error: can't change `self` in a method that takes `self`
- --> main.tn:9:9
+ --> main.sor:9:9
   |
 9 |         self.length += extra
   |         ^^^^^^^^^^^ this would change `self`
@@ -259,7 +259,7 @@ A function in an `impl` block that doesn't take `self` belongs to the type
 rather than to a value. Call it with `::`. The most common use is a `new`
 function that builds a value:
 
-```tarn
+```sorrel
 struct Room {
     name: str
     width: float
@@ -297,7 +297,7 @@ anywhere in the file.
 `to_str` method that returns a string. `print`, `"{...}"` and anything else
 that turns a value into text will use it:
 
-```tarn
+```sorrel
 struct Money {
     cents: int
 }
@@ -327,7 +327,7 @@ fields anyway, for example while debugging, use the `?` spec: `"{price:?}"`.
 
 A field can hold any type, including lists and other structs:
 
-```tarn
+```sorrel
 struct Song {
     title: str
     seconds: int
@@ -364,7 +364,7 @@ Evening: 2 songs, 8:05
 A struct can leave some of its types open, to be filled in when it's used.
 The open types are listed in angle brackets after the name:
 
-```tarn
+```sorrel
 struct Pair<T> {
     first: T
     second: T

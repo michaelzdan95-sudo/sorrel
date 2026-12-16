@@ -1,4 +1,4 @@
 let price = 4.5
 print("total: {price:2f}")
-// expect: error: `:2f` isn't a format Tarn understands
+// expect: error: `:2f` isn't a format Sorrel understands
 // expect: `{x:.2}` (2 decimals)

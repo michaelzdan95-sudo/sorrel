@@ -1,6 +1,6 @@
 //! Runtime values.
 //!
-//! Tarn has *value semantics*: assigning or passing a list, map or struct
+//! Sorrel has *value semantics*: assigning or passing a list, map or struct
 //! behaves like making a copy, so changing one variable never changes another.
 //! Internally values are reference counted and only copied when they are
 //! changed while shared (copy-on-write), so passing them around stays cheap.

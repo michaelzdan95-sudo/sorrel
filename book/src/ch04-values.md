@@ -5,7 +5,7 @@ variable, or pass it to a function, and then change it, what else changes?
 
 Languages answer this in different ways, and the answer shapes everything
 you write. Rust's answer is ownership and borrowing, which is powerful but
-the hardest part of Rust to learn. Tarn's answer is simpler:
+the hardest part of Rust to learn. Sorrel's answer is simpler:
 
 > **Every variable holds its own value. Changing one variable never changes
 > another.**
@@ -15,7 +15,7 @@ practice, and why it doesn't make programs slow.
 
 ## Assignment gives a copy
 
-```tarn
+```sorrel
 let original = [3, 1, 2]
 var copy = original
 copy.push(0)
@@ -37,12 +37,12 @@ If you've used Python, JavaScript, Java or C#, this may be surprising: in
 those languages, `copy = original` makes both names refer to *the same*
 list, so changing one changes the other. That sharing is a common source of
 bugs, where one part of a program changes data that another part was still
-using. In Tarn, it can't happen.
+using. In Sorrel, it can't happen.
 
 The same goes for everything: numbers, strings, lists, maps, and the structs
 and enums you define. Values nested inside other values are copied too:
 
-```tarn
+```sorrel
 var teams = ["red": ["Ada", "Alan"]]
 let before = teams
 teams["red"].push("Grace")
@@ -61,7 +61,7 @@ print(teams)
 Passing a value to a function works the same way: the function gets its own
 copy, and nothing it does can change the caller's variable.
 
-```tarn
+```sorrel
 fn largest_first(var numbers: List<int>) -> List<int> {
     numbers.sort()
     numbers.reverse()
@@ -84,7 +84,7 @@ before it, as `largest_first` does, lets the function change its own copy.
 To pass a change back to the caller, **return the new value**, and let the
 caller decide where to keep it:
 
-```tarn
+```sorrel
 fn with_bonus(var scores: List<int>, bonus: int) -> List<int> {
     for i in 0..scores.len() {
         scores[i] += bonus
@@ -112,7 +112,7 @@ like pushing onto a list, writing `list = list.push(x)` would be tiresome.
 So methods can change the value they're called on, and their definition
 says so with `var self`:
 
-```tarn
+```sorrel
 struct Counter {
     count: int
 }
@@ -142,10 +142,10 @@ only reads. `increment` takes `var self`, so it may change `clicks`. That's
 the only way a call changes a variable without an `=`: the method is called
 *on* that variable, and the method says `var self`.
 
-Tarn checks both sides. A `var self` method can only be called on something
+Sorrel checks both sides. A `var self` method can only be called on something
 that can change:
 
-```tarn,error
+```sorrel,error
 struct Counter {
     count: int
 }
@@ -162,7 +162,7 @@ clicks.increment()
 
 ```output
 error: can't call `.increment()` on `clicks` because it was declared with `let`
-  --> main.tn:12:1
+  --> main.sor:12:1
    |
 11 | let clicks = Counter { count: 0 }
    |     ------ `clicks` is declared here
@@ -181,7 +181,7 @@ a `var`, while `len`, `sorted` and `map` don't.
 Changes reach into nested values, so you can change part of a struct or a
 list inside a map in place, as `teams["red"].push(...)` did above:
 
-```tarn
+```sorrel
 struct Player {
     name: str
     x: int
@@ -207,14 +207,14 @@ Game { players: [Player { name: "Ada", x: 3 }], turn: 2 }
 A closure (a small unnamed function, covered in Chapter 10) can use
 variables from around it. It gets a copy of them, so it can't change them:
 
-```tarn,error
+```sorrel,error
 var count = 0
 let add = |n| { count += n }
 ```
 
 ```output
 error: can't change `count` inside a closure
- --> main.tn:2:17
+ --> main.sor:2:17
   |
 2 | let add = |n| { count += n }
   |                 ^^^^^ this would change a variable from outside the closure
@@ -230,7 +230,7 @@ Since variables hold values, `==` compares values: two lists are equal if
 they hold equal items in the same order, and two structs are equal if all
 their fields are equal.
 
-```tarn
+```sorrel
 struct Point {
     x: int
     y: int
@@ -248,7 +248,7 @@ false
 ## Isn't copying slow?
 
 Copying a list with a million items every time it's assigned would be slow,
-so Tarn doesn't actually copy when you assign. Both variables share the same
+so Sorrel doesn't actually copy when you assign. Both variables share the same
 list until one of them is changed; only then is a copy made, and only for
 the one that changes. This is called *copy-on-write*.
 
@@ -258,9 +258,9 @@ nobody else is using changes it in place without any copy at all. The only
 time a copy happens is when it has to, to keep the rule that changing one
 variable never changes another.
 
-## What Tarn doesn't need
+## What Sorrel doesn't need
 
-Because of this rule, several things from Rust have no place in Tarn:
+Because of this rule, several things from Rust have no place in Sorrel:
 
 - **References, `&` and `&mut`.** Values are passed directly.
 - **`.clone()`.** Assignment already gives a separate value.
@@ -268,17 +268,17 @@ Because of this rule, several things from Rust have no place in Tarn:
 - **Lifetimes and the borrow checker.** There are no references whose
   lifetimes need checking.
 
-Tarn points this out when Rust habits show up:
+Sorrel points this out when Rust habits show up:
 
-```tarn,error
+```sorrel,error
 fn total(scores: &List<int>) -> int {
     scores.sum()
 }
 ```
 
 ```output
-error: Tarn doesn't have references
- --> main.tn:1:18
+error: Sorrel doesn't have references
+ --> main.sor:1:18
   |
 1 | fn total(scores: &List<int>) -> int {
   |                  ^ remove this `&`
@@ -286,19 +286,19 @@ error: Tarn doesn't have references
   = help: values are passed directly, so you never need `&` or `&mut`. To let a method change its value, write `var self`
 ```
 
-```tarn,error
+```sorrel,error
 let a = [1, 2, 3]
 let b = a.clone()
 ```
 
 ```output
 error: `List` has no method named `clone`
- --> main.tn:2:11
+ --> main.sor:2:11
   |
 2 | let b = a.clone()
   |           ^^^^^ this is a `List<int>`
   |
-  = help: you don't need this in Tarn: values are copied when you assign or pass them, so `let b = a` already gives `b` its own copy
+  = help: you don't need this in Sorrel: values are copied when you assign or pass them, so `let b = a` already gives `b` its own copy
 
 found 1 problem; nothing was run
 ```

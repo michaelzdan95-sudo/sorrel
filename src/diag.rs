@@ -1,6 +1,6 @@
 //! Diagnostics: error messages with source snippets, labels and hints.
 //!
-//! Friendly errors are Tarn's main feature, so this module renders messages
+//! Friendly errors are Sorrel's main feature, so this module renders messages
 //! in the style of rustc: a headline, the offending line, an underline, and a
 //! `help:` line that tells you what to do about it.
 
@@ -130,7 +130,7 @@ impl Source {
         text.split('\n').nth(n - 1).unwrap_or("").trim_end_matches('\r')
     }
 
-    /// "line 3" for a one-file program, "geometry.tn:3" once there are modules.
+    /// "line 3" for a one-file program, "geometry.sor:3" once there are modules.
     pub fn place(&self, offset: usize) -> String {
         let (name, _, _) = self.file_at(offset);
         let (line, _) = self.line_col(offset);

@@ -1,7 +1,7 @@
 # Error Handling
 
 Things go wrong. Files are missing, people type "twelve" where you asked
-for a number, and programmers make mistakes. Tarn sorts problems into two
+for a number, and programmers make mistakes. Sorrel sorts problems into two
 kinds and gives each its own tool:
 
 - **Bugs**, which stop the program: reading past the end of a list,
@@ -9,23 +9,23 @@ kinds and gives each its own tool:
   carry on, so it stops and says where it went wrong.
 - **Expected failures**, which a correct program should handle: input that
   doesn't parse, a file that isn't there. These are ordinary values of
-  type `Result`, and Tarn makes sure you deal with them.
+  type `Result`, and Sorrel makes sure you deal with them.
 
 This is the same split Rust makes, and it's a big part of why Rust
-programs are reliable. Tarn keeps it, and keeps the tools light.
+programs are reliable. Sorrel keeps it, and keeps the tools light.
 
 ## When the program stops
 
 You've already seen some runtime errors. Here's another:
 
-```tarn,error
+```sorrel,error
 let biggest = 9223372036854775807
 print(biggest + 1)
 ```
 
 ```output
 runtime error: integer overflow: the result is too big to fit in an `int`
- --> main.tn:2:7
+ --> main.sor:2:7
   |
 2 | print(biggest + 1)
   |       ^^^^^^^^^^^
@@ -34,13 +34,13 @@ runtime error: integer overflow: the result is too big to fit in an `int`
 ```
 
 Many languages would quietly wrap around to a large negative number here
-and carry on with a wrong answer. Tarn stops instead, and points at the
+and carry on with a wrong answer. Sorrel stops instead, and points at the
 exact expression.
 
 You can stop the program yourself with `panic`, when something has
 happened that your program has no sensible way to continue from:
 
-```tarn,error
+```sorrel,error
 fn percent(part: int, whole: int) -> float {
     if whole == 0 {
         panic("percent of nothing: whole is 0")
@@ -55,7 +55,7 @@ print(percent(1, 0))
 ```output
 25.0
 runtime error: percent of nothing: whole is 0
- --> main.tn:3:9
+ --> main.sor:3:9
   |
 3 |         panic("percent of nothing: whole is 0")
   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -75,7 +75,7 @@ or something is badly wrong". It's especially useful in tests (Chapter
 When failing is a normal possibility, a function returns a `Result`. Like
 `Option`, it's an enum with two variants:
 
-```tarn,ignore
+```sorrel,ignore
 enum Result<T, E> {
     Ok(T)
     Err(E)
@@ -86,7 +86,7 @@ enum Result<T, E> {
 went wrong. For example, `to_int()` turns a string into an `int`, but not
 every string is a number:
 
-```tarn
+```sorrel
 for text in ["42", "forty-two"] {
     match text.to_int() {
         Ok(n) => print("{text} doubled is {n * 2}")
@@ -105,7 +105,7 @@ As with `Option`, the type won't let you forget the error case. A
 decide what to do if there isn't one. All the ways you met for `Option`
 work: `match`, `if let`, `unwrap_or`, `is_ok()` and `is_err()`:
 
-```tarn
+```sorrel
 let a = "17".to_int().unwrap_or(0)
 let b = "seventeen".to_int().unwrap_or(0)
 print(a, b)
@@ -126,7 +126,7 @@ Your own functions return `Result` the same way: `Ok(value)` when they
 succeed, `Err(error)` when they can't. The error can be any type. A string
 describing the problem is the simplest choice:
 
-```tarn
+```sorrel
 fn parse_age(text: str) -> Result<int, str> {
     match text.trim().to_int() {
         Ok(n) if n < 0 or n > 150 => Err("{n} isn't a believable age")
@@ -159,7 +159,7 @@ Err(e)`, does exactly that, and writing it everywhere gets tiresome. The
 
 Here's `parse_age` again, shorter:
 
-```tarn
+```sorrel
 fn parse_age(text: str) -> Result<int, str> {
     let n = text.trim().to_int()?
     if n < 0 or n > 150 {
@@ -192,10 +192,10 @@ happy path stays readable, and every place that can fail is still marked.
 `None` it returns `None`.
 
 `?` can only be used where there's somewhere to pass the error to, which
-means inside a function that returns `Result` (or `Option`). Tarn tells
+means inside a function that returns `Result` (or `Option`). Sorrel tells
 you if it isn't:
 
-```tarn,error
+```sorrel,error
 fn total(a: str, b: str) -> int {
     a.to_int()? + b.to_int()?
 }
@@ -203,7 +203,7 @@ fn total(a: str, b: str) -> int {
 
 ```output
 error: `?` can only be used in a function that returns `Result`
- --> main.tn:2:5
+ --> main.sor:2:5
   |
 2 |     a.to_int()? + b.to_int()?
   |     ^^^^^^^^^^^ `total` returns `int`
@@ -211,7 +211,7 @@ error: `?` can only be used in a function that returns `Result`
   = help: change the return type of `total` to a `Result`, or handle the value here with `match`
 
 error: `?` can only be used in a function that returns `Result`
- --> main.tn:2:19
+ --> main.sor:2:19
   |
 2 |     a.to_int()? + b.to_int()?
   |                   ^^^^^^^^^^^ `total` returns `int`
@@ -224,13 +224,13 @@ found 2 problems; nothing was run
 ### `main` can return a `Result`
 
 A `main` function can return `Result<(), E>`, where `()` is the "nothing"
-type. If it returns `Err(e)`, Tarn prints `e` as an error and the program
+type. If it returns `Err(e)`, Sorrel prints `e` as an error and the program
 exits with a failure status, which other programs and scripts can detect.
 Unlike a runtime error, it doesn't show any of your code: the message is
 for the person using the program, not for you. That lets you use `?` all
 the way up:
 
-```tarn,error
+```sorrel,error
 fn main() -> Result<(), str> {
     let width = "12".to_int()?
     let height = "tall".to_int()?
@@ -249,7 +249,7 @@ String errors are fine for messages meant for people. When the code that
 receives an error needs to react differently to different problems, use
 an enum, with one variant per kind of problem:
 
-```tarn
+```sorrel
 enum LoginError {
     UnknownUser(str)
     WrongPassword
@@ -298,10 +298,10 @@ specially.
 ### Converting between errors
 
 `?` only passes an error on if it's the type the function returns. When
-it isn't, Tarn says so and suggests `map_err`, which changes the error
+it isn't, Sorrel says so and suggests `map_err`, which changes the error
 inside a `Result` and leaves an `Ok` alone:
 
-```tarn
+```sorrel
 enum ConfigError {
     Missing(str)
     BadNumber(str)
@@ -348,7 +348,7 @@ and enum has a `from_json` function that reads JSON text into a value of
 that type, and returns a `Result`. Every value has a `to_json` method that
 goes the other way:
 
-```tarn
+```sorrel
 enum Plan { Free, Pro }
 
 struct Account {
@@ -381,7 +381,7 @@ people read.
 
 When the JSON doesn't fit the type, the error says exactly where:
 
-```tarn
+```sorrel
 struct Server {
     host: str
     port: int

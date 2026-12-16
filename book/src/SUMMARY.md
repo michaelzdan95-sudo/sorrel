@@ -21,4 +21,4 @@
 
 - [Appendix A: Keywords and Operators](appendix-a-keywords.md)
 - [Appendix B: Built-in Functions and Methods](appendix-b-reference.md)
-- [Appendix C: Tarn for Rust Programmers](appendix-c-rust.md)
+- [Appendix C: Sorrel for Rust Programmers](appendix-c-rust.md)

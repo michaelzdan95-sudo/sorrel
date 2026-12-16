@@ -1,0 +1,2 @@
+// expect: Sorrel has no null
+let x = null

@@ -1,2 +1,0 @@
-// expect: Tarn has no null
-let x = null

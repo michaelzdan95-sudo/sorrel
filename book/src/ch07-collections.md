@@ -1,13 +1,13 @@
 # Collections
 
 Most programs work with many values at once: a list of scores, a table of
-prices, the words in a document. Tarn has two built-in collections:
+prices, the words in a document. Sorrel has two built-in collections:
 
 - A **list**, `List<T>`, holds values in order.
 - A **map**, `Map<K, V>`, looks values up by a key.
 
 Rust has many collection types and makes you choose between them, and
-between owning a collection and borrowing it. In Tarn these two cover
+between owning a collection and borrowing it. In Sorrel these two cover
 almost everything, and, as Chapter 4 explained, they're values like any
 other: assigning one gives a copy.
 
@@ -15,7 +15,7 @@ other: assigning one gives a copy.
 
 Write a list with square brackets. All the items must have the same type:
 
-```tarn
+```sorrel
 let primes = [2, 3, 5, 7, 11]
 let names = ["Ada", "Grace"]
 let empty: List<str> = []
@@ -27,16 +27,16 @@ print(primes.len(), names.len(), empty.is_empty())
 5 2 true
 ```
 
-An empty list needs a type written out, because Tarn can't tell from `[]`
+An empty list needs a type written out, because Sorrel can't tell from `[]`
 what it will hold. A list that's filled in later usually doesn't, since
-Tarn can work it out from what you add.
+Sorrel can work it out from what you add.
 
 ### Reading items
 
 Items are numbered from 0. Reading an item that doesn't exist is an
 error, not a silent wrong value:
 
-```tarn,error
+```sorrel,error
 let primes = [2, 3, 5, 7, 11]
 print(primes[0], primes[4])
 print(primes[5])
@@ -45,7 +45,7 @@ print(primes[5])
 ```output
 2 11
 runtime error: index 5 is out of bounds: the list has 5 items
- --> main.tn:3:7
+ --> main.sor:3:7
   |
 3 | print(primes[5])
   |       ^^^^^^^^^
@@ -56,7 +56,7 @@ runtime error: index 5 is out of bounds: the list has 5 items
 When an item might not be there, use the methods that return an `Option`
 instead: `get(i)`, `first()` and `last()`.
 
-```tarn
+```sorrel
 let primes = [2, 3, 5, 7, 11]
 print(primes.get(2), primes.get(10))
 print(primes.first(), primes.last())
@@ -69,7 +69,7 @@ Some(2) Some(11)
 
 A range of indexes gives a *slice*, a new list with those items:
 
-```tarn
+```sorrel
 let primes = [2, 3, 5, 7, 11]
 print(primes[1..3], primes[2..], primes[..2])
 ```
@@ -85,7 +85,7 @@ last one.
 
 A list in a `var` can grow, shrink and change:
 
-```tarn
+```sorrel
 var queue = ["ann", "bo"]
 queue.push("cy")
 queue.insert(0, "dee")
@@ -118,7 +118,7 @@ Other changing methods are `sort()`, `reverse()`, `clear()`,
 Lists can hold any type, including other lists. Changing an inner list
 through a copy doesn't affect the original, as you'd expect by now:
 
-```tarn
+```sorrel
 let board = [[".", "."], [".", "."]]
 var next = board
 next[0][1] = "X"
@@ -136,7 +136,7 @@ print(next)
 `for` visits each item in order. When you also want the position, use
 `enumerate()`, which gives `(index, item)` pairs:
 
-```tarn
+```sorrel
 let podium = ["Ada", "Grace", "Linus"]
 for (i, name) in podium.enumerate() {
     print("{i + 1}. {name}")
@@ -156,7 +156,7 @@ the items into one value". Lists have methods for each, which take a
 closure (a small function written `|x| ...`; Chapter 10 covers closures in
 detail):
 
-```tarn
+```sorrel
 let prices = [12.5, 3, 40, 7.25]
 
 let with_tax = prices.map(|p| p * 1.25)
@@ -179,14 +179,14 @@ true true
 They return new lists and leave the original alone, so you can chain
 them:
 
-```tarn
-let words = ["tarn", "is", "a", "small", "mountain", "lake"]
+```sorrel
+let words = ["sorrel", "is", "a", "reddish", "brown", "horse"]
 let long = words.filter(|w| w.len() > 3).map(|w| w.upper()).join(" ")
 print(long)
 ```
 
 ```output
-TARN SMALL MOUNTAIN LAKE
+SORREL REDDISH BROWN HORSE
 ```
 
 Some of the most useful methods:
@@ -210,7 +210,7 @@ Some of the most useful methods:
 
 Appendix B lists them all. Here are a few working together:
 
-```tarn
+```sorrel
 let runners = [("Ada", 41.2), ("Grace", 39.8), ("Linus", 44.0), ("Ken", 40.5)]
 
 let fastest = runners.min_by_key(|(_, t)| t)
@@ -238,7 +238,7 @@ A string is a sequence of characters, and works like a read-only list in
 many ways. Indexing gives a one-character string, and a string can be
 looped over or split into a list:
 
-```tarn
+```sorrel
 let word = "héllo"
 print(word.len(), word[1], word[1..3])
 print(word.chars())
@@ -260,9 +260,9 @@ for line in "first\nsecond".lines() {
 > second
 ```
 
-Tarn counts characters, not bytes, so `"héllo".len()` is 5 and `word[1]`
+Sorrel counts characters, not bytes, so `"héllo".len()` is 5 and `word[1]`
 is `"é"`. In Rust, indexing a string by number isn't allowed at all,
-because some characters take more than one byte. Tarn takes care of that
+because some characters take more than one byte. Sorrel takes care of that
 for you.
 
 Other common string methods are `words()`, `trim()`, `upper()`,
@@ -274,7 +274,7 @@ Other common string methods are `words()`, `trim()`, `upper()`,
 A map stores values under keys. Write it with `key: value` pairs in square
 brackets, and `[:]` for an empty map:
 
-```tarn
+```sorrel
 var stock = ["apples": 12, "pears": 0]
 stock["plums"] = 30
 stock["apples"] -= 2
@@ -296,7 +296,7 @@ Reading a key that isn't there is an error, like reading past the end of
 a list. When the key might be missing, use `get`, which returns an
 `Option`, or `get_or`, which takes a default:
 
-```tarn
+```sorrel
 let stock = ["apples": 10, "pears": 0]
 
 print(stock.get("pears"), stock.get("kiwis"))
@@ -319,7 +319,7 @@ true false
 `keys()`, `values()` and `entries()` give lists, and a `for` loop over a
 map visits `(key, value)` pairs:
 
-```tarn
+```sorrel
 var ages = ["ada": 36, "grace": 85, "linus": 21]
 ages.remove("grace")
 
@@ -342,7 +342,7 @@ anything.
 
 A classic use of a map is counting things. Here's a word counter:
 
-```tarn
+```sorrel
 let text = "the quick fox and the lazy dog and the cat"
 
 var counts: Map<str, int> = [:]

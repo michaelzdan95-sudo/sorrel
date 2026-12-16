@@ -14,7 +14,7 @@ Both come from Rust and work much the same way, with less ceremony: no
 
 Here's a function that returns the last item of a list:
 
-```tarn
+```sorrel
 fn last_or<T>(items: List<T>, fallback: T) -> T {
     match items.last() {
         Some(x) => x
@@ -35,10 +35,10 @@ none
 
 `<T>` after the name says that `T` is a *type parameter*: a placeholder
 for whatever type the caller uses. The signature reads "for any type `T`,
-take a list of `T` and a `T`, and return a `T`". When you call it, Tarn
+take a list of `T` and a `T`, and return a `T`". When you call it, Sorrel
 works out what `T` is from the arguments, and checks that they agree:
 
-```tarn,error
+```sorrel,error
 fn last_or<T>(items: List<T>, fallback: T) -> T {
     match items.last() {
         Some(x) => x
@@ -51,7 +51,7 @@ print(last_or([3, 5, 8], "none"))
 
 ```output
 error: `last_or` expects `fallback` to be `int`, but this is `str`
- --> main.tn:8:26
+ --> main.sor:8:26
   |
 8 | print(last_or([3, 5, 8], "none"))
   |                          ^^^^^^ this is `str`
@@ -72,7 +72,7 @@ showed how to define your own, like `struct Pair<T>`.
 A *trait* is a named set of methods. Any type can *implement* the trait by
 providing those methods. Here's a trait for things that have an area:
 
-```tarn
+```sorrel
 trait Shape {
     fn area(self) -> float
     fn name(self) -> str
@@ -120,9 +120,9 @@ rectangle 10.0
 
 The trait lists method signatures without bodies. Each `impl Shape for
 Type` block must provide all of them, with matching signatures. If one is
-missing, Tarn shows the line to add:
+missing, Sorrel shows the line to add:
 
-```tarn,error
+```sorrel,error
 trait Shape {
     fn area(self) -> float
     fn name(self) -> str
@@ -141,7 +141,7 @@ impl Shape for Square {
 
 ```output
 error: `Square` is missing `name` from the trait `Shape`
-  --> main.tn:10:16
+  --> main.sor:10:16
    |
 10 | impl Shape for Square {
    |                ^^^^^^ a method is needed
@@ -156,7 +156,7 @@ found 1 problem; nothing was run
 A trait method can have a body. Types get that method for free, and can
 provide their own version to replace it:
 
-```tarn
+```sorrel
 trait Greeter {
     fn name(self) -> str
 
@@ -209,7 +209,7 @@ type `Shape` is any value whose type implements `Shape`. That means a list
 can hold circles and rectangles together, and a function can accept
 either:
 
-```tarn
+```sorrel
 trait Shape {
     fn area(self) -> float
     fn name(self) -> str
@@ -266,13 +266,13 @@ rectangle: 10.0
 decimal place.)
 
 In Rust, this needs `Vec<Box<dyn Shape>>`, which exposes how the values
-are stored in memory. Tarn values already know their own type, so there's
+are stored in memory. Sorrel values already know their own type, so there's
 nothing extra to write.
 
 Through a trait type you can use only the trait's methods, since the
 value could be any type that implements it:
 
-```tarn,error
+```sorrel,error
 trait Shape {
     fn area(self) -> float
 }
@@ -284,7 +284,7 @@ fn describe(s: Shape) -> str {
 
 ```output
 error: a `Shape` could be any type that implements it, so it has no fields to use
- --> main.tn:6:16
+ --> main.sor:6:16
   |
 6 |     "radius {s.radius}"
   |                ^^^^^^
@@ -300,7 +300,7 @@ Sometimes you want a generic function whose type parameter must implement
 a trait. Write the trait after the parameter, `<T: Trait>`; this is
 called a *bound*:
 
-```tarn
+```sorrel
 trait Shape {
     fn area(self) -> float
 }
@@ -337,7 +337,7 @@ Named>`.
 
 Your traits can be implemented for `int`, `float`, `str` and `bool` too:
 
-```tarn
+```sorrel
 trait Describe {
     fn describe(self) -> str
 }
@@ -367,7 +367,7 @@ for t in things {
 ```
 
 Rust has an "orphan rule" about which traits you can implement for which
-types. Tarn programs are self-contained, so there's no such rule. To add
+types. Sorrel programs are self-contained, so there's no such rule. To add
 methods to a built-in type you do need a trait, though: `impl int { ... }`
 on its own isn't allowed, so it's always clear where a method came from.
 
@@ -375,10 +375,10 @@ on its own isn't allowed, so it's always clear where a method came from.
 
 In Rust, many everyday abilities are traits that you opt into, usually
 with `#[derive(...)]`: `Debug` to print a value, `Clone` to copy it,
-`PartialEq` to compare with `==`, `Hash` to use it as a map key. In Tarn,
+`PartialEq` to compare with `==`, `Hash` to use it as a map key. In Sorrel,
 every value can already do all of these:
 
-```tarn
+```sorrel
 struct Point {
     x: int
     y: int
@@ -402,7 +402,7 @@ value prints, give it a `to_str` method (Chapter 5).
 
 ## Summary
 
-- `<T>` makes a function or type generic. Tarn works out `T` from how it's
+- `<T>` makes a function or type generic. Sorrel works out `T` from how it's
   used.
 - `trait Name { fn method(self) -> Type }` describes a set of methods;
   `impl Name for Type { ... }` provides them. Methods with bodies are

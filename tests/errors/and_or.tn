@@ -1,2 +1,0 @@
-// expect: Tarn uses `and` instead of `&&`
-let ok = true && false

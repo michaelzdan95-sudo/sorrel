@@ -1,3 +1,0 @@
-mod helpers
-// expect: error: Tarn doesn't need `mod`
-// expect: write `use helpers`

@@ -1,3 +1,3 @@
 use lib::palette::*
-// expect: Tarn doesn't need `::*`
+// expect: Sorrel doesn't need `::*`
 // expect: write `use lib::palette`

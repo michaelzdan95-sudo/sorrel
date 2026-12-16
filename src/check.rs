@@ -180,7 +180,7 @@ fn name_hint(name: &str) -> Option<&'static str> {
     Some(match name {
         "println" | "printf" | "puts" | "console" | "echo" | "printLn" => "to print, use `print(...)`",
         "null" | "nil" | "undefined" | "NULL" | "Null" | "Nil" => {
-            "Tarn has no null. Use `None` to mean \"no value\" (it's an `Option`)"
+            "Sorrel has no null. Use `None` to mean \"no value\" (it's an `Option`)"
         }
         "this" => "use `self` inside methods",
         "len" | "length" => "length is a method: `xs.len()`",
@@ -196,7 +196,7 @@ fn name_hint(name: &str) -> Option<&'static str> {
         "range" => "write ranges as `0..10` (or `0..=10` to include 10)",
         "elif" | "elsif" => "write `else if`",
         "function" | "def" | "func" => "declare functions with `fn`",
-        "mut" => "Tarn writes `var x = ...` instead of `let mut x = ...`",
+        "mut" => "Sorrel writes `var x = ...` instead of `let mut x = ...`",
         "unwrap" | "expect" => "`unwrap` is a method: `value.unwrap()`",
         _ => return None,
     })
@@ -205,8 +205,8 @@ fn name_hint(name: &str) -> Option<&'static str> {
 fn type_hint(name: &str) -> Option<&'static str> {
     Some(match name {
         "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "Int"
-        | "integer" | "Integer" | "number" | "long" => "Tarn has one integer type: `int` (64-bit)",
-        "f32" | "f64" | "Float" | "double" | "Double" => "Tarn has one decimal type: `float` (64-bit)",
+        | "integer" | "Integer" | "number" | "long" => "Sorrel has one integer type: `int` (64-bit)",
+        "f32" | "f64" | "Float" | "double" | "Double" => "Sorrel has one decimal type: `float` (64-bit)",
         "String" | "string" | "char" | "Str" | "Char" => "use `str` for text",
         "Vec" | "Array" | "list" | "array" => "use `List<T>`, for example `List<int>`",
         "HashMap" | "BTreeMap" | "Dict" | "dict" | "map" | "HashMapStr" => {
@@ -318,7 +318,7 @@ impl Checker {
                     Some(TypeExpr::Tuple(ts, _)) if ts.is_empty() => {}
                     Some(t) => self.err(
                         Diagnostic::error("a test returns nothing or a `Result`", t.span())
-                            .label("`tarn test` can't tell whether this value means success")
+                            .label("`sorrel test` can't tell whether this value means success")
                             .help("check values with `assert(...)` / `assert_eq(a, b)`, or return `Result<(), str>` and use `?`"),
                     ),
                 },
@@ -585,7 +585,8 @@ impl Checker {
                 }
                 let known = BUILTIN_TYPES.contains(&n.as_str()) || self.types.contains_key(n) || generics.contains(n);
                 if !known && self.reported_types.insert(n.clone()) {
-                    let mut d = Diagnostic::error(format!("unknown type `{n}`"), *span).label("not a type Tarn knows");
+                    let mut d =
+                        Diagnostic::error(format!("unknown type `{n}`"), *span).label("not a type Sorrel knows");
                     if let Some(h) = type_hint(n) {
                         d = d.help(h);
                     } else {

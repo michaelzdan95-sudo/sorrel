@@ -1,15 +1,18 @@
-# Tarn
+# Sorrel
 
 **Rust's good ideas, without the fight.**
 
-Tarn is a small programming language that keeps what people love about Rust
+Sorrel is a small programming language that keeps what people love about Rust
 (enums, pattern matching, `Option` and `Result` instead of null and
 exceptions, immutable-by-default variables, error messages that tell you how
 to fix things) and drops the parts that make Rust hard to learn: lifetimes,
 the borrow checker, `&` and `&mut`, macros, and a dozen integer types.
 
-> Status: **very early alpha.** Tarn is a working interpreter written in Rust.
+> Status: **very early alpha.** Sorrel is a working interpreter written in Rust.
 > Expect the language to change.
+>
+> Sorrel used to be called Tarn, with `.tn` files. Rename old files to `.sor`;
+> the GitHub repository keeps its old name, `tarn-lang`.
 
 ```rust
 enum Shape {
@@ -34,10 +37,10 @@ for s in shapes {
 
 ## Already know Rust?
 
-Tarn keeps Rust's safety (no null, exhaustive `match`, `Result` and `?`,
+Sorrel keeps Rust's safety (no null, exhaustive `match`, `Result` and `?`,
 immutable by default) and drops the ceremony around it:
 
-| In Rust you write | In Tarn |
+| In Rust you write | In Sorrel |
 |---|---|
 | a builder type, or `Option` parameters | `fn fetch(url: str, timeout: int = 30)`, called as `fetch(url, timeout: 5)` |
 | `impl Default` and `..Default::default()` | `struct Config { port: int = 8080 }`, then `Config { debug: true }` |
@@ -46,7 +49,7 @@ immutable by default) and drops the ceremony around it:
 | strum's `#[derive(EnumIter)]` | `Color::all()` |
 | `Box<Tree>` in a recursive enum | `Tree` |
 | `&`, `&mut`, lifetimes, `.clone()`, `Rc<RefCell<T>>` | nothing: values are copied, cheaply |
-| a `Cargo.toml` for a 20-line script | `tarn script.tn` |
+| a `Cargo.toml` for a 20-line script | `sorrel script.sor` |
 
 ```rust
 struct Server {
@@ -67,31 +70,30 @@ fn main() -> Result<(), str> {
 }
 ```
 
-The trade-off is speed: Tarn is interpreted. It runs about as fast as
+The trade-off is speed: Sorrel is interpreted. It runs about as fast as
 Python (see [Speed](#speed)) but many times slower than compiled Rust, so
 it's for scripts, tools, prototypes and learning. The book's [Rust appendix](book/src/appendix-c-rust.md)
 puts the same code side by side in both languages.
 
 ## Quick start
 
-You need [Rust](https://rustup.rs) to build Tarn.
+You need [Rust](https://rustup.rs) to build Sorrel.
 
 ```sh
 cargo build --release
-./target/release/tarn examples/hello.tn     # run a program
-./target/release/tarn check my_program.tn   # find mistakes without running
-./target/release/tarn fmt my_program.tn     # tidy the layout (4-space indents, spacing)
-./target/release/tarn test my_program.tn    # run its #[test] functions
-./target/release/tarn                       # interactive REPL
-cargo test                                  # run Tarn's own test suite
+./target/release/sorrel examples/hello.sor     # run a program
+./target/release/sorrel check my_program.sor   # find mistakes without running
+./target/release/sorrel fmt my_program.sor     # tidy the layout (4-space indents, spacing)
+./target/release/sorrel test my_program.sor    # run its #[test] functions
+./target/release/sorrel                       # interactive REPL
+cargo test                                  # run Sorrel's own test suite
 ```
 
-Tarn source files use the `.tn` extension. The longer `.tarn` extension also
-works, but `.tn` is the standard one used in the docs and examples.
+Sorrel source files use the `.sor` extension.
 
 ### In a browser (including iPhone and iPad)
 
-Tarn also compiles to WebAssembly, so it runs in a web page with nothing to
+Sorrel also compiles to WebAssembly, so it runs in a web page with nothing to
 install. To build the playground page:
 
 ```sh
@@ -99,7 +101,7 @@ rustup target add wasm32-unknown-unknown   # once
 python3 playground/build.py                # writes playground/dist/index.html
 ```
 
-The result is a single HTML file with Tarn, the examples and a phone-friendly
+The result is a single HTML file with Sorrel, the examples and a phone-friendly
 editor (with syntax coloring and a Format button) inside it. When the code
 has `#[test]` functions, the Check button becomes Test. Open it in any
 browser, or host it anywhere. In the browser `input()`, `read_file()`,
@@ -108,13 +110,13 @@ nested calls (a browser has a much smaller stack than a native program).
 
 ## The book
 
-*The Tarn Programming Language* teaches the whole language, from a first
+*The Sorrel Programming Language* teaches the whole language, from a first
 program to a complete to-do app split across several files, in the style of
 the Rust book. Its source is in [`book/src/`](book/src/SUMMARY.md), one
 Markdown file per chapter.
 
 Every example in the book is run by the test suite, and the output shown
-under it must match what Tarn really prints:
+under it must match what Sorrel really prints:
 
 ```sh
 cargo test --test book            # run every example in the book
@@ -126,12 +128,12 @@ python3 book/build.py             # writes book/dist/index.html, a single page
 
 ### 1. Errors that teach
 
-Tarn checks your whole program before running it and reports every problem
+Sorrel checks your whole program before running it and reports every problem
 at once, with a hint for each:
 
 ```
 error: can't call `.push()` on `names` because it was declared with `let`
- --> app.tn:2:1
+ --> app.sor:2:1
   |
 1 | let names = ["ada", "grace"]
   |     ----- `names` is declared here
@@ -143,14 +145,14 @@ error: can't call `.push()` on `names` because it was declared with `let`
 
 It knows the habits people bring from other languages:
 
-| You write            | Tarn says                                                    |
+| You write            | Sorrel says                                                    |
 | -------------------- | ------------------------------------------------------------ |
-| `let mut x = 5`      | Tarn writes `var x` instead of `let mut x`                   |
-| `fn f(p: &Point)`    | Tarn doesn't have references; values are passed directly     |
-| `println!("hi")`     | Tarn doesn't have macros; write `print(...)`                 |
-| `n: i32`             | Tarn has one integer type: `int`                             |
-| `a && b`, `!done`    | Tarn uses `and`, `or`, `not`                                 |
-| `x = null`           | Tarn has no null. Use `None` (an `Option`)                   |
+| `let mut x = 5`      | Sorrel writes `var x` instead of `let mut x`                   |
+| `fn f(p: &Point)`    | Sorrel doesn't have references; values are passed directly     |
+| `println!("hi")`     | Sorrel doesn't have macros; write `print(...)`                 |
+| `n: i32`             | Sorrel has one integer type: `int`                             |
+| `a && b`, `!done`    | Sorrel uses `and`, `or`, `not`                                 |
+| `x = null`           | Sorrel has no null. Use `None` (an `Option`)                   |
 | `if x = 1 {`         | to compare two values, use `==`                              |
 | `print(nmaes)`       | can't find `nmaes`; did you mean `names`?                    |
 | `"41" + 1`           | convert it first: `text.to_int()`                            |
@@ -165,7 +167,7 @@ unchangeable.
 
 ### 2. No borrow checker, and still no surprises
 
-Values in Tarn behave like values: assigning or passing a list, map or struct
+Values in Sorrel behave like values: assigning or passing a list, map or struct
 gives the receiver its own copy, so **changing one variable never changes
 another**. There's no aliasing to reason about, so no `&`, `&mut`, lifetimes
 or `.clone()`.
@@ -199,7 +201,7 @@ impl Account {
 - **One integer type (`int`) and one decimal type (`float`).** An `int` is
   accepted wherever a `float` is expected. Integer overflow is an error,
   never a silent wrap-around.
-- **Types are inferred.** Tarn works out the type of every value, so most
+- **Types are inferred.** Sorrel works out the type of every value, so most
   type mistakes (passing text where a number is expected, calling a method
   that doesn't exist, forgetting that a lookup might be `None`) are caught
   before the program runs. Write types on function parameters to have calls
@@ -214,7 +216,7 @@ impl Account {
 
 ```rust
 // Variables
-let name = "Tarn"        // never changes
+let name = "Sorrel"        // never changes
 var count = 0            // can change
 count += 1
 
@@ -330,16 +332,16 @@ impl Point {
 `mod` or `pub` to keep in sync:
 
 ```rust
-// main.tn
-use geometry           // loads geometry.tn, next to main.tn
-use shapes::circle     // loads shapes/circle.tn
+// main.sor
+use geometry           // loads geometry.sor, next to main.sor
+use shapes::circle     // loads shapes/circle.sor
 
 let p = Point { x: 3.0, y: 4.0 }
 print(p.dist(origin()))
 ```
 
 To show where names come from, list them: `use geometry::{Point, origin}`
-lets this file use only `Point` and `origin` from `geometry.tn` (an enum
+lets this file use only `Point` and `origin` from `geometry.sor` (an enum
 brings its variants, and a type its methods). Using anything else from it
 is an error that shows the line to write. The module itself can still use
 everything it defines.
@@ -352,7 +354,7 @@ its own to try it out. Each file is loaded once, however many files use it.
 
 ### Tests
 
-As in Rust, `#[test]` marks a function as a test. `tarn test file.tn` runs
+As in Rust, `#[test]` marks a function as a test. `sorrel test file.sor` runs
 every test in the program (including the files it `use`s) and nothing else;
 a normal run skips them. A test fails if an `assert` fails, if anything stops
 with an error, or if it returns `Err(...)`, so `?` works inside tests:
@@ -374,14 +376,14 @@ fn reads_ages() -> Result<(), str> {
 ```
 
 ```
-$ tarn test ages.tn
+$ sorrel test ages.sor
 running 1 test
 test reads_ages ... ok
 
 1 passed, 0 failed
 ```
 
-`tarn test file.tn name` runs only the tests whose names contain `name`.
+`sorrel test file.sor name` runs only the tests whose names contain `name`.
 There's no `mod tests` or `use super::*` to write.
 
 See [`examples/`](examples/) for complete programs and
@@ -394,7 +396,7 @@ See [`examples/`](examples/) for complete programs and
 | `print(a, b, ...)` | Print values separated by spaces |
 | `input(prompt)` | Read a line: `Option<str>`, `None` at the end of input |
 | `read_file(path)` / `write_file(path, text)` | `Result<str, str>` / `Result<(), str>` |
-| `args()` | The words after the file name: `tarn main.tn a b` gives `["a", "b"]` |
+| `args()` | The words after the file name: `sorrel main.sor a b` gives `["a", "b"]` |
 | `exit(code)` | Stop the program with an exit code |
 | `random(1..=6)` / `random_float()` | A random `int` in the range / a `float` from 0 to 1 |
 | `seed_random(n)` | Make the random numbers the same on every run |
@@ -443,7 +445,7 @@ They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-
 | `src/small_alloc.rs` | A cache of freed small memory blocks, so making values is cheap |
 | `src/builtins.rs` | Built-in functions and methods |
 | `src/value.rs`    | Runtime values (copy-on-write) |
-| `src/fmt.rs`      | `tarn fmt`: lays out code, keeping your line breaks and comments |
+| `src/fmt.rs`      | `sorrel fmt`: lays out code, keeping your line breaks and comments |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
 | `src/wasm.rs`     | WebAssembly entry points for the browser playground |
 | `playground/`     | The browser playground page and its build script |
@@ -455,7 +457,7 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Speed
 
-`bench/` has six small programs, each written in both Tarn and Python, and
+`bench/` has six small programs, each written in both Sorrel and Python, and
 a script that checks both print the same thing and times them:
 
 ```sh
@@ -463,9 +465,9 @@ cargo build --release
 bench/run.sh
 ```
 
-On the machine Tarn is developed on (best of 10 runs, Python 3.13):
+On the machine Sorrel is developed on (best of 10 runs, Python 3.13):
 
-| Benchmark | What it does | Tarn | Python |
+| Benchmark | What it does | Sorrel | Python |
 | --------- | ------------ | ---- | ------ |
 | `fizz`    | FizzBuzz to a million, with a function and string interpolation | 0.30 s | 0.63 s |
 | `loop`    | Ten million passes of a `while` loop with arithmetic | 0.54 s | 0.90 s |
@@ -474,15 +476,15 @@ On the machine Tarn is developed on (best of 10 runs, Python 3.13):
 | `structs` | A million method calls that make small structs | 0.29 s | 0.28 s |
 | `fib`     | Recursive Fibonacci: about 1.7 million function calls | 0.09 s | 0.08 s |
 
-Tarn starts in about 3 ms, Python in about 14 ms, so for short programs
-Tarn finishes first. For long-running code, Tarn is faster at loops, lists
+Sorrel starts in about 3 ms, Python in about 14 ms, so for short programs
+Sorrel finishes first. For long-running code, Sorrel is faster at loops, lists
 and strings, and about even on function calls and small objects. Timings
 on a shared machine vary by around 10% from run to run.
 
 ## Roadmap
 
-1. A language server for editor support (`tarn fmt` and `tarn check` are the start).
-2. Faster function calls (where Tarn is slowest next to Python), then native code.
+1. A language server for editor support (`sorrel fmt` and `sorrel check` are the start).
+2. Faster function calls (where Sorrel is slowest next to Python), then native code.
 3. Private helpers in modules, and traits with type parameters.
 
 ## License

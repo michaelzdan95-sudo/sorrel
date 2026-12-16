@@ -210,10 +210,10 @@ pub fn alias_hint(name: &str) -> Option<&'static str> {
         "includes" | "has" => "use `.contains(x)`",
         "contains_key" | "has_key" => "use `.has(key)`",
         "iter" | "into_iter" | "collect" | "iter_mut" | "cloned" => {
-            "you don't need this in Tarn: call `.map()`, `.filter()` and friends directly on the list"
+            "you don't need this in Sorrel: call `.map()`, `.filter()` and friends directly on the list"
         }
         "clone" | "to_vec" | "to_owned" => {
-            "you don't need this in Tarn: values are copied when you assign or pass them, so `let b = a` already gives `b` its own copy"
+            "you don't need this in Sorrel: values are copied when you assign or pass them, so `let b = a` already gives `b` its own copy"
         }
         "for_each" | "each" | "forEach" => "use a `for` loop: `for x in xs { ... }`",
         "split_whitespace" => "use `.words()`",
@@ -311,15 +311,15 @@ mod rng {
     #[cfg(target_arch = "wasm32")]
     #[link(wasm_import_module = "env")]
     extern "C" {
-        fn tarn_now() -> f64;
-        fn tarn_entropy() -> f64;
+        fn sorrel_now() -> f64;
+        fn sorrel_entropy() -> f64;
     }
 
     /// Seconds since 1970.
     pub fn now() -> f64 {
         #[cfg(target_arch = "wasm32")]
         {
-            unsafe { tarn_now() }
+            unsafe { sorrel_now() }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -330,7 +330,7 @@ mod rng {
     fn entropy() -> u64 {
         #[cfg(target_arch = "wasm32")]
         {
-            (unsafe { tarn_entropy() } * 9007199254740992.0) as u64
+            (unsafe { sorrel_entropy() } * 9007199254740992.0) as u64
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

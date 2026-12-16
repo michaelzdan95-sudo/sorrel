@@ -10,7 +10,7 @@ values.
 
 A closure lists its parameters between pipes, followed by its body:
 
-```tarn
+```sorrel
 let double = |x| x * 2
 let add = |a, b| a + b
 let greet = || "hello"
@@ -26,8 +26,8 @@ A closure is a value. You can store it in a variable and call it like a
 function, but most often you pass it straight to something that needs a
 function:
 
-```tarn
-let words = ["kayak", "tarn", "level", "lake"]
+```sorrel
+let words = ["kayak", "sorrel", "level", "lake"]
 let palindromes = words.filter(|w| w == w.reversed())
 print(palindromes)
 ```
@@ -39,7 +39,7 @@ print(palindromes)
 When the body needs more than one expression, use a block. As with
 functions, its last line is the result:
 
-```tarn
+```sorrel
 let describe = |n| {
     let size = if n > 100 { "big" } else { "small" }
     "{n} is {size}"
@@ -56,7 +56,7 @@ print(describe(700))
 Types are usually worked out from how the closure is used. You can write
 them yourself, as for functions; a return type needs a block body:
 
-```tarn
+```sorrel
 let area = |w: float, h: float| -> float { w * h }
 print(area(2, 3.5))
 ```
@@ -68,7 +68,7 @@ print(area(2, 3.5))
 A closure's parameter can be a pattern, which takes its argument apart.
 This is handy with lists of tuples:
 
-```tarn
+```sorrel
 let prices = [("tea", 3), ("cake", 5), ("soup", 7)]
 let affordable = prices.filter(|(_, p)| p <= 5).map(|(name, _)| name)
 print(affordable)
@@ -83,7 +83,7 @@ print(affordable)
 The difference between a closure and a function is that a closure can use
 variables from the place where it's written:
 
-```tarn
+```sorrel
 let limit = 10
 let scores = [4, 12, 9, 15]
 let over = scores.filter(|s| s > limit)
@@ -101,7 +101,7 @@ Following the rule from Chapter 4, a closure captures a *copy* of each
 variable, taken when the closure is created. Changing the variable
 afterwards doesn't affect the closure:
 
-```tarn
+```sorrel
 var greeting = "hello"
 let say = || print(greeting)
 greeting = "goodbye"
@@ -114,9 +114,9 @@ hello
 
 For the same reason, a closure can't change a variable from outside it:
 it would only change its own copy, which is almost certainly not what you
-meant. Tarn stops you and suggests what to do instead:
+meant. Sorrel stops you and suggests what to do instead:
 
-```tarn,error
+```sorrel,error
 let numbers = [3, 1, 4, 1, 5]
 var total = 0
 numbers.map(|n| {
@@ -127,7 +127,7 @@ numbers.map(|n| {
 
 ```output
 error: can't change `total` inside a closure
- --> main.tn:4:5
+ --> main.sor:4:5
   |
 4 |     total += n
   |     ^^^^^ this would change a variable from outside the closure
@@ -140,7 +140,7 @@ found 1 problem; nothing was run
 Usually a `for` loop or a method like `sum` or `fold` says it better
 anyway:
 
-```tarn
+```sorrel
 let numbers = [3, 1, 4, 1, 5]
 
 var total = 0
@@ -162,14 +162,14 @@ value so far for the next item.
 
 Rust has three kinds of closures (`Fn`, `FnMut` and `FnOnce`) and a `move`
 keyword, all to describe how a closure uses the variables it captures.
-Because Tarn closures always capture copies, they're all one kind.
+Because Sorrel closures always capture copies, they're all one kind.
 
 ## Functions as values
 
 Named functions are values too. Wherever a closure works, you can pass a
 function by name:
 
-```tarn
+```sorrel
 fn is_even(n: int) -> bool {
     n % 2 == 0
 }
@@ -189,7 +189,7 @@ To accept a function as a parameter, write its type: `fn(int) -> int` is
 "a function that takes an `int` and returns an `int`". Closures and
 named functions both fit:
 
-```tarn
+```sorrel
 fn apply_twice(f: fn(int) -> int, x: int) -> int {
     f(f(x))
 }
@@ -212,7 +212,7 @@ print(apply_twice(|n| n * n, 3))
 A function can also build and return a closure. Each one remembers the
 values it captured:
 
-```tarn
+```sorrel
 fn make_scaler(factor: float) -> fn(float) -> float {
     |x| x * factor
 }
@@ -230,14 +230,14 @@ print(to_km(26.2))
 ```
 
 In Rust, returning a closure takes `impl Fn(f64) -> f64` or
-`Box<dyn Fn(f64) -> f64>`. In Tarn a function type is just a type.
+`Box<dyn Fn(f64) -> f64>`. In Sorrel a function type is just a type.
 
 ### Storing functions
 
 Since functions are values, they can go in lists, maps and struct fields.
 A map from names to functions makes a small calculator:
 
-```tarn
+```sorrel
 let ops: Map<str, fn(float, float) -> float> = [
     "+": |a, b| a + b,
     "-": |a, b| a - b,
@@ -268,7 +268,7 @@ like a counter. Since closures can't change what they capture, use a
 struct with a `var self` method instead. It says clearly where the state
 lives:
 
-```tarn
+```sorrel
 struct Counter {
     count: int
 }

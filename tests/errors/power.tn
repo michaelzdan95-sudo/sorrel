@@ -1,3 +1,0 @@
-let x = 3 ** 2
-// expect: error: Tarn doesn't have a `**` operator
-// expect: `x.pow(2)`

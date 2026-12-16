@@ -1,5 +1,5 @@
-// Tarn: Rust's ideas, without the fight.
-// Run with: tarn examples/hello.tn
+// Sorrel: Rust's ideas, without the fight.
+// Run with: sorrel examples/hello.sor
 
 let name = "world"
 print("Hello, {name}!")
@@ -12,7 +12,7 @@ for i in 1..=5 {
 print("1 + 2 + 3 + 4 + 5 = {count}")
 
 // Any expression can go inside `{}` in a string.
-let langs = ["Rust", "Python", "Tarn"]
+let langs = ["Rust", "Python", "Sorrel"]
 print("I know {langs.len()} languages; my favorite is {langs[2]}.")
 
 // `if` is an expression, so it gives back a value.

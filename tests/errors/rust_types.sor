@@ -1,4 +1,4 @@
 // expect: unknown type `i32`
-// expect: Tarn has one integer type: `int`
+// expect: Sorrel has one integer type: `int`
 // expect: unknown type `String`
 fn label(n: i32) -> String { "{n}" }

@@ -1,6 +1,6 @@
 //! A cache in front of the system allocator for small blocks.
 //!
-//! Tarn programs make and drop many small values: strings, struct values,
+//! Sorrel programs make and drop many small values: strings, struct values,
 //! short lists. Each freed block of up to 128 bytes is kept on a list for
 //! its size (in steps of 16 bytes) and handed out again for the next
 //! request of that size, which is much cheaper than going back to the

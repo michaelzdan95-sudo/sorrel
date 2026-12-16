@@ -1,0 +1,2 @@
+struct Color(int, int, int)
+// expect: Sorrel structs have named fields

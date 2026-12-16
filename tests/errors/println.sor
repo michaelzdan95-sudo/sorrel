@@ -1,3 +1,3 @@
-// expect: Tarn doesn't have macros
+// expect: Sorrel doesn't have macros
 // expect: write `print(...)` instead of `println!(...)`
 println!("hi")

@@ -3,16 +3,16 @@
 //!
 //! A fenced block's info string says what to do with it:
 //!
-//! - ```` ```tarn ````: must pass its checks, run without errors and already be
-//!   laid out the way `tarn fmt` would.
-//! - ```` ```tarn,error ````: must stop with an error (when checking or running).
-//! - ```` ```tarn,test ````: run with `tarn test`; failing tests are allowed.
-//! - ```` ```tarn,args=a b ````: run with these command-line arguments.
-//! - ```` ```tarn,file=lib/shapes.tn ````: not run; written next to the
+//! - ```` ```sorrel ````: must pass its checks, run without errors and already be
+//!   laid out the way `sorrel fmt` would.
+//! - ```` ```sorrel,error ````: must stop with an error (when checking or running).
+//! - ```` ```sorrel,test ````: run with `sorrel test`; failing tests are allowed.
+//! - ```` ```sorrel,args=a b ````: run with these command-line arguments.
+//! - ```` ```sorrel,file=lib/shapes.sor ````: not run; written next to the
 //!   chapter's later examples so they can `use` it.
-//! - ```` ```tarn,ignore ````: not run (a fragment, or code that reads input).
-//! - ```` ```tarn,hide,name=todo.tn ````: run as usual, but the HTML book shows only the
-//!   command line (`$ tarn todo.tn add milk`), for a program shown earlier.
+//! - ```` ```sorrel,ignore ````: not run (a fragment, or code that reads input).
+//! - ```` ```sorrel,hide,name=todo.sor ````: run as usual, but the HTML book shows only the
+//!   command line (`$ sorrel todo.sor add milk`), for a program shown earlier.
 //!
 //! An ```` ```output ```` block after a run block (with only prose between)
 //! must match what the run printed: its output, then any error messages.
@@ -65,14 +65,14 @@ fn book_examples_run_as_shown() {
     let mut ran = 0;
     for path in &chapters {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        let dir = std::env::temp_dir().join(format!("tarn-book-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sorrel-book-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let text = fs::read_to_string(path).unwrap();
         let all = blocks(&text);
         for (i, b) in all.iter().enumerate() {
             let mut parts = b.info.split(',');
-            if parts.next() != Some("tarn") {
+            if parts.next() != Some("sorrel") {
                 continue;
             }
             let flags: Vec<&str> = parts.map(str::trim).collect();
@@ -90,13 +90,13 @@ fn book_examples_run_as_shown() {
             let test = flags.contains(&"test");
             let args: Vec<&str> =
                 flags.iter().find_map(|f| f.strip_prefix("args=")).map(|a| a.split(' ').collect()).unwrap_or_default();
-            fs::write(dir.join("main.tn"), &b.code).unwrap();
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_tarn"));
+            fs::write(dir.join("main.sor"), &b.code).unwrap();
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_sorrel"));
             cmd.current_dir(&dir).env("NO_COLOR", "1");
             if test {
                 cmd.arg("test");
             }
-            cmd.arg("main.tn").args(&args);
+            cmd.arg("main.sor").args(&args);
             // One pipe for both streams keeps them in the order a terminal shows.
             let (mut reader, writer) = std::io::pipe().unwrap();
             cmd.stdout(writer.try_clone().unwrap()).stderr(writer);
@@ -113,18 +113,18 @@ fn book_examples_run_as_shown() {
                 failures.push(format!("{at}: failed:\n{printed}"));
             }
             if !error {
-                let fmt = Command::new(env!("CARGO_BIN_EXE_tarn"))
+                let fmt = Command::new(env!("CARGO_BIN_EXE_sorrel"))
                     .current_dir(&dir)
-                    .args(["fmt", "--check", "main.tn"])
+                    .args(["fmt", "--check", "main.sor"])
                     .output()
                     .unwrap();
                 if !fmt.status.success() {
                     let mut tmp = b.code.clone();
-                    let f = dir.join("formatted.tn");
+                    let f = dir.join("formatted.sor");
                     fs::write(&f, &tmp).unwrap();
-                    Command::new(env!("CARGO_BIN_EXE_tarn")).arg("fmt").arg(&f).output().unwrap();
+                    Command::new(env!("CARGO_BIN_EXE_sorrel")).arg("fmt").arg(&f).output().unwrap();
                     tmp = fs::read_to_string(&f).unwrap();
-                    failures.push(format!("{at}: not laid out like `tarn fmt` would; it would be:\n{tmp}"));
+                    failures.push(format!("{at}: not laid out like `sorrel fmt` would; it would be:\n{tmp}"));
                 }
             }
             // An output block shows what the code block before it prints.

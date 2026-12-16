@@ -1,0 +1,2 @@
+// expect: Sorrel uses `and` instead of `&&`
+let ok = true && false

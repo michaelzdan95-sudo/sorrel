@@ -1,6 +1,6 @@
 //! Lexer: turns source text into tokens.
 //!
-//! Tarn doesn't need semicolons. The lexer emits a `Newline` token at the end
+//! Sorrel doesn't need semicolons. The lexer emits a `Newline` token at the end
 //! of a line when the line could end a statement (it ends in a name, a value,
 //! or a closing bracket) and we're not inside `(...)` or `[...]`. A line that
 //! starts with `.` continues the previous one, so method chains can be split
@@ -21,7 +21,7 @@ pub enum Tok {
     Float(f64),
     Str(Vec<StrPart>),
     Ident(String),
-    /// `#[test]`, the one attribute Tarn has.
+    /// `#[test]`, the one attribute Sorrel has.
     TestAttr,
     // keywords
     Fn,
@@ -191,7 +191,7 @@ fn keyword(s: &str) -> Option<Tok> {
 }
 
 pub fn lex(src: &str, base: usize) -> Result<Vec<(Tok, Span)>, Diagnostic> {
-    // A `#!/usr/bin/env tarn` first line lets a file run as a script.
+    // A `#!/usr/bin/env sorrel` first line lets a file run as a script.
     let pos = if src.starts_with("#!") { src.find('\n').unwrap_or(src.len()) } else { 0 };
     Lexer { src, b: src.as_bytes(), pos, base, toks: Vec::new(), depth: Vec::new(), type_args: 0, closes_type: false }
         .run()
@@ -371,7 +371,7 @@ impl<'a> Lexer<'a> {
             }
             return Err(self
                 .err(format!("unexpected `{}` after a number", &self.src[s..self.pos]), start, self.pos)
-                .help("Tarn numbers don't take type suffixes: `5` is an `int` and `5.0` is a `float`"));
+                .help("Sorrel numbers don't take type suffixes: `5` is an `int` and `5.0` is a `float`"));
         }
         let text: String = self.src[start..self.pos].chars().filter(|c| *c != '_').collect();
         let tok = if is_float {
@@ -400,7 +400,7 @@ impl<'a> Lexer<'a> {
                 "panic" | "assert" | "assert_eq" => format!("call it like a normal function: `{word}(...)`"),
                 _ => format!("call `{word}(...)` like a normal function"),
             };
-            return Err(self.err("Tarn doesn't have macros", start, self.pos + 1).label("remove the `!`").help(help));
+            return Err(self.err("Sorrel doesn't have macros", start, self.pos + 1).label("remove the `!`").help(help));
         }
         let tok = keyword(word).unwrap_or_else(|| Tok::Ident(word.to_string()));
         self.push(tok, start);
@@ -546,7 +546,7 @@ impl<'a> Lexer<'a> {
             (b'+', b'+') | (b'-', b'-') if self.line_ends_at(2) => {
                 let sym = if c == b'+' { "+" } else { "-" };
                 return Err(self
-                    .err(format!("Tarn doesn't have `{sym}{sym}`"), start, start + 2)
+                    .err(format!("Sorrel doesn't have `{sym}{sym}`"), start, start + 2)
                     .label("not an operator")
                     .help(format!("write `x {sym}= 1` on its own line")));
             }
@@ -575,20 +575,20 @@ impl<'a> Lexer<'a> {
                     (Tok::TestAttr, close + 1)
                 } else if inner.starts_with("derive") {
                     return Err(self
-                        .err("Tarn doesn't need `#[derive(...)]`", start, end)
+                        .err("Sorrel doesn't need `#[derive(...)]`", start, end)
                         .label("remove this line")
                         .help("every value can already be printed (`{x:?}`), compared with `==` and copied"));
                 } else {
                     return Err(self
-                        .err(format!("Tarn doesn't have the attribute `#[{inner}]`"), start, end)
+                        .err(format!("Sorrel doesn't have the attribute `#[{inner}]`"), start, end)
                         .label("remove this line")
-                        .help("the only attribute is `#[test]`, which marks a function for `tarn test`"));
+                        .help("the only attribute is `#[test]`, which marks a function for `sorrel test`"));
                 }
             }
             (b'#', _) => {
                 return Err(self
                     .err("comments start with `//`", start, start + 1)
-                    .label("not a comment in Tarn")
+                    .label("not a comment in Sorrel")
                     .help("write `// note` instead of `# note`"));
             }
             (b'*', b'=') => (Tok::StarEq, 2),
@@ -599,22 +599,22 @@ impl<'a> Lexer<'a> {
             (b'%', _) => (Tok::Percent, 1),
             (b'!', _) => {
                 return Err(self
-                    .err("Tarn uses `not` instead of `!`", start, start + 1)
+                    .err("Sorrel uses `not` instead of `!`", start, start + 1)
                     .help("write `not done` instead of `!done`"));
             }
             (b'&', b'&') => {
-                return Err(self.err("Tarn uses `and` instead of `&&`", start, start + 2).help("write `a and b`"));
+                return Err(self.err("Sorrel uses `and` instead of `&&`", start, start + 2).help("write `a and b`"));
             }
             (b'&', _) => {
                 return Err(self
-                    .err("Tarn doesn't have references", start, start + 1)
+                    .err("Sorrel doesn't have references", start, start + 1)
                     .label("remove this `&`")
                     .help("values are passed directly, so you never need `&` or `&mut`. To let a method change its value, write `var self`"));
             }
             (b'\'', _) => {
                 return Err(self
                     .err("use double quotes for text", start, start + 1)
-                    .help("Tarn has no separate character type: write \"a\" instead of 'a'"));
+                    .help("Sorrel has no separate character type: write \"a\" instead of 'a'"));
             }
             _ => {
                 let ch = self.src[start..].chars().next().unwrap_or('?');
@@ -623,7 +623,7 @@ impl<'a> Lexer<'a> {
                     '\u{201C}' | '\u{201D}' | '\u{2018}' | '\u{2019}' => d
                         .label("a curly quote")
                         .help("use a straight quote `\"` instead. Phones often insert curly quotes; on iPhone you can turn this off in Settings > General > Keyboard > Smart Punctuation"),
-                    '@' => d.label("Tarn doesn't have `@` bindings").help(
+                    '@' => d.label("Sorrel doesn't have `@` bindings").help(
                         "bind a name and add a guard instead: `n if n >= 1 and n <= 5 => ...`",
                     ),
                     _ => d,

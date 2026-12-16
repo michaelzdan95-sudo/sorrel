@@ -1,0 +1,3 @@
+mod helpers
+// expect: error: Sorrel doesn't need `mod`
+// expect: write `use helpers`

@@ -1,4 +1,0 @@
-def greet(name: str) {
-    print(name)
-}
-// expect: error: Tarn declares functions with `fn`, not `def`

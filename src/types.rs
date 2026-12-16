@@ -8,7 +8,7 @@
 //! Types are inferred, so programs rarely need annotations. Anything the
 //! checker can't work out becomes `Any`, which is never reported: a missed
 //! mistake is still caught when the program runs, but a wrong error in a
-//! correct program would be a bug in Tarn.
+//! correct program would be a bug in Sorrel.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -450,7 +450,7 @@ impl TypeChecker {
 
     /// Can a value of type `actual` be used where `expected` is wanted? This
     /// is unification, except that an `int` is accepted where a `float` is
-    /// expected (Tarn converts it), including inside lists, options and so on.
+    /// expected (Sorrel converts it), including inside lists, options and so on.
     fn coerce(&mut self, expected: &Ty, actual: &Ty) -> bool {
         self.attempt(|c| c.unify_in(expected, actual, true))
     }
@@ -1777,7 +1777,7 @@ impl TypeChecker {
             self.err(
                 Diagnostic::error(format!("`{what}` needs `true` or `false`, but this is `{}`", self.show(&t)), e.span)
                     .label("not a `bool`")
-                    .help("Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`"),
+                    .help("Sorrel doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`"),
             );
         }
     }
@@ -2658,7 +2658,7 @@ impl TypeChecker {
                     )
                     .label(format!("this is `{frs}`"));
                     if matches!(self.resolve(&r), Ty::Bool) {
-                        d = d.help("Tarn doesn't treat numbers or strings as true/false; compare explicitly, e.g. `x % 2 == 0` or `s != \"\"`");
+                        d = d.help("Sorrel doesn't treat numbers or strings as true/false; compare explicitly, e.g. `x % 2 == 0` or `s != \"\"`");
                     }
                     self.err(d);
                     return r;

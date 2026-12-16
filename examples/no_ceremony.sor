@@ -21,7 +21,7 @@ let live = Config { host: "example.com", ..dev }
 print(live)
 
 // JSON without serde or derive.
-let text = r#"{"host": "tarn.dev", "port": 443}"#
+let text = r#"{"host": "sorrel.dev", "port": 443}"#
 match Config::from_json(text) {
     Ok(c) => print(c.to_json())
     Err(e) => print("bad JSON: {e}")

@@ -2,5 +2,5 @@ Config { host: "localhost", port: 8080, ratio: 1.0, tags: [], debug: false }
 Config { host: "localhost", port: 3000, ratio: 1.0, tags: [], debug: true }
 Config { host: "example.com", port: 3000, ratio: 1.0, tags: [], debug: true }
 ["x"] []
-Song { title: "Tarn", plays: 2 } Song { title: "Tarn", plays: 1 }
+Song { title: "Sorrel", plays: 2 } Song { title: "Sorrel", plays: 1 }
 Bag { items: [], label: "ints" } Bag { items: [1, 2], label: "ints" }

@@ -1,6 +1,6 @@
 # Writing Tests
 
-Tarn's checker catches many mistakes before your program runs: wrong
+Sorrel's checker catches many mistakes before your program runs: wrong
 types, misspelled names, a `match` that forgets a case. It can't know
 whether your program does what you *meant*. Is the discount 10% or 15%?
 Should an empty line count as a word? Tests answer those questions, and
@@ -10,10 +10,10 @@ keep answering them every time you change the code.
 
 A test is a function marked with `#[test]` on the line above it. Inside, it
 uses `assert_eq` to say what a result should be. If this code is in
-`words.tn`, `tarn test words.tn` runs the tests and prints what's below
+`words.sor`, `sorrel test words.sor` runs the tests and prints what's below
 the code:
 
-```tarn,test
+```sorrel,test
 fn word_count(text: str) -> int {
     text.words().len()
 }
@@ -38,9 +38,9 @@ test empty_text_has_no_words ... ok
 2 passed, 0 failed
 ```
 
-`tarn test` runs every `#[test]` function in the file, and in the files it
+`sorrel test` runs every `#[test]` function in the file, and in the files it
 `use`s. Each test runs on its own, so one failing test doesn't stop the
-others. A normal `tarn words.tn` skips the tests, so they can sit right
+others. A normal `sorrel words.sor` skips the tests, so they can sit right
 next to the code they test. In the playground, the Check button becomes
 **Test** when your code has tests.
 
@@ -48,7 +48,7 @@ next to the code they test. In the playground, the Check button becomes
 
 Here's a test that finds a real bug:
 
-```tarn,test
+```sorrel,test
 fn average(scores: List<int>) -> float {
     scores.sum() / scores.len()
 }
@@ -73,7 +73,7 @@ test averages_with_a_fraction ... FAILED
 runtime error: assertion failed
    left: 87.0
   right: 87.5
-  --> main.tn:12:5
+  --> main.sor:12:5
    |
 12 |     assert_eq(average([90, 85]), 87.5)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -86,7 +86,7 @@ expected (`right`). Here the average came out as `87.0`. The function
 divides two `int`s, which drops the remainder, and only then turns the
 result into a `float`. The fix is to divide as floats:
 
-```tarn,test
+```sorrel,test
 fn average(scores: List<int>) -> float {
     scores.sum().to_float() / scores.len().to_float()
 }
@@ -104,7 +104,7 @@ test averages_with_a_fraction ... ok
 1 passed, 0 failed
 ```
 
-When any test fails, `tarn test` exits with a failure status, so scripts
+When any test fails, `sorrel test` exits with a failure status, so scripts
 and continuous-integration services notice.
 
 ## Assertions
@@ -118,7 +118,7 @@ There are two assertion functions:
 
 Both take an optional last argument, a message to show if they fail:
 
-```tarn,test
+```sorrel,test
 fn clamp_percent(n: int) -> int {
     n.clamp(0, 100)
 }
@@ -149,7 +149,7 @@ Code that returns a `Result` should be tested on both paths: that good
 input gives `Ok`, and that bad input gives the right `Err`. Because
 `Result` values can be compared with `==`, `assert_eq` works directly:
 
-```tarn,test
+```sorrel,test
 fn parse_percent(text: str) -> Result<int, str> {
     let n = text.trim().to_int().map_err(|_| "not a number: {text}")?
     if n < 0 or n > 100 {
@@ -183,7 +183,7 @@ test rejects_bad_input ... ok
 A test can also return a `Result`. Then `?` works inside it, and a test
 that returns `Err` fails:
 
-```tarn,test
+```sorrel,test
 fn parse_percent(text: str) -> Result<int, str> {
     let n = text.trim().to_int().map_err(|_| "not a number: {text}")?
     if n < 0 or n > 100 {
@@ -209,11 +209,11 @@ test adds_percentages ... ok
 
 ## Running some of the tests
 
-Give `tarn test` a word after the file name, and it runs only the tests
+Give `sorrel test` a word after the file name, and it runs only the tests
 whose names contain it:
 
 ```console
-$ tarn test percent.tn rejects
+$ sorrel test percent.sor rejects
 running 1 test
 test rejects_bad_input ... ok
 
@@ -238,8 +238,8 @@ A few habits make tests worth their keep:
 
 ## Summary
 
-- Mark test functions with `#[test]` and run them with `tarn test
-  file.tn`, optionally with part of a test's name to run only some.
+- Mark test functions with `#[test]` and run them with `sorrel test
+  file.sor`, optionally with part of a test's name to run only some.
 - `assert_eq(actual, expected)` and `assert(condition)` check results;
   both take an optional message.
 - Test both the `Ok` and `Err` paths of functions that return a `Result`.

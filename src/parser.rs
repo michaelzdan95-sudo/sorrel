@@ -227,7 +227,7 @@ impl Parser {
                 f.test = true;
                 if f.self_kind != SelfKind::None || !f.params.is_empty() || !f.generics.is_empty() {
                     return Err(Diagnostic::error("a test can't take parameters", f.span)
-                        .label("`tarn test` calls this with nothing")
+                        .label("`sorrel test` calls this with nothing")
                         .help(format!("write `fn {}() {{ ... }}` and build the values inside it", f.name)));
                 }
                 Ok(Stmt::Fn(Rc::new(f)))
@@ -260,7 +260,7 @@ impl Parser {
                     && matches!(self.peek_at(1), Tok::Ident(_))
                     && matches!(self.peek_at(2), Tok::LParen | Tok::Lt) =>
             {
-                Err(Diagnostic::error(format!("Tarn declares functions with `fn`, not `{w}`"), start)
+                Err(Diagnostic::error(format!("Sorrel declares functions with `fn`, not `{w}`"), start)
                     .label("change this to `fn`"))
             }
             Tok::Ident(w) if w == "pub" => Err(Diagnostic::error("`pub` isn't needed", start)
@@ -271,8 +271,8 @@ impl Parser {
                     Tok::Ident(n) => n.clone(),
                     _ => String::new(),
                 };
-                Err(Diagnostic::error("Tarn doesn't need `mod`", start).label("remove this").help(format!(
-                    "to load `{name}.tn`, write `use {name}` (it brings in everything `{name}.tn` defines)"
+                Err(Diagnostic::error("Sorrel doesn't need `mod`", start).label("remove this").help(format!(
+                    "to load `{name}.sor`, write `use {name}` (it brings in everything `{name}.sor` defines)"
                 )))
             }
             Tok::Ident(w) if w == "use" && matches!(self.peek_at(1), Tok::Ident(_)) => {
@@ -286,7 +286,7 @@ impl Parser {
                     if self.at(&Tok::Star) {
                         let module = path.join("::");
                         let star = self.prev_span().to(self.span());
-                        return Err(Diagnostic::error("Tarn doesn't need `::*`", star)
+                        return Err(Diagnostic::error("Sorrel doesn't need `::*`", star)
                             .label("remove this")
                             .help(format!("write `use {module}`: it brings in everything the module defines")));
                     }
@@ -344,7 +344,7 @@ impl Parser {
         if !mutable {
             if let Tok::Ident(w) = self.peek() {
                 if w == "mut" {
-                    return Err(Diagnostic::error("Tarn writes `var x` instead of `let mut x`", kw.to(self.span()))
+                    return Err(Diagnostic::error("Sorrel writes `var x` instead of `let mut x`", kw.to(self.span()))
                         .label("change this to `var`")
                         .help("`let` makes a value that never changes; `var` makes one that can"));
                 }
@@ -360,7 +360,7 @@ impl Parser {
             let kw = if mutable { "var" } else { "let" };
             return Err(Diagnostic::error(format!("`{name}` needs a starting value"), pat.span)
                 .label("no value given")
-                .help(format!("write `{kw} {name} = ...`; Tarn has no uninitialized variables")));
+                .help(format!("write `{kw} {name} = ...`; Sorrel has no uninitialized variables")));
         }
         self.advance();
         let value = self.parse_expr()?;
@@ -509,7 +509,7 @@ impl Parser {
                     }
                 }
                 Tok::Ident(w) if w == "mut" => {
-                    return Err(Diagnostic::error("Tarn writes `var` instead of `mut`", self.span())
+                    return Err(Diagnostic::error("Sorrel writes `var` instead of `mut`", self.span())
                         .label("change this to `var`"));
                 }
                 _ => {
@@ -647,7 +647,7 @@ impl Parser {
         }
         let fixed: String = fixed.into_iter().collect();
         Err(Diagnostic::error(format!("{what} names must start with a capital letter"), span).help(format!(
-            "rename it to `{fixed}` (capitals are how Tarn tells types and variants apart from variables)"
+            "rename it to `{fixed}` (capitals are how Sorrel tells types and variants apart from variables)"
         )))
     }
 
@@ -657,7 +657,7 @@ impl Parser {
         Self::check_capitalized(&name, nsp, "struct")?;
         let generics = self.parse_generics()?;
         if self.at(&Tok::LParen) {
-            return Err(Diagnostic::error("Tarn structs have named fields", self.span())
+            return Err(Diagnostic::error("Sorrel structs have named fields", self.span())
                 .label("a struct can't be declared with `(...)`")
                 .help(format!(
                     "name each field: `struct {name} {{ r: int, g: int }}`, or use a tuple type like `(int, int)` directly"
@@ -876,7 +876,7 @@ impl Parser {
                 let rhs = self.parse_and()?;
                 lhs = Self::binary(BinOp::Or, lhs, rhs);
             } else if self.at(&Tok::Pipe) {
-                return Err(Diagnostic::error("Tarn uses `or` instead of `||`", self.span()).help("write `a or b`"));
+                return Err(Diagnostic::error("Sorrel uses `or` instead of `||`", self.span()).help("write `a or b`"));
             } else {
                 return Ok(lhs);
             }
@@ -951,7 +951,7 @@ impl Parser {
             };
             let sp = self.advance();
             if op == BinOp::Mul && self.at(&Tok::Star) && self.span().start == sp.end {
-                return Err(Diagnostic::error("Tarn doesn't have a `**` operator", sp.to(self.span()))
+                return Err(Diagnostic::error("Sorrel doesn't have a `**` operator", sp.to(self.span()))
                     .label("not an operator")
                     .help("to raise to a power, use `.pow()`: `x.pow(2)`, or `x.pow(0.5)` for a float"));
             }
@@ -1240,7 +1240,7 @@ impl Parser {
                             let text = code[colon + 1..].trim_end();
                             let span = Span::new(off + colon, off + colon + 1 + text.len());
                             let spec = FmtSpec::parse(text, span).ok_or_else(|| {
-                                Diagnostic::error(format!("`:{text}` isn't a format Tarn understands"), span)
+                                Diagnostic::error(format!("`:{text}` isn't a format Sorrel understands"), span)
                                     .label("unknown format")
                                     .help("formats work like Rust's: `{x:.2}` (2 decimals), `{x:>8}` (right-align in 8 columns), `{x:<8}`, `{x:^8}`, `{n:03}` (pad with zeros), `{n:+}` (always show the sign), `{s:?}` (with quotes)")
                             })?;
@@ -1477,7 +1477,7 @@ impl Parser {
         }
         if let Tok::Ident(w) = self.peek() {
             if w == "elif" || w == "elsif" {
-                return Err(Diagnostic::error(format!("Tarn writes `else if` instead of `{w}`"), self.span()));
+                return Err(Diagnostic::error(format!("Sorrel writes `else if` instead of `{w}`"), self.span()));
             }
         }
         self.pos = save;

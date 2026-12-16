@@ -2,13 +2,13 @@
 
 This chapter covers the ideas almost every language has: variables, basic
 types, functions, comments and control flow. If you know another language,
-most of this will look familiar; watch for the places where Tarn differs.
+most of this will look familiar; watch for the places where Sorrel differs.
 
 ## Variables
 
 `let` gives a name to a value:
 
-```tarn
+```sorrel
 let city = "Oslo"
 let year = 2024
 print("{city}, {year}")
@@ -21,14 +21,14 @@ Oslo, 2024
 A `let` variable can't be changed afterwards. Trying to is caught before the
 program runs:
 
-```tarn,error
+```sorrel,error
 let year = 2024
 year = 2025
 ```
 
 ```output
 error: can't change `year` because it was declared with `let`
- --> main.tn:2:1
+ --> main.sor:2:1
   |
 1 | let year = 2024
   |     ---- `year` is declared here
@@ -44,7 +44,7 @@ Most values in a program never change once they're worked out, and knowing
 that a name always means the same thing makes code easier to read. When a
 value does need to change, declare it with `var`:
 
-```tarn
+```sorrel
 var year = 2024
 year = 2025
 year += 1
@@ -55,15 +55,15 @@ print(year)
 2026
 ```
 
-If you know Rust, `var` is Tarn's `let mut`. Tarn spots the Rust spelling:
+If you know Rust, `var` is Sorrel's `let mut`. Sorrel spots the Rust spelling:
 
-```tarn,error
+```sorrel,error
 let mut total = 0
 ```
 
 ```output
-error: Tarn writes `var x` instead of `let mut x`
- --> main.tn:1:1
+error: Sorrel writes `var x` instead of `let mut x`
+ --> main.sor:1:1
   |
 1 | let mut total = 0
   | ^^^^^^^ change this to `var`
@@ -77,7 +77,7 @@ You can declare a new variable with the same name as an earlier one. The new
 one *shadows* the old one from then on. This is useful for turning a value
 into a different form without inventing new names:
 
-```tarn
+```sorrel
 let input = " 42 "
 let input = input.trim()
 let input = input.to_int().unwrap()
@@ -93,7 +93,7 @@ print(input + 1)
 `const` declares a value for the whole program. Constants are usually
 written in capital letters, and can be used inside any function:
 
-```tarn
+```sorrel
 const SECONDS_PER_HOUR = 60 * 60
 
 fn hours_to_seconds(hours: int) -> int {
@@ -109,15 +109,15 @@ print(hours_to_seconds(3))
 
 ## Types
 
-Every value has a type. Tarn works out the types for you, so you rarely have
+Every value has a type. Sorrel works out the types for you, so you rarely have
 to write them, but it still checks them before running the program.
 
 ### Numbers
 
-Tarn has one type for whole numbers, `int`, and one for numbers with a
+Sorrel has one type for whole numbers, `int`, and one for numbers with a
 decimal point, `float`:
 
-```tarn
+```sorrel
 let apples = 12
 let price = 0.25
 print(type_of(apples), type_of(price))
@@ -130,13 +130,13 @@ int float
 ```
 
 An `int` can be used wherever a `float` is expected, as `apples * price`
-shows: Tarn turns it into a `float` for you. The other way around isn't
+shows: Sorrel turns it into a `float` for you. The other way around isn't
 automatic, because it would lose the part after the decimal point; use
 `.to_int()` (which cuts it off), or `.round()` first.
 
 The arithmetic operators are `+`, `-`, `*`, `/` and `%` (remainder):
 
-```tarn
+```sorrel
 print(7 + 2, 7 - 2, 7 * 2, 7 / 2, 7 % 2)
 print(7.0 / 2, 2.pow(10), 2.0.sqrt())
 ```
@@ -152,14 +152,14 @@ side is a `float`, the answer is a `float`.
 An `int` holds numbers up to about nine quintillion. Going past that is an
 error, never a silent wrap-around to a negative number:
 
-```tarn,error
+```sorrel,error
 let big = 9_000_000_000_000_000_000
 print(big * 2)
 ```
 
 ```output
 runtime error: integer overflow: the result is too big to fit in an `int`
- --> main.tn:2:7
+ --> main.sor:2:7
   |
 2 | print(big * 2)
   |       ^^^^^^^
@@ -172,7 +172,7 @@ runtime error: integer overflow: the result is too big to fit in an `int`
 `true` and `false` are `bool` values. Comparisons give `bool`s, and `and`,
 `or` and `not` combine them:
 
-```tarn
+```sorrel
 let age = 20
 let has_ticket = true
 print(age >= 18 and has_ticket)
@@ -184,14 +184,14 @@ true
 false
 ```
 
-Tarn spells these out as words instead of `&&`, `||` and `!`.
+Sorrel spells these out as words instead of `&&`, `||` and `!`.
 
 ### Strings
 
 A `str` is text. Strings can hold any Unicode text, and `{}` puts values
 into them:
 
-```tarn
+```sorrel
 let word = "naïve"
 print(word.len(), word.upper(), "{word} has {word.len()} letters")
 ```
@@ -207,7 +207,7 @@ strings.
 After a value in `{}`, a colon and a *format spec* control how it's
 shown: how many decimal places, and how wide a space to line it up in:
 
-```tarn
+```sorrel
 let price = 4.5
 let name = "tea"
 print("[{price:.2}] [{name:>6}] [{name:<6}] [{name:^7}] [{42:05}]")
@@ -226,16 +226,16 @@ string*: `r"..."`, or `r#"..."#` when the text itself has double quotes in
 it. Nothing inside a raw string is special, and it can run over several
 lines:
 
-```tarn
+```sorrel
 let pattern = r"C:\Users\{name}"
-let json = r#"{"name": "Ada", "langs": ["Tarn", "Rust"]}"#
+let json = r#"{"name": "Ada", "langs": ["Sorrel", "Rust"]}"#
 print(pattern)
 print(json)
 ```
 
 ```output
 C:\Users\{name}
-{"name": "Ada", "langs": ["Tarn", "Rust"]}
+{"name": "Ada", "langs": ["Sorrel", "Rust"]}
 ```
 
 ### Tuples
@@ -244,7 +244,7 @@ A tuple groups a fixed number of values, which can have different types.
 Get the parts out by position with `.0`, `.1` and so on, or take the tuple
 apart with `let`:
 
-```tarn
+```sorrel
 let point = (3, "three", 3.0)
 print(point.1)
 let (n, name, f) = point
@@ -259,15 +259,15 @@ three
 ### Writing types
 
 You can write a variable's type after a colon. It's rarely needed, but it
-documents intent and Tarn checks it:
+documents intent and Sorrel checks it:
 
-```tarn,error
+```sorrel,error
 let count: int = "zero"
 ```
 
 ```output
 error: this should be `int`, but it's `str`
- --> main.tn:1:18
+ --> main.sor:1:18
   |
 1 | let count: int = "zero"
   |            ---   ^^^^^^ this is `str`
@@ -287,7 +287,7 @@ types like `fn(int) -> int`, and the structs, enums and traits you define.
 `fn` defines a function. Each parameter has a name and a type, and `->`
 gives the type of the result:
 
-```tarn
+```sorrel
 fn area(width: float, height: float) -> float {
     width * height
 }
@@ -303,7 +303,7 @@ The body is a block in `{}`. **The value of its last line is what the
 function returns**, as long as that line is a value and not a statement
 like `let`. Use `return` to leave early:
 
-```tarn
+```sorrel
 fn describe(n: int) -> str {
     if n < 0 {
         return "negative"
@@ -320,11 +320,11 @@ negative even odd
 
 A function that doesn't return anything leaves out the `->` part.
 
-Types on parameters are optional: leave them out while you sketch, and Tarn
+Types on parameters are optional: leave them out while you sketch, and Sorrel
 works out what it can. Writing them is a good habit, though, because then
 every call is checked against them, with an error at the call that's wrong:
 
-```tarn,error
+```sorrel,error
 fn area(width: float, height: float) -> float {
     width * height
 }
@@ -334,7 +334,7 @@ print(area(3, "4"))
 
 ```output
 error: `area` expects `height` to be `float`, but this is `str`
- --> main.tn:5:15
+ --> main.sor:5:15
   |
 5 | print(area(3, "4"))
   |               ^^^ this is `str`
@@ -348,7 +348,7 @@ found 1 problem; nothing was run
 Functions can be called before they're defined in the file, and can call
 themselves:
 
-```tarn
+```sorrel
 print(factorial(10))
 
 fn factorial(n: int) -> int {
@@ -365,7 +365,7 @@ fn factorial(n: int) -> int {
 A parameter can have a default value, written after its type. A call can
 then leave that argument out:
 
-```tarn
+```sorrel
 fn greet(name: str, greeting: str = "Hello", times: int = 1) {
     for _ in 0..times {
         print("{greeting}, {name}!")
@@ -397,9 +397,9 @@ Default values have to be constants, like `8080`, `"hi"`, `[]` or `None`,
 and the parameters that have one come last. Each call gets its own fresh
 copy of the default, so a default `[]` is a new, empty list every time.
 
-Tarn checks the names, so a typo is caught before the program runs:
+Sorrel checks the names, so a typo is caught before the program runs:
 
-```tarn,error
+```sorrel,error
 fn connect(host: str, port: int = 80, secure: bool = false) -> str {
     let scheme = if secure { "https" } else { "http" }
     "{scheme}://{host}:{port}"
@@ -410,7 +410,7 @@ print(connect("example.com", secrue: true))
 
 ```output
 error: `connect` has no parameter named `secrue`
- --> main.tn:6:30
+ --> main.sor:6:30
   |
 6 | print(connect("example.com", secrue: true))
   |                              ^^^^^^ unknown name
@@ -426,7 +426,7 @@ found 1 problem; nothing was run
 `//` starts a comment that runs to the end of the line. `/* ... */` comments
 can span lines:
 
-```tarn
+```sorrel
 // Work out the area of the floor.
 let area = 4.5 * 3.2  // in square meters
 /* A longer note
@@ -443,9 +443,9 @@ print(area)
 ### `if`
 
 `if` runs a block when a condition is true. The condition must be a `bool`;
-Tarn doesn't treat `0` or `""` as false:
+Sorrel doesn't treat `0` or `""` as false:
 
-```tarn
+```sorrel
 let temperature = 31
 if temperature > 30 {
     print("Hot!")
@@ -463,7 +463,7 @@ Hot!
 As you saw in Chapter 2, `if` is an expression: it gives back the value of
 whichever branch ran.
 
-```tarn
+```sorrel
 let temperature = 12
 let coat = if temperature < 15 { "yes" } else { "no" }
 print("Coat? {coat}")
@@ -481,7 +481,7 @@ since otherwise there'd be no value when the condition is false.
 `loop` repeats its block until a `break`. A `break` can carry a value, which
 becomes the value of the whole loop:
 
-```tarn
+```sorrel
 var n = 27
 var steps = 0
 let result = loop {
@@ -502,7 +502,7 @@ print("27 reaches 1 after {result} steps")
 
 `while` repeats as long as a condition is true:
 
-```tarn
+```sorrel
 var countdown = 3
 while countdown > 0 {
     print("{countdown}...")
@@ -524,7 +524,7 @@ Liftoff!
 a string, or a range of numbers. `a..b` counts from `a` up to, but not
 including, `b`; `a..=b` includes `b`:
 
-```tarn
+```sorrel
 for i in 1..=3 {
     print("round {i}")
 }
@@ -543,7 +543,7 @@ hello Grace
 
 `continue` skips to the next item, and `break` leaves the loop:
 
-```tarn
+```sorrel
 for n in 1..100 {
     if n % 3 != 0 {
         continue
@@ -565,7 +565,7 @@ for n in 1..100 {
 index to get wrong. When you also need the position, `enumerate` gives
 `(index, item)` pairs:
 
-```tarn
+```sorrel
 for (i, fruit) in ["apple", "pear", "fig"].enumerate() {
     print("{i + 1}. {fruit}")
 }
@@ -579,12 +579,12 @@ for (i, fruit) in ["apple", "pear", "fig"].enumerate() {
 
 ## Statements on one line
 
-A new line ends a statement, so Tarn doesn't need semicolons. To put two
+A new line ends a statement, so Sorrel doesn't need semicolons. To put two
 short statements on one line, separate them with `;`. A line that starts
 with `.` continues the line before it, which is how long method chains are
 written:
 
-```tarn
+```sorrel
 var a = 1; var b = 2
 a += b; b += a
 let total = [a, b, 10]
@@ -608,5 +608,5 @@ print(total)
 - `if` and `loop` give back values; `for` goes through collections and
   ranges.
 
-Next comes the chapter that makes Tarn most different from Rust: what
+Next comes the chapter that makes Sorrel most different from Rust: what
 happens when you assign a value to another variable.

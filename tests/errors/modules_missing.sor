@@ -1,5 +1,5 @@
 // A typo in a module name.
 use lib::helpres
 // expect: error: can't find module `lib::helpres`
-// expect: looked for `lib/helpres.tn`
+// expect: looked for `lib/helpres.sor`
 // expect: did you mean `use lib::helpers`?

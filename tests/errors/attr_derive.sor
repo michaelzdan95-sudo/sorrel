@@ -2,5 +2,5 @@
 struct P {
     x: int
 }
-// expect: Tarn doesn't need `#[derive(...)]`
+// expect: Sorrel doesn't need `#[derive(...)]`
 // expect: remove this line

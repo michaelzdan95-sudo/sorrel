@@ -1,0 +1,2 @@
+// expect: Sorrel writes `var x` instead of `let mut x`
+let mut x = 5

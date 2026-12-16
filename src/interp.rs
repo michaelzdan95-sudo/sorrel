@@ -1042,7 +1042,7 @@ impl Interp {
             (UnOp::Not, v) => rt_err_help(
                 format!("`not` needs a `bool`, but this is {} `{}`", v.type_name(), v.short()),
                 span,
-                "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `not xs.is_empty()`",
+                "Sorrel doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `not xs.is_empty()`",
             ),
         }
     }
@@ -1106,7 +1106,7 @@ impl Interp {
         rt_err_help(
             format!("`{what}` needs `true` or `false`, but this is {} `{}`", v.type_name(), v.short()),
             span,
-            "Tarn doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`",
+            "Sorrel doesn't treat numbers, strings or lists as true/false; compare explicitly, e.g. `x != 0` or `not xs.is_empty()`",
         )
     }
 
@@ -2656,7 +2656,7 @@ impl Interp {
         Ok(Value::variant(n, vname, args))
     }
 
-    /// JSON as a Tarn value, when no type says what it should be.
+    /// JSON as a Sorrel value, when no type says what it should be.
     fn natural(&self, j: &Json) -> Value {
         match j {
             Json::Null => Value::variant("Option", "None", Vec::new()),

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tarn playground</title>
-<meta name="claude:search" content="A browser playground for Tarn, a small Rust-flavored programming language. Write or pick an example program, press Run, and see its output or its friendly error messages below the editor. It looks like a code editor under a deep lake-blue band with mountain silhouettes, with a row of symbol keys for typing code on a phone. Also known as a REPL, online compiler, or code sandbox.">
+<title>Sorrel playground</title>
+<meta name="claude:search" content="A browser playground for Sorrel, a small Rust-flavored programming language. Write or pick an example program, press Run, and see its output or its friendly error messages below the editor. It looks like a code editor under a deep lake-blue band with mountain silhouettes, with a row of symbol keys for typing code on a phone. Also known as a REPL, online compiler, or code sandbox.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -69,8 +69,8 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
 <header>
   <div class="top">
     <div>
-      <h1>Tarn playground</h1>
-      <p>Write Tarn, press Run. Mistakes come back with a plain explanation and a fix.</p>
+      <h1>Sorrel playground</h1>
+      <p>Write Sorrel, press Run. Mistakes come back with a plain explanation and a fix.</p>
     </div>
     <label class="ex" for="examples">Load an example
       <select id="examples"></select>
@@ -94,7 +94,7 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
     </div>
     <div class="edwrap">
       <pre id="hl" aria-hidden="true"></pre>
-      <textarea id="ed" aria-label="Tarn code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+      <textarea id="ed" aria-label="Sorrel code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
     </div>
     <div class="keys" id="keys" aria-label="Symbol keys"></div>
   </section>
@@ -105,7 +105,7 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
     </div>
     <pre id="out"><span class="i">Press Run to see what your program prints.</span></pre>
   </section>
-  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls. To learn the language, read <a href="https://claude.ai/artifact/8Y9xiM1kGeBBFiSMgV8rwv" target="_blank" rel="noopener"><cite>The Tarn Programming Language</cite></a>.</p>
+  <p class="foot">Sorrel __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls. To learn the language, read <a href="https://claude.ai/artifact/8Y9xiM1kGeBBFiSMgV8rwv" target="_blank" rel="noopener"><cite>The Sorrel Programming Language</cite></a>.</p>
 </main>
 <script type="application/json" id="examples-data">__EXAMPLES_JSON__</script>
 <script type="application/octet-stream" id="wasm">__WASM_BASE64__</script>
@@ -114,12 +114,14 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
 const $ = id => document.getElementById(id);
 const ed = $('ed'), out = $('out'), status = $('status'), sel = $('examples');
 const examples = JSON.parse($('examples-data').textContent);
-const KEY = 'tarn.playground.draft';
+const KEY = 'sorrel.playground.draft';
+// Code saved before the language was renamed.
+const OLD_KEY = 'tarn.playground.draft';
 
 // ---- examples and draft
 sel.innerHTML = '<option value="">Your code</option>' + examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
 let saved = null;
-try { saved = localStorage.getItem(KEY); } catch (e) {}
+try { saved = localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY); } catch (e) {}
 ed.value = saved ?? examples[0].code;
 sel.value = saved == null ? '0' : '';
 const save = () => { try { localStorage.setItem(KEY, ed.value); } catch (e) {} };
@@ -262,26 +264,26 @@ let mod;
 onmessage = async (e) => {
   const { bytes, code, mode, fmt } = e.data;
   try { if (!mod) mod = await WebAssembly.compile(bytes); }
-  catch (err) { postMessage({ t: 'crash', msg: 'Could not load Tarn: ' + err }); return; }
+  catch (err) { postMessage({ t: 'crash', msg: 'Could not load Sorrel: ' + err }); return; }
   const dec = new TextDecoder();
   let buf = ['', ''], last = performance.now(), inst;
   const flush = () => { if (fmt) return; if (buf[0] || buf[1]) postMessage({ t: 'out', out: buf[0], err: buf[1] }); buf = ['', '']; last = performance.now(); };
-  inst = await WebAssembly.instantiate(mod, { env: { tarn_emit: (s, p, l) => {
+  inst = await WebAssembly.instantiate(mod, { env: { sorrel_emit: (s, p, l) => {
     // Keep output and errors in the order they were written.
     if (buf[1 - s]) flush();
     buf[s] += dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l));
     if (performance.now() - last > 50) flush();
-  }, tarn_now: () => Date.now() / 1000, tarn_entropy: () => Math.random() } });
+  }, sorrel_now: () => Date.now() / 1000, sorrel_entropy: () => Math.random() } });
   const x = inst.exports, src = new TextEncoder().encode(code);
-  const p = x.tarn_alloc(src.length);
+  const p = x.sorrel_alloc(src.length);
   new Uint8Array(x.memory.buffer, p, src.length).set(src);
   let code_;
   if (fmt) {
-    try { code_ = x.tarn_fmt(p, src.length); } catch (err) { code_ = 1; buf[1] += String(err); }
+    try { code_ = x.sorrel_fmt(p, src.length); } catch (err) { code_ = 1; buf[1] += String(err); }
     postMessage({ t: 'fmt', code: code_, text: buf[0], err: buf[1] });
     return;
   }
-  try { code_ = x.tarn_run(p, src.length, mode); }
+  try { code_ = x.sorrel_run(p, src.length, mode); }
   catch (err) { flush(); postMessage({ t: 'crash', msg: String(err) }); return; }
   flush();
   postMessage({ t: 'done', code: code_ });
@@ -361,7 +363,7 @@ function onMsg(e) {
   if (m.t === 'crash') {
     const deep = /call stack|stack size|recursion/i.test(m.msg);
     add(1, deep ? 'runtime error: the browser ran out of room for nested calls\n  = help: this usually means very deep recursion; check that your recursive function has a base case\n'
-                : 'runtime error: Tarn stopped unexpectedly: ' + m.msg + '\n');
+                : 'runtime error: Sorrel stopped unexpectedly: ' + m.msg + '\n');
     render();
     worker.terminate(); worker = null;
     setStatus('Stopped with an error');

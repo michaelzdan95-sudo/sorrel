@@ -1,6 +1,6 @@
 # Appendix B: Built-in Functions and Methods
 
-This appendix lists everything that comes with Tarn. Types are written the
+This appendix lists everything that comes with Sorrel. Types are written the
 way they'd appear in a signature: `T` is the type of a list's items,
 `K` and `V` a map's keys and values, and `f` a function or closure.
 

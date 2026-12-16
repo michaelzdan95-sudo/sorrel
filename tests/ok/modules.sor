@@ -1,5 +1,5 @@
 // Modules: paths start from this file's folder, and each file loads once
-// even though both this file and lib/geometry.tn use lib::shapes::circle.
+// even though both this file and lib/geometry.sor use lib::shapes::circle.
 use lib::geometry
 use lib::shapes::circle
 

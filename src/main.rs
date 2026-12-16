@@ -1,12 +1,12 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use tarn::diag::Source;
-use tarn::{ast, check, interp, parser, report, runtime_diag, value, VERSION};
+use sorrel::diag::Source;
+use sorrel::{ast, check, interp, parser, report, runtime_diag, value, VERSION};
 
 fn main() {
     // Tree-walking interpreters recurse deeply; give them a big stack.
     let handle = std::thread::Builder::new()
-        .name("tarn".into())
+        .name("sorrel".into())
         .stack_size(1 << 30)
         .spawn(real_main)
         .expect("failed to start the interpreter thread");
@@ -16,19 +16,19 @@ fn main() {
 
 fn usage() {
     println!(
-        "Tarn {VERSION}: a friendly, Rust-flavored programming language
+        "Sorrel {VERSION}: a friendly, Rust-flavored programming language
 
 usage:
-  tarn <file.tn> [args]   run a program; `args()` returns the words after the file name
-  tarn run <file.tn> [args]
-  tarn check <file.tn>    look for mistakes without running
-  tarn test <file.tn> [name]
+  sorrel <file.sor> [args]   run a program; `args()` returns the words after the file name
+  sorrel run <file.sor> [args]
+  sorrel check <file.sor>    look for mistakes without running
+  sorrel test <file.sor> [name]
                           run the `#[test]` functions (only those whose name contains `name`)
-  tarn fmt <files...>     lay out code in the standard style (`--check`: only report)
-  tarn repl               start an interactive session (also: just `tarn`)
-  tarn help               show this message
+  sorrel fmt <files...>     lay out code in the standard style (`--check`: only report)
+  sorrel repl               start an interactive session (also: just `sorrel`)
+  sorrel help               show this message
 
-Tarn files end in `.tn` (`.tarn` also works)."
+Sorrel files end in `.sor`."
     );
 }
 
@@ -38,21 +38,21 @@ fn real_main() -> i32 {
         None | Some("repl") => repl(),
         Some(cmd @ ("run" | "check")) => match args.get(1) {
             Some(path) => {
-                let mode = if cmd == "check" { tarn::Mode::Check } else { tarn::Mode::Run };
+                let mode = if cmd == "check" { sorrel::Mode::Check } else { sorrel::Mode::Run };
                 run_file(path, &args[2..], mode)
             }
             None => {
-                eprintln!("usage: tarn {cmd} <file.tn>");
+                eprintln!("usage: sorrel {cmd} <file.sor>");
                 2
             }
         },
         Some("test") => match args.get(1) {
             Some(path) => {
                 let filter = args.get(2).cloned().unwrap_or_default();
-                run_file(path, &[], tarn::Mode::Test(filter))
+                run_file(path, &[], sorrel::Mode::Test(filter))
             }
             None => {
-                eprintln!("usage: tarn test <file.tn> [name]");
+                eprintln!("usage: sorrel test <file.sor> [name]");
                 2
             }
         },
@@ -62,10 +62,17 @@ fn real_main() -> i32 {
             0
         }
         Some("version" | "-V" | "--version") => {
-            println!("tarn {VERSION}");
+            println!("sorrel {VERSION}");
             0
         }
-        Some(path) if is_tarn_file(path) => run_file(path, &args[1..], tarn::Mode::Run),
+        Some(path) if is_sorrel_file(path) => run_file(path, &args[1..], sorrel::Mode::Run),
+        // Files from before the rename.
+        Some(old) if old.ends_with(".tn") || old.ends_with(".tarn") => {
+            let stem = old.trim_end_matches(".tarn").trim_end_matches(".tn");
+            eprintln!("`{old}`: this language used to be called Tarn; its files now end in `.sor`");
+            eprintln!("rename the file to `{stem}.sor`");
+            2
+        }
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             usage();
@@ -74,22 +81,22 @@ fn real_main() -> i32 {
     }
 }
 
-/// Tarn source files use `.tn`; the longer `.tarn` is accepted too.
-fn is_tarn_file(path: &str) -> bool {
-    path.ends_with(".tn") || path.ends_with(".tarn")
+/// Sorrel source files end in `.sor`.
+fn is_sorrel_file(path: &str) -> bool {
+    path.ends_with(".sor")
 }
 
 fn use_color() -> bool {
     io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
-/// `tarn fmt [--check] files...`. Returns 1 if a file couldn't be formatted,
+/// `sorrel fmt [--check] files...`. Returns 1 if a file couldn't be formatted,
 /// or with `--check`, if one isn't formatted yet.
 fn fmt_files(args: &[String]) -> i32 {
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| *a != "--check").collect();
     if files.is_empty() {
-        eprintln!("usage: tarn fmt [--check] <file.tn>...");
+        eprintln!("usage: sorrel fmt [--check] <file.sor>...");
         return 2;
     }
     let mut code = 0;
@@ -109,7 +116,7 @@ fn fmt_files(args: &[String]) -> i32 {
             code = 1;
             continue;
         }
-        let Some(formatted) = tarn::fmt::format(&text) else {
+        let Some(formatted) = sorrel::fmt::format(&text) else {
             eprintln!(
                 "{path}: not formatted: the formatter would have changed what the code means (please report this)"
             );
@@ -132,7 +139,7 @@ fn fmt_files(args: &[String]) -> i32 {
     code
 }
 
-fn run_file(path: &str, program_args: &[String], mode: tarn::Mode) -> i32 {
+fn run_file(path: &str, program_args: &[String], mode: sorrel::Mode) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -141,7 +148,7 @@ fn run_file(path: &str, program_args: &[String], mode: tarn::Mode) -> i32 {
         }
     };
     let mut src = Source::new(path, text);
-    tarn::run_source(&mut src, Some(std::path::Path::new(path)), program_args, mode, use_color())
+    sorrel::run_source(&mut src, Some(std::path::Path::new(path)), program_args, mode, use_color())
 }
 
 /// Is this REPL input unfinished (an open bracket or string)?
@@ -177,7 +184,7 @@ fn needs_more(s: &str) -> bool {
     in_str || depth > 0
 }
 
-const REPL_HELP: &str = "Type Tarn code and press Enter to run it. The value of an expression is
+const REPL_HELP: &str = "Type Sorrel code and press Enter to run it. The value of an expression is
 shown; `let`, `fn`, `struct` and the like are remembered for later lines.
 A line that opens a `{`, `(` or `[` continues until it's closed.
 
@@ -187,7 +194,7 @@ Commands:
   :quit    leave (or press Ctrl-D)";
 
 fn repl() -> i32 {
-    println!("Tarn {VERSION}. Type code to run it; `:help` for help, `:quit` or Ctrl-D to leave.");
+    println!("Sorrel {VERSION}. Type code to run it; `:help` for help, `:quit` or Ctrl-D to leave.");
     let mut it = interp::Interp::new();
     let mut history = String::new();
     let mut items: Vec<ast::Stmt> = Vec::new();
@@ -195,7 +202,7 @@ fn repl() -> i32 {
     let stdin = io::stdin();
     let mut pending = String::new();
     loop {
-        print!("{}", if pending.is_empty() { "tarn> " } else { "  ... " });
+        print!("{}", if pending.is_empty() { "sorrel> " } else { "  ... " });
         let _ = io::stdout().flush();
         let mut line = String::new();
         match stdin.lock().read_line(&mut line) {
@@ -241,15 +248,15 @@ fn repl() -> i32 {
             }
         };
         let (mut named, mut structs) = Default::default();
-        tarn::desugar::collect(&items, &mut named, &mut structs);
-        tarn::desugar::collect(&prog.stmts, &mut named, &mut structs);
-        let diags = tarn::desugar::rewrite(&mut prog, &named, &structs);
+        sorrel::desugar::collect(&items, &mut named, &mut structs);
+        sorrel::desugar::collect(&prog.stmts, &mut named, &mut structs);
+        let diags = sorrel::desugar::rewrite(&mut prog, &named, &structs);
         if report(&diags, &src, use_color()) > 0 {
             continue;
         }
         if let Some(ast::Stmt::Use { span, .. }) = prog.stmts.iter().find(|s| matches!(s, ast::Stmt::Use { .. })) {
-            let d = tarn::diag::Diagnostic::error("`use` doesn't work in the REPL yet", *span)
-                .help("run a file instead: `tarn main.tn`");
+            let d = sorrel::diag::Diagnostic::error("`use` doesn't work in the REPL yet", *span)
+                .help("run a file instead: `sorrel main.sor`");
             report(&[d], &src, use_color());
             continue;
         }
@@ -260,10 +267,10 @@ fn repl() -> i32 {
         if report(&diags, &src, use_color()) > 0 {
             continue;
         }
-        tarn::desugar::widen(&mut prog, widenings);
+        sorrel::desugar::widen(&mut prog, widenings);
         // The checker reads earlier entries' items before slots are given out.
         let unresolved = prog.stmts.clone();
-        tarn::resolve::program(&mut prog, &mut it.top);
+        sorrel::resolve::program(&mut prog, &mut it.top);
         match it.repl_eval(&prog) {
             Ok(v) => {
                 if !matches!(v, value::Value::Unit) {

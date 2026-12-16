@@ -1,4 +1,4 @@
-//! `tarn fmt`: lay out source code in the standard style.
+//! `sorrel fmt`: lay out source code in the standard style.
 //!
 //! The formatter keeps your line breaks and comments, and normalizes the rest:
 //! four-space indentation, spaces around operators and after commas, no
@@ -91,7 +91,7 @@ fn scan(src: &str) -> Vec<Token<'_>> {
                 i = crate::lexer::raw_string_end(src, i);
                 Kind::Str
             }
-            // A `#!/usr/bin/env tarn` first line stays as it is.
+            // A `#!/usr/bin/env sorrel` first line stays as it is.
             b'#' if i == 0 && b.get(1) == Some(&b'!') => {
                 while i < b.len() && b[i] != b'\n' {
                     i += 1;
@@ -370,7 +370,7 @@ fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
     }
 }
 
-/// Format Tarn source code. Returns `None` if formatting would change the
+/// Format Sorrel source code. Returns `None` if formatting would change the
 /// code's meaning (a bug in the formatter); the caller then leaves the file alone.
 pub fn format(src: &str) -> Option<String> {
     let toks = scan(src);
