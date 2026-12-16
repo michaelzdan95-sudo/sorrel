@@ -15,6 +15,7 @@ version = tomllib.loads((root / "Cargo.toml").read_text())["package"]["version"]
 
 examples = [
     ("Hello", "examples/hello.tn"),
+    ("For Rust programmers: no ceremony", "examples/no_ceremony.tn"),
     ("Shapes: structs, enums, match", "examples/shapes.tn"),
     ("Errors as values: Result and ?", "examples/errors.tn"),
     ("Words: maps and closures", "examples/words.tn"),

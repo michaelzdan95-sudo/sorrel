@@ -2046,11 +2046,13 @@ impl Interp {
         let (vname, payload) = match j {
             Json::Str(s) => (s.as_str(), None),
             Json::Obj(es) if es.len() == 1 => (es[0].0.as_str(), Some(&es[0].1)),
-            _ => return Err(format!(
+            _ => {
+                return Err(format!(
                 "`{path}` should be a `{n}`: one of {}, or an object with one of them as its only key; the JSON has {}",
                 names(),
                 j.describe()
-            )),
+            ))
+            }
         };
         let Some(v) = decl.variants.iter().find(|v| v.name == vname) else {
             return Err(format!("`{path}`: `{n}` has no variant \"{vname}\"; it has {}", names()));

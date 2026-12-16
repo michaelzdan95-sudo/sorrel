@@ -316,6 +316,32 @@ print(purse.map(|c| c.cents()).sum())
 46
 ```
 
+When no variant holds data, `Coin::all()` gives every variant, in the order
+they're declared. It's handy for menus, tables and tests that should cover
+every case:
+
+```tarn
+enum Coin {
+    Penny
+    Nickel
+    Dime
+    Quarter
+}
+
+for c in Coin::all() {
+    print(c)
+}
+print(Coin::all().len(), "kinds of coin")
+```
+
+```output
+Penny
+Nickel
+Dime
+Quarter
+4 kinds of coin
+```
+
 ## `Option`: a value or nothing
 
 Many languages have a special value, often called `null`, that means "no

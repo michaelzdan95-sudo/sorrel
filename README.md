@@ -32,6 +32,45 @@ for s in shapes {
 }
 ```
 
+## Already know Rust?
+
+Tarn keeps Rust's safety (no null, exhaustive `match`, `Result` and `?`,
+immutable by default) and drops the ceremony around it:
+
+| In Rust you write | In Tarn |
+|---|---|
+| a builder type, or `Option` parameters | `fn fetch(url: str, timeout: int = 30)`, called as `fetch(url, timeout: 5)` |
+| `impl Default` and `..Default::default()` | `struct Config { port: int = 8080 }`, then `Config { debug: true }` |
+| serde + serde_json + `#[derive(Serialize, Deserialize)]` | `Config::from_json(text)?` and `config.to_json()` |
+| `#[derive(Debug, Clone, PartialEq, Eq, Hash)]` | nothing: every value prints, copies, compares and works as a map key |
+| strum's `#[derive(EnumIter)]` | `Color::all()` |
+| `Box<Tree>` in a recursive enum | `Tree` |
+| `&`, `&mut`, lifetimes, `.clone()`, `Rc<RefCell<T>>` | nothing: values are copied, cheaply |
+| a `Cargo.toml` for a 20-line script | `tarn script.tn` |
+
+```rust
+struct Server {
+    host: str = "localhost"
+    port: int = 8080
+    tags: List<str> = []
+}
+
+fn connect(s: Server, retries: int = 3, verbose: bool = false) -> str {
+    "{s.host}:{s.port} ({retries} retries)"
+}
+
+fn main() -> Result<(), str> {
+    let s = Server::from_json(r#"{"host": "example.com"}"#)?
+    print(connect(s, verbose: true))   // example.com:8080 (3 retries)
+    print(Server { port: 9000, ..s }.to_json())   // {"host":"example.com","port":9000,"tags":[]}
+    Ok(())
+}
+```
+
+The trade-off is speed: Tarn is interpreted, so it's for scripts, tools,
+prototypes and learning. The book's [Rust appendix](book/src/appendix-c-rust.md)
+puts the same code side by side in both languages.
+
 ## Quick start
 
 You need [Rust](https://rustup.rs) to build Tarn.

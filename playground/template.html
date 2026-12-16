@@ -161,6 +161,12 @@ function hlCode(s) {
     let m;
     if (rest.startsWith('//')) { const j = s.indexOf('\n', i); const e = j < 0 ? s.length : j; o += span('c', s.slice(i, e)); i = e; }
     else if (rest.startsWith('/*')) { const j = s.indexOf('*/', i + 2); const e = j < 0 ? s.length : j + 2; o += span('c', s.slice(i, e)); i = e; }
+    else if ((m = /^r(#*)"/.exec(rest)) && !/[A-Za-z0-9_]$/.test(s.slice(0, i))) {
+      // A raw string: no escapes and no {...}, up to `"` and the same number of `#`.
+      const close = '"' + m[1], j = s.indexOf(close, i + m[0].length);
+      const e = j < 0 ? s.length : j + close.length;
+      o += span('s', s.slice(i, e)); i = e;
+    }
     else if (c === '"') { const [h, e] = hlString(s, i); o += h; i = e; }
     else if ((m = /^\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?/.exec(rest)) && !/[A-Za-z0-9_.]$/.test(s.slice(0, i))) { o += span('n', m[0]); i += m[0].length; }
     else if ((m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest))) {

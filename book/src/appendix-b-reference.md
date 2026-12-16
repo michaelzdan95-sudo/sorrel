@@ -183,6 +183,17 @@ value)` pairs.
 | Method | Gives |
 |---|---|
 | `to_str()` | the value as text, as `print` would show it |
+| `to_json()` | the value as JSON text, on one line |
+| `to_json_pretty()` | the value as JSON text, indented over several lines |
+
+## Every struct and enum
+
+| Function | Gives |
+|---|---|
+| `Type::from_json(text)` | `Ok(value)` read from JSON text, following the declared field types, or `Err(message)` saying where it doesn't fit |
+| `Type::all()` | a list of every variant, for an enum whose variants hold no data |
+
+A type's own function with the same name is used instead.
 
 Any value can be printed, compared with `==` and `!=`, copied by
 assignment, and used as a map key. Numbers, strings, `bool`s, and lists

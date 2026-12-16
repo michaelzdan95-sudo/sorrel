@@ -85,6 +85,34 @@ error: `Song` has no field `tilte`
 found 2 problems; nothing was run
 ```
 
+### Default field values
+
+A field can have a default value, written after its type. A struct value
+can then leave that field out:
+
+```tarn
+struct Config {
+    host: str = "localhost"
+    port: int = 8080
+    debug: bool = false
+    tags: List<str> = []
+}
+
+let dev = Config { debug: true }
+let prod = Config { host: "example.com", port: 443 }
+print(dev)
+print(prod)
+```
+
+```output
+Config { host: "localhost", port: 8080, debug: true, tags: [] }
+Config { host: "example.com", port: 443, debug: false, tags: [] }
+```
+
+As with function parameters, defaults are constants, and each value gets
+its own copy. A struct whose fields all have defaults can be created with
+nothing at all: `Config {}`.
+
 ## Changing fields
 
 A struct in a `var` variable can have its fields changed. In a `let`
@@ -107,8 +135,8 @@ print(song.plays)
 ```
 
 To make a new value that's like an existing one with a few fields changed,
-copy it and change the copy. Because of the rule from Chapter 4, the
-original stays as it was:
+list the fields that change and end with `..` and the value to copy the
+rest from. The original stays as it was:
 
 ```tarn
 struct Song {
@@ -118,18 +146,19 @@ struct Song {
 }
 
 let original = Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
-var cover = original
-cover.artist = "Isao Tomita"
-cover.plays = 0
+let cover = Song { artist: "Isao Tomita", plays: 0, ..original }
 
-print(original.artist, original.plays)
-print(cover.artist, cover.plays)
+print(original)
+print(cover)
 ```
 
 ```output
-Debussy 12
-Isao Tomita 0
+Song { title: "Clair de Lune", artist: "Debussy", plays: 12 }
+Song { title: "Clair de Lune", artist: "Isao Tomita", plays: 0 }
 ```
+
+Because of the rule from Chapter 4, you can also copy a value into a `var`
+and change the copy, field by field. Use whichever reads better.
 
 ## Methods
 
@@ -361,10 +390,11 @@ Chapter 9 covers generic types and functions in more detail.
 ## Summary
 
 - `struct Name { field: Type ... }` defines a struct; `Name { field: value }`
-  creates one, with every field given.
+  creates one. Fields with a default value (`port: int = 8080`) can be
+  left out.
 - Fields are read with `.field` and changed only through a `var`.
-- To change a copy, assign it to a `var` and change that; the original
-  stays the same.
+- `Name { field: new, ..old }` makes a changed copy; the original stays the
+  same.
 - Methods go in `impl Name { ... }`. They take `self` to read and `var self`
   to change. Functions without `self` are called as `Name::function()`.
 - A `to_str` method controls how a value is printed.

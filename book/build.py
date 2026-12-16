@@ -28,6 +28,7 @@ TYPES = {"int", "float", "str", "bool", "List", "Map", "Option", "Result"}
 TOKEN = re.compile(
     r'(?P<comment>//[^\n]*)'
     r'|(?P<attr>#\[[a-z]+\])'
+    r'|(?P<raw>r(?P<h>#*)"[\s\S]*?"(?P=h))'
     r'|(?P<str>"(?:\\.|[^"\\])*")'
     r'|(?P<num>\b\d[\d_]*(?:\.\d+)?(?:e-?\d+)?\b)'
     r'|(?P<word>[A-Za-z_][A-Za-z0-9_]*)'
@@ -70,6 +71,8 @@ def highlight(code):
             out.append(f'<span class="a">{esc(text)}</span>')
         elif kind == "str":
             out.append(highlight_str(text))
+        elif kind == "raw":
+            out.append(f'<span class="s">{esc(text)}</span>')
         elif kind == "num":
             out.append(f'<span class="n">{text}</span>')
         elif text in KEYWORDS:
@@ -119,9 +122,10 @@ def inline(text, chapter_ids):
 
         def link(m):
             label, href = m.group(1), m.group(2)
-            target = href.split("#")[0]
+            target, _, frag = href.partition("#")
             if target.endswith(".md"):
-                href = "#" + chapter_ids.get(target, target[:-3])
+                cid = chapter_ids.get(target, target[:-3])
+                href = f"#{cid}-{frag}" if frag else f"#{cid}"
                 return f'<a href="{href}">{label}</a>'
             return f'<a href="{href}" rel="noopener">{label}</a>'
 
@@ -157,6 +161,8 @@ def code_block(info, code, nxt):
         return f'<div class="out"><div class="lab">Output</div><pre>{color_output(code)}</pre></div>'
     if lang in ("console", "sh"):
         return f'<div class="sh"><pre>{color_output(code)}</pre></div>'
+    if lang == "rust":
+        return f'<div class="code rust"><div class="lab"><span class="file">Rust</span></div><pre>{esc(code)}</pre></div>'
     if lang != "tarn":
         return f'<div class="code"><pre>{esc(code)}</pre></div>'
     if "hide" in flags:

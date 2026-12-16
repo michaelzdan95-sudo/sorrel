@@ -1,7 +1,263 @@
 # Appendix C: Tarn for Rust Programmers
 
-If you know Rust, you already know most of Tarn. This appendix lists what
-carries over, what's different, and what isn't there.
+If you know Rust, you already know most of Tarn. This appendix starts
+with the things you'll stop writing if you switch, then lists what carries
+over, what's different, and what isn't there.
+
+## Why switch: what you stop writing
+
+Tarn keeps what makes Rust code trustworthy: no null, enums with data,
+`match` that must cover every case, `Result` and `?`, values that don't
+change unless you say so. What it drops is the ceremony. Here is the same
+job done both ways. The Rust is what you'd really write; the Tarn runs as
+shown.
+
+### Builder types for optional arguments
+
+Rust has no default arguments and no named arguments, so a function with
+options becomes a pile of `Option` parameters, or a builder type:
+
+```rust
+fn fetch(url: &str, timeout: Option<u64>, retries: Option<u32>) -> String {
+    let timeout = timeout.unwrap_or(30);
+    let retries = retries.unwrap_or(0);
+    format!("GET {url} (timeout {timeout}s, {retries} retries)")
+}
+
+fetch("https://example.com", None, Some(3));
+```
+
+In Tarn, parameters have defaults and calls can name what they set:
+
+```tarn
+fn fetch(url: str, timeout: int = 30, retries: int = 0) -> str {
+    "GET {url} (timeout {timeout}s, {retries} retries)"
+}
+
+print(fetch("https://example.com"))
+print(fetch("https://example.com", retries: 3))
+```
+
+```output
+GET https://example.com (timeout 30s, 0 retries)
+GET https://example.com (timeout 30s, 3 retries)
+```
+
+### `impl Default` and `..Default::default()`
+
+In Rust, a struct with sensible defaults needs a hand-written `impl
+Default` as soon as one default isn't zero, and every use spells out
+`..Default::default()`:
+
+```rust
+#[derive(Debug, Clone)]
+struct Config {
+    host: String,
+    port: u16,
+    debug: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { host: "localhost".to_string(), port: 8080, debug: false }
+    }
+}
+
+let dev = Config { debug: true, ..Default::default() };
+```
+
+In Tarn, the defaults sit on the fields:
+
+```tarn
+struct Config {
+    host: str = "localhost"
+    port: int = 8080
+    debug: bool = false
+}
+
+let dev = Config { debug: true }
+let staging = Config { host: "staging.example.com", ..dev }
+print(dev)
+print(staging)
+```
+
+```output
+Config { host: "localhost", port: 8080, debug: true }
+Config { host: "staging.example.com", port: 8080, debug: true }
+```
+
+### serde, serde_json and derive macros for JSON
+
+Reading JSON in Rust means two crates, a feature flag, derive macros and
+attributes for anything optional:
+
+```rust
+// Cargo.toml:
+// serde = { version = "1", features = ["derive"] }
+// serde_json = "1"
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Debug)]
+struct User {
+    name: String,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+let user: User = serde_json::from_str(text)?;
+let back = serde_json::to_string(&user)?;
+```
+
+In Tarn, every type can already do it:
+
+```tarn
+struct User {
+    name: str
+    tags: List<str> = []
+}
+
+fn main() -> Result<(), str> {
+    let user = User::from_json(r#"{"name": "Ada"}"#)?
+    print(user)
+    print(user.to_json())
+    Ok(())
+}
+```
+
+```output
+User { name: "Ada", tags: [] }
+{"name":"Ada","tags":[]}
+```
+
+The JSON layout is serde's, so the two can read each other's output.
+
+### `#[derive(...)]` on every type
+
+To print a Rust value, compare it, copy it or use it as a map key, you
+derive the traits first, and remember to add them to every type it
+contains. In Tarn every value can do all of that:
+
+```tarn
+struct Point {
+    x: int
+    y: int
+}
+
+let a = Point { x: 1, y: 2 }
+let b = a
+let names = [a: "home"]
+print(a, a == b, names[b])
+```
+
+```output
+Point { x: 1, y: 2 } true home
+```
+
+### `Box` for recursive types
+
+A Rust enum that contains itself needs `Box`, at every level, in the type
+and in every value:
+
+```rust
+enum Tree {
+    Leaf,
+    Node(Box<Tree>, i32, Box<Tree>),
+}
+
+let tree = Tree::Node(Box::new(Tree::Leaf), 1, Box::new(Tree::Leaf));
+```
+
+In Tarn it's written as it's meant:
+
+```tarn
+enum Tree {
+    Leaf
+    Node(Tree, int, Tree)
+}
+
+fn sum(t: Tree) -> int {
+    match t {
+        Leaf => 0
+        Node(left, v, right) => sum(left) + v + sum(right)
+    }
+}
+
+let tree = Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf))
+print(sum(tree))
+```
+
+```output
+6
+```
+
+### The strum crate to list an enum's variants
+
+Rust can't list an enum's variants without a macro crate
+(`#[derive(EnumIter)]` from strum). In Tarn it's built in, for enums whose
+variants hold no data:
+
+```tarn
+enum Size { Small, Medium, Large }
+
+for s in Size::all() {
+    print(s)
+}
+```
+
+```output
+Small
+Medium
+Large
+```
+
+### Fighting the borrow checker
+
+This is the error every Rust programmer has met:
+
+```rust
+let mut scores = vec![1, 2, 3];
+for s in &scores {
+    if *s > 1 {
+        scores.push(s * 10); // error[E0502]: cannot borrow `scores` as
+    }                        // mutable because it is also borrowed
+}
+```
+
+In Tarn, the loop works on its own copy of the list, so changing the list
+inside it is fine, and does what you'd expect:
+
+```tarn
+var scores = [1, 2, 3]
+for s in scores {
+    if s > 1 {
+        scores.push(s * 10)
+    }
+}
+print(scores)
+```
+
+```output
+[1, 2, 3, 20, 30]
+```
+
+There are no references, so there are no lifetimes, no `&` versus `&mut`,
+no `.clone()` to make the compiler happy, and no `Rc<RefCell<...>>`.
+[Chapter 4](ch04-values.md) explains how this stays fast.
+
+### And the rest
+
+- **No compile step.** `tarn file.tn` runs a file at once; there's no
+  `Cargo.toml` for a twenty-line script.
+- **Strings without the split.** No `String` versus `&str`, no
+  `.to_string()`, and `name[0]` gives the first character.
+- **Closures without the zoo.** No `Fn`, `FnMut`, `FnOnce`, `move` or
+  `Box<dyn Fn>`: a closure's type is just `fn(int) -> int`.
+- **Errors that know Rust.** Write `let mut`, `&self`, `println!` or `i32`
+  out of habit and Tarn tells you its word for it.
+
+What you give up is in [Not in Tarn (yet)](appendix-c-rust.md#not-in-tarn-yet), below. The
+biggest item is speed: Tarn is interpreted, so it's for scripts, tools,
+prototypes and learning, not for code where every microsecond counts.
 
 ## The same as Rust
 
@@ -36,6 +292,11 @@ carries over, what's different, and what isn't there.
 | `println!("{}", x)`, `format!` | `print(x)`, `"{x}"` | no macros; any expression works inside `{}` |
 | `impl Display` | `fn to_str(self) -> str` | |
 | `#[derive(Debug, Clone, PartialEq, Eq, Hash)]` | nothing | every value can be printed, copied, compared and used as a map key |
+| `impl Default`, `..Default::default()` | `port: int = 8080` in the struct | fields can have default values |
+| builder types, `Option` parameters | `fn f(x: int = 1)`, `f(x: 2)` | parameters can have defaults; calls can name arguments |
+| serde, serde_json, `#[derive(Serialize, Deserialize)]` | `T::from_json(text)`, `value.to_json()` | built in, with serde's layout |
+| strum's `EnumIter` | `Color::all()` | for enums whose variants hold no data |
+| `Box<Tree>` inside `enum Tree` | `Tree` | recursive types need no `Box` |
 | `Vec<Box<dyn Shape>>` | `List<Shape>` | a trait is a type |
 | `impl Fn(i32) -> i32`, `Box<dyn Fn>` | `fn(int) -> int` | one function type for functions and closures |
 | `Fn`, `FnMut`, `FnOnce`, `move` | nothing | closures capture copies and can't change them |
@@ -78,8 +339,8 @@ of it not yet:
 - **Traits with type parameters or associated types**, `impl Trait`
   arguments, `where` clauses, and implementing traits for `List` or `Map`.
 - **Lazy iterators.** `map` and `filter` build a new list each time.
-- **Tuple structs** (`struct Meters(f64)`) and **struct update syntax**
-  (`Point { x: 1, ..p }`). Tarn explains what to write instead.
+- **Tuple structs** (`struct Meters(f64)`). Tarn explains what to write
+  instead.
 - **`@` bindings** in patterns and **`if let` chains**.
 - **Private items in modules.** Everything a module defines can be used by
   any file that `use`s it.

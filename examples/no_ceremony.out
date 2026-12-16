@@ -1,0 +1,7 @@
+GET example.com (30s, 0 retries)
+GET example.com (30s, 3 retries)
+Config { host: "example.com", port: 8080, debug: true }
+{"host":"tarn.dev","port":443,"debug":false}
+3
+[Small, Medium, Large]
+[1, 2, 3, 20, 30]

@@ -221,6 +221,23 @@ print("[{price:.2}] [{name:>6}] [{name:<6}] [{name:^7}] [{42:05}]")
 and center in that many characters; `05` pads a number with zeros to five
 digits. They combine, as in `{price:>8.2}`. Appendix A lists them all.
 
+To write braces, quotes or backslashes without any of this, use a *raw
+string*: `r"..."`, or `r#"..."#` when the text itself has double quotes in
+it. Nothing inside a raw string is special, and it can run over several
+lines:
+
+```tarn
+let pattern = r"C:\Users\{name}"
+let json = r#"{"name": "Ada", "langs": ["Tarn", "Rust"]}"#
+print(pattern)
+print(json)
+```
+
+```output
+C:\Users\{name}
+{"name": "Ada", "langs": ["Tarn", "Rust"]}
+```
+
 ### Tuples
 
 A tuple groups a fixed number of values, which can have different types.
@@ -341,6 +358,67 @@ fn factorial(n: int) -> int {
 
 ```output
 3628800
+```
+
+### Default values and named arguments
+
+A parameter can have a default value, written after its type. A call can
+then leave that argument out:
+
+```tarn
+fn greet(name: str, greeting: str = "Hello", times: int = 1) {
+    for _ in 0..times {
+        print("{greeting}, {name}!")
+    }
+}
+
+greet("Ada")
+greet("Grace", "Hi")
+greet("Linus", times: 2)
+greet(greeting: "Welcome", name: "Ken")
+```
+
+```output
+Hello, Ada!
+Hi, Grace!
+Hello, Linus!
+Hello, Linus!
+Welcome, Ken!
+```
+
+The last two calls *name* their arguments: `times: 2` gives `times` a
+value and leaves `greeting` at its default, which you couldn't do by
+position alone. Named arguments can come in any order, after the ones
+without names. They're also worth using just to make a call readable:
+`resize(img, width: 800, keep_ratio: true)` says more than
+`resize(img, 800, true)`.
+
+Default values have to be constants, like `8080`, `"hi"`, `[]` or `None`,
+and the parameters that have one come last. Each call gets its own fresh
+copy of the default, so a default `[]` is a new, empty list every time.
+
+Tarn checks the names, so a typo is caught before the program runs:
+
+```tarn,error
+fn connect(host: str, port: int = 80, secure: bool = false) -> str {
+    let scheme = if secure { "https" } else { "http" }
+    "{scheme}://{host}:{port}"
+}
+
+print(connect("example.com", secrue: true))
+```
+
+```output
+error: `connect` has no parameter named `secrue`
+ --> main.tn:6:30
+  |
+6 | print(connect("example.com", secrue: true))
+  |                              ^^^^^^ unknown name
+  |
+  = note: the signature is `fn connect(host: str, port: int = 80, secure: bool = false) -> str`
+  = help: did you mean `secure`?
+
+found 1 problem; nothing was run
 ```
 
 ## Comments
@@ -524,7 +602,9 @@ print(total)
 - `let` names a value that won't change; `var` names one that can.
 - The basic types are `int`, `float`, `bool` and `str`, plus tuples.
 - Functions return the value of their last line, and their parameter types
-  are checked at every call.
+  are checked at every call. Parameters can have default values, and
+  calls can name their arguments.
+- Raw strings, `r"..."` and `r#"..."#`, take their text exactly as written.
 - `if` and `loop` give back values; `for` goes through collections and
   ranges.
 

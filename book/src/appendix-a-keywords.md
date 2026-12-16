@@ -90,6 +90,10 @@ Assignment operators are statements, written on their own line: `=`, `+=`,
 | `{x}` in a string | the value of `x`, written into the string |
 | `{x:spec}` | `x` formatted: `.2` decimals, `>8` right-align, `<8` left-align, `^8` center, `08` pad with zeros, `?` debug form |
 | `\n`, `\t`, `\"`, `\\`, `\{` | newline, tab, quote, backslash and brace in strings |
+| `r"..."`, `r#"..."#` | a raw string: the text exactly as written, with no escapes and no `{x}` |
+| `name: value` in a call | a named argument |
+| `= value` after a parameter or field type | a default value |
+| `..value` at the end of a struct value | copy the remaining fields from `value` |
 | `->` | a function's return type |
 | `=>` | separates a `match` pattern from its result |
 | `::` | a variant or associated function (`Shape::Circle`, `Point::new`), or a module path (`use shop::stock`) |

@@ -340,6 +340,73 @@ turns a `Result` into an `Option`, dropping the error.
   fine in quick scripts and tests; in a real program, it's worth asking
   what should happen instead.
 
+## Reading JSON
+
+Data from outside your program often arrives as JSON, and reading it is a
+classic thing that can fail even when your program is right. Every struct
+and enum has a `from_json` function that reads JSON text into a value of
+that type, and returns a `Result`. Every value has a `to_json` method that
+goes the other way:
+
+```tarn
+enum Plan { Free, Pro }
+
+struct Account {
+    name: str
+    plan: Plan = Free
+    email: Option<str>
+    logins: List<int> = []
+}
+
+fn main() -> Result<(), str> {
+    let text = r#"{"name": "Ada", "plan": "Pro", "logins": [3, 5, 8]}"#
+    let acct = Account::from_json(text)?
+    print(acct)
+    print(acct.to_json())
+    Ok(())
+}
+```
+
+```output
+Account { name: "Ada", plan: Pro, email: None, logins: [3, 5, 8] }
+{"name":"Ada","plan":"Pro","email":null,"logins":[3,5,8]}
+```
+
+`from_json` follows the types you declared: `"Pro"` became the enum
+variant `Pro`, the list became a `List<int>`. The JSON had no `"email"`,
+so that `Option` field is `None`. Keys the struct doesn't have are
+ignored, and a field with a default value can be missing. `to_json_pretty`
+writes the same JSON spread over several lines, which is nicer for files
+people read.
+
+When the JSON doesn't fit the type, the error says exactly where:
+
+```tarn
+struct Server {
+    host: str
+    port: int
+}
+
+struct Config {
+    name: str
+    servers: List<Server>
+}
+
+let text = r#"{"name": "web", "servers": [{"host": "a", "port": 80}, {"host": "b", "port": "443"}]}"#
+match Config::from_json(text) {
+    Ok(config) => print("loaded {config.name}")
+    Err(e) => print("bad config: {e}")
+}
+```
+
+```output
+bad config: `Config.servers[1].port` should be a whole number, but the JSON has "443"
+```
+
+Enums are written the way Rust's serde library writes them: a variant with
+no data is just its name, like `"Pro"`, and one with data is an object
+with the variant's name as its only key, like `{"Circle": 2.0}`.
+
 ## Summary
 
 - Bugs stop the program with a runtime error that shows where it
@@ -351,6 +418,8 @@ turns a `Result` into an `Option`, dropping the error.
   function.
 - Errors can be any type; enums let callers tell problems apart.
   `map_err` and `ok_or` convert between kinds of errors.
+- `Type::from_json(text)` reads JSON into any struct or enum, following
+  its declared types; `value.to_json()` writes any value as JSON.
 
 Next, we'll see how to write code that works with many types at once:
 generics and traits.
