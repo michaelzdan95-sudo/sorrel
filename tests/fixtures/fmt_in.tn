@@ -1,0 +1,47 @@
+// Input for the formatter test: tests/fixtures/fmt_out.tn is the expected result.
+struct Point{x:float,y:float}
+impl Point{
+fn dist(self,other:Point)->float{
+  let dx=self.x-other.x   // trailing comment
+      let dy = self.y-other.y
+  (dx*dx+dy*dy).sqrt()
+}
+}
+
+
+
+fn biggest<T:Shape>(xs:List<T>)->Option<T>{
+    xs.max_by_key(|s|s.area())
+}
+fn main(){
+
+    let xs=[1,-2,3]
+    var m:Map<str,int>=[:]
+    let ys=xs.map(|x|x*-1).filter(|x|x>0)
+    let total = xs
+    .map(|x| {
+    x * 2
+    })
+    .sum()
+    if total<10 and not xs.is_empty(){print("small {total:>4}")}else{print( "big" )}
+    for (i,x) in xs.enumerate(){
+        match x{
+            1|2=>print("low"),
+            n if n<0 =>
+                print("neg {n}"),
+            _=>{}
+        }
+    }
+    let r=0..=10
+    let s = r.step_by(2)[1..3]
+    let f = || 42
+    let g: fn(int) -> int = |a| a + 1
+    m["a"]+=1; m["b"]=2
+    print(f(), g(-1), s, xs[0].pow(2), (1, 2).0, Some(-3.5e2))
+
+
+}
+
+trait Shape {
+ fn area(self)->float
+}

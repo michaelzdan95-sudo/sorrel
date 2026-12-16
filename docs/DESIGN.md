@@ -216,5 +216,9 @@ These need a decision from whoever is steering the language:
   shape.
 - The checker (`src/check.rs`) is a separate pass, so it can report all
   problems at once and run without executing anything (`tarn check`).
+- `tarn fmt` works on tokens, not the syntax tree: it keeps your line
+  breaks and comments and only fixes indentation and spacing, like `gofmt`.
+  It refuses to write a file unless the result has the same tokens as the
+  input, so a formatter bug can't change what a program does.
 - Runtime errors include a short trace of which functions were running, with
   repeated frames collapsed.

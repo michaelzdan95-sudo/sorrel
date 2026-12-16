@@ -6,6 +6,7 @@
 //! - Every `tests/ok/NAME.tn` must pass the checks and run without errors
 //!   (these guard against the checker rejecting correct programs), and
 //!   print `tests/ok/NAME.out` if that file exists.
+//! - Examples and `tests/ok` programs must already be formatted (`tarn fmt`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,10 +49,34 @@ fn tarn_extension_also_works() {
 #[test]
 fn args_and_exit() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/args_exit.tn");
-    let out = Command::new(env!("CARGO_BIN_EXE_tarn")).arg(&file).args(["a", "b c"]).output().expect("failed to run tarn");
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_tarn")).arg(&file).args(["a", "b c"]).output().expect("failed to run tarn");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "a,b c\n");
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn formatter_lays_out_code() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tmp = std::env::temp_dir().join(format!("tarn-fmt-test-{}.tn", std::process::id()));
+    fs::copy(dir.join("tests/fixtures/fmt_in.tn"), &tmp).unwrap();
+    let fmt = |args: &[&Path]| Command::new(env!("CARGO_BIN_EXE_tarn")).arg("fmt").args(args).output().unwrap();
+    assert!(fmt(&[&tmp]).status.success());
+    let expected = fs::read_to_string(dir.join("tests/fixtures/fmt_out.tn")).unwrap();
+    assert_eq!(fs::read_to_string(&tmp).unwrap(), expected);
+    // Formatting again changes nothing.
+    let check = Command::new(env!("CARGO_BIN_EXE_tarn")).args(["fmt", "--check"]).arg(&tmp).output().unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stdout));
+    fs::remove_file(&tmp).ok();
+}
+
+#[test]
+fn examples_are_formatted() {
+    let mut all = files("examples");
+    all.extend(files("tests/ok"));
+    let out = Command::new(env!("CARGO_BIN_EXE_tarn")).args(["fmt", "--check"]).args(&all).output().unwrap();
+    assert!(out.status.success(), "run `tarn fmt` on these:\n{}", String::from_utf8_lossy(&out.stdout));
 }
 
 #[test]

@@ -40,6 +40,7 @@ You need [Rust](https://rustup.rs) to build Tarn.
 cargo build --release
 ./target/release/tarn examples/hello.tn     # run a program
 ./target/release/tarn check my_program.tn   # find mistakes without running
+./target/release/tarn fmt my_program.tn     # tidy the layout (4-space indents, spacing)
 ./target/release/tarn                       # interactive REPL
 cargo test                                  # run the test suite
 ```
@@ -315,6 +316,7 @@ They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-
 | `src/interp.rs`   | Tree-walking interpreter |
 | `src/builtins.rs` | Built-in functions and methods |
 | `src/value.rs`    | Runtime values (copy-on-write) |
+| `src/fmt.rs`      | `tarn fmt`: lays out code, keeping your line breaks and comments |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
 | `src/wasm.rs`     | WebAssembly entry points for the browser playground |
 | `playground/`     | The browser playground page and its build script |
@@ -328,7 +330,7 @@ in `tests/ok/` must pass every check and run without errors.
 
 1. Named fields in enum variants and struct patterns.
 2. Traits for built-in types, and importing single items (`use a::{b, c}`).
-3. A formatter (`tarn fmt`) and a language server for editor support.
+3. A language server for editor support (`tarn fmt` and `tarn check` are the start).
 4. A faster backend (bytecode VM, then native code).
 
 ## License

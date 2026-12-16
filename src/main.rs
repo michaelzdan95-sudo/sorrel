@@ -22,6 +22,7 @@ usage:
   tarn <file.tn> [args]   run a program; `args()` returns the words after the file name
   tarn run <file.tn> [args]
   tarn check <file.tn>    look for mistakes without running
+  tarn fmt <files...>     lay out code in the standard style (`--check`: only report)
   tarn repl               start an interactive session (also: just `tarn`)
   tarn help               show this message
 
@@ -40,6 +41,7 @@ fn real_main() -> i32 {
                 2
             }
         },
+        Some("fmt") => fmt_files(&args[1..]),
         Some("help" | "-h" | "--help") => {
             usage();
             0
@@ -64,6 +66,55 @@ fn is_tarn_file(path: &str) -> bool {
 
 fn use_color() -> bool {
     io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+/// `tarn fmt [--check] files...`. Returns 1 if a file couldn't be formatted,
+/// or with `--check`, if one isn't formatted yet.
+fn fmt_files(args: &[String]) -> i32 {
+    let check = args.iter().any(|a| a == "--check");
+    let files: Vec<&String> = args.iter().filter(|a| *a != "--check").collect();
+    if files.is_empty() {
+        eprintln!("usage: tarn fmt [--check] <file.tn>...");
+        return 2;
+    }
+    let mut code = 0;
+    for path in files {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("error: couldn't read `{path}`: {e}");
+                code = 1;
+                continue;
+            }
+        };
+        // Only format code that parses, so a typo can't be made worse.
+        if let Err(d) = parser::parse_program(&text, 0) {
+            report(&[d], &Source::new(path.as_str(), text), use_color());
+            eprintln!("{path}: not formatted, because of the error above");
+            code = 1;
+            continue;
+        }
+        let Some(formatted) = tarn::fmt::format(&text) else {
+            eprintln!(
+                "{path}: not formatted: the formatter would have changed what the code means (please report this)"
+            );
+            code = 1;
+            continue;
+        };
+        if formatted == text {
+            continue;
+        }
+        if check {
+            println!("{path}: needs formatting");
+            code = 1;
+        } else if let Err(e) = std::fs::write(path, &formatted) {
+            eprintln!("error: couldn't write `{path}`: {e}");
+            code = 1;
+        } else {
+            println!("formatted {path}");
+        }
+    }
+    code
 }
 
 fn run_file(path: &str, program_args: &[String], check_only: bool) -> i32 {

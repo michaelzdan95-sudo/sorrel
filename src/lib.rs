@@ -11,6 +11,7 @@ pub mod ast;
 pub mod builtins;
 pub mod check;
 pub mod diag;
+pub mod fmt;
 pub mod interp;
 pub mod lexer;
 pub mod modules;

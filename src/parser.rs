@@ -146,6 +146,17 @@ impl Parser {
         }
     }
 
+    /// The `>` that closes type arguments. In `Map<str, int>=[:]` the lexer
+    /// sees `>=`; split it into `>` and `=`, as Rust does.
+    fn expect_close_angle(&mut self) -> PResult<Span> {
+        if let Tok::Ge = self.peek() {
+            let sp = self.toks[self.pos].1;
+            self.toks[self.pos] = (Tok::Eq, Span::new(sp.start + 1, sp.end));
+            return Ok(Span::new(sp.start, sp.start + 1));
+        }
+        self.expect(&Tok::Gt, "`>`")
+    }
+
     fn expect_ident(&mut self, what: &str) -> PResult<(String, Span)> {
         if let Tok::Ident(name) = self.peek().clone() {
             let s = self.advance();
@@ -486,7 +497,7 @@ impl Parser {
                         if self.eat(&Tok::Comma) {
                             continue;
                         }
-                        self.expect(&Tok::Gt, "`>`")?;
+                        self.expect_close_angle()?;
                         break;
                     }
                 }
