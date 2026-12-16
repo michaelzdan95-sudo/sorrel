@@ -601,7 +601,12 @@ fn int_method(n: i64, recv: &Value, name: &str, args: Vec<Value>, span: Span, na
                 .ok_or(())
                 .or_else(|_| rt_err(format!("can't compare int with {}", other.type_name()), span))?;
             let pick_self = if name == "min" { ord != Ordering::Greater } else { ord != Ordering::Less };
-            Ok(if pick_self { recv.clone() } else { other.clone() })
+            Ok(match (pick_self, other) {
+                // With a float involved the answer is a float, as the checker says: `5.max(3.5)` is `5.0`.
+                (true, Value::Float(_)) => Value::Float(n as f64),
+                (true, _) => recv.clone(),
+                (false, _) => other.clone(),
+            })
         }
         "signum" => {
             want(name, &args, 0, span)?;

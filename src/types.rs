@@ -131,6 +131,10 @@ pub struct TypeChecker {
     /// at once by `expr_inner`, so it only reaches that one expression; lists,
     /// maps, `if`, `match` and blocks pass it on to their parts.
     want: Option<Ty>,
+    /// Places where an `int` value was accepted as a `float` (or a
+    /// `List<int>` as a `List<float>`, ...): the expression's span, the type
+    /// wanted and the type found. Worked out once checking is done.
+    widened: Vec<(Span, Ty, Ty)>,
     /// While above zero, errors are dropped (used when inferring a
     /// function's return type ahead of checking it for real).
     quiet: usize,
@@ -161,9 +165,18 @@ pub struct TypeChecker {
 
 /// Type-check a program. `prelude` and `prelude_vars` carry definitions from
 /// earlier REPL entries; a variable's type comes from its current value.
-pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check::PreludeVar]) -> Vec<Diagnostic> {
+/// Where the interpreter must turn ints into floats: the span of each such
+/// expression, and the type its value should be converted to.
+pub type Widenings = HashMap<(usize, usize), TypeExpr>;
+
+pub fn check_types(
+    prog: &Block,
+    prelude: &[Stmt],
+    prelude_vars: &[crate::check::PreludeVar],
+) -> (Vec<Diagnostic>, Widenings) {
     let mut c = TypeChecker {
         want: None,
+        widened: Vec::new(),
         diags: Vec::new(),
         quiet: 0,
         subst: Vec::new(),
@@ -220,7 +233,13 @@ pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check:
         c.stmt(s, Use::No);
     }
     c.diags.sort_by_key(|d| d.span.start);
-    c.diags
+    let mut widenings = HashMap::new();
+    for (span, want, found) in std::mem::take(&mut c.widened) {
+        if let Some(t) = c.float_shape(&want, &found) {
+            widenings.insert((span.start, span.end), t);
+        }
+    }
+    (c.diags, widenings)
 }
 
 impl TypeChecker {
@@ -1226,6 +1245,12 @@ impl TypeChecker {
                 | ExprKind::Match { .. }
                 | ExprKind::Block(_)
         );
+        let t = self.expr_expect_inner(e, expected, passes_on);
+        self.widen(e, expected, &t);
+        t
+    }
+
+    fn expr_expect_inner(&mut self, e: &Expr, expected: &Ty, passes_on: bool) -> Ty {
         if passes_on && self.has_dyn(expected) {
             self.want = Some(expected.clone());
             return self.expr(e, Use::Yes);
@@ -1240,6 +1265,51 @@ impl TypeChecker {
             }
         }
         self.expr(e, Use::Yes)
+    }
+
+    /// Remember that `e`, of type `found`, is used where `want` is expected,
+    /// so the interpreter can convert ints to floats there if needed.
+    fn widen(&mut self, e: &Expr, want: &Ty, found: &Ty) {
+        if self.quiet == 0 {
+            self.widened.push((e.span, want.clone(), found.clone()));
+        }
+    }
+
+    /// The parts of `want` that turn ints in a `found` value into floats, as
+    /// a type for the interpreter's `coerce`. `None` if nothing changes.
+    fn float_shape(&self, want: &Ty, found: &Ty) -> Option<TypeExpr> {
+        let name = |n: &str, args: Vec<TypeExpr>| TypeExpr::Name(n.into(), args, Span::default());
+        let any = || name("_", Vec::new());
+        match (self.resolve(want), self.resolve(found)) {
+            (Ty::Float, Ty::Int) => Some(name("float", Vec::new())),
+            (Ty::List(w), Ty::List(f)) => self.float_shape(&w, &f).map(|t| name("List", vec![t])),
+            (Ty::Map(wk, wv), Ty::Map(fk, fv)) => {
+                let (k, v) = (self.float_shape(&wk, &fk), self.float_shape(&wv, &fv));
+                (k.is_some() || v.is_some()).then(|| name("Map", vec![k.unwrap_or_else(any), v.unwrap_or_else(any)]))
+            }
+            (Ty::Tuple(ws), Ty::Tuple(fs)) if ws.len() == fs.len() => {
+                let parts: Vec<Option<TypeExpr>> = ws.iter().zip(&fs).map(|(w, f)| self.float_shape(w, f)).collect();
+                parts.iter().any(Option::is_some).then(|| {
+                    TypeExpr::Tuple(parts.into_iter().map(|p| p.unwrap_or_else(any)).collect(), Span::default())
+                })
+            }
+            (Ty::Adt(wn, ws), Ty::Adt(fn_, fs)) if wn == fn_ && matches!(&*wn, "Option" | "Result") => {
+                let parts: Vec<Option<TypeExpr>> = ws.iter().zip(&fs).map(|(w, f)| self.float_shape(w, f)).collect();
+                parts
+                    .iter()
+                    .any(Option::is_some)
+                    .then(|| name(&wn, parts.into_iter().map(|p| p.unwrap_or_else(any)).collect()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The expression a block gives its value from, if it ends in one.
+    fn tail(b: &Block) -> Option<&Expr> {
+        match b.stmts.last() {
+            Some(Stmt::Expr { expr, semi: false }) => Some(expr),
+            _ => None,
+        }
     }
 
     /// Does this type mention a trait type anywhere (`List<Map<str, Shape>>`)?
@@ -1320,8 +1390,10 @@ impl TypeChecker {
             ExprKind::List(xs) => {
                 let Some((first, rest)) = xs.split_first() else { return list(self.fresh()) };
                 let mut t = self.expr(first, Use::Yes);
+                let mut items = vec![(first, t.clone())];
                 for x in rest {
                     let xt = self.expr(x, Use::Yes);
+                    items.push((x, xt.clone()));
                     match self.join(&t, &xt) {
                         Some(j) => t = j,
                         None => {
@@ -1345,12 +1417,17 @@ impl TypeChecker {
                         }
                     }
                 }
+                for (x, xt) in items {
+                    self.widen(x, &t, &xt);
+                }
                 list(t)
             }
             ExprKind::Map(es) => {
                 let (mut kt, mut vt) = (self.fresh(), self.fresh());
+                let mut items = Vec::new();
                 for (k, v) in es {
                     let (k2, v2) = (self.expr(k, Use::Yes), self.expr(v, Use::Yes));
+                    items.push((k, k2.clone(), v, v2.clone()));
                     for (acc, new, x, what) in [(&mut kt, k2, k, "keys"), (&mut vt, v2, v, "values")] {
                         match self.join(acc, &new) {
                             Some(j) => *acc = j,
@@ -1366,6 +1443,10 @@ impl TypeChecker {
                             }
                         }
                     }
+                }
+                for (k, k2, v, v2) in items {
+                    self.widen(k, &kt, &k2);
+                    self.widen(v, &vt, &v2);
                 }
                 Ty::Map(Box::new(kt), Box::new(vt))
             }
@@ -1431,7 +1512,7 @@ impl TypeChecker {
                 self.cond(cond, "if");
                 let tt = self.block_want(then, u, want);
                 let et = els.as_ref().map(|x| (self.expr_want(x, u, want), x.span));
-                self.branches(tt, et, u, e.span, want)
+                self.if_value(then, els.as_deref(), tt, et, u, e.span, want)
             }
             ExprKind::IfLet { pat, value, then, els } => {
                 let vt = self.expr(value, Use::Yes);
@@ -1440,7 +1521,7 @@ impl TypeChecker {
                 let tt = self.block_want(then, u, want);
                 self.scopes.pop();
                 let et = els.as_ref().map(|x| (self.expr_want(x, u, want), x.span));
-                self.branches(tt, et, u, e.span, want)
+                self.if_value(then, els.as_deref(), tt, et, u, e.span, want)
             }
             ExprKind::While { cond, body } => {
                 self.cond(cond, "while");
@@ -1491,6 +1572,7 @@ impl TypeChecker {
             ExprKind::Match { subject, arms } => {
                 let st = self.expr(subject, Use::Yes);
                 let mut out: Option<(Ty, Span)> = None;
+                let mut bodies = Vec::new();
                 for arm in arms {
                     self.scopes.push(Vec::new());
                     self.pattern(&arm.pat, &st);
@@ -1498,6 +1580,7 @@ impl TypeChecker {
                         self.cond(g, "if");
                     }
                     let bt = self.expr_want(&arm.body, u, want);
+                    bodies.push((&arm.body, bt.clone()));
                     self.scopes.pop();
                     if u == Use::No {
                         continue;
@@ -1525,7 +1608,12 @@ impl TypeChecker {
                 }
                 match (u, out) {
                     (Use::No, _) => Ty::Unit,
-                    (_, Some((t, _))) => t,
+                    (_, Some((t, _))) => {
+                        for (body, bt) in bodies {
+                            self.widen(body, &t, &bt);
+                        }
+                        t
+                    }
                     (_, None) => Ty::Never,
                 }
             }
@@ -1546,7 +1634,32 @@ impl TypeChecker {
                 Ty::Range
             }
             ExprKind::Try(x) => self.try_op(x, e.span),
+            // Only in REPL definitions that were already checked once.
+            ExprKind::Widen(x, _) => self.expr(x, u),
         }
+    }
+
+    /// `branches`, then note the branches whose ints become floats.
+    #[allow(clippy::too_many_arguments)]
+    fn if_value(
+        &mut self,
+        then: &Block,
+        els: Option<&Expr>,
+        tt: Ty,
+        et: Option<(Ty, Span)>,
+        u: Use,
+        span: Span,
+        want: Option<&Ty>,
+    ) -> Ty {
+        let ety = et.as_ref().map(|(t, _)| t.clone());
+        let t = self.branches(tt.clone(), et, u, span, want);
+        if let Some(x) = Self::tail(then) {
+            self.widen(x, &t, &tt);
+        }
+        if let (Some(x), Some(ety)) = (els, ety) {
+            self.widen(x, &t, &ety);
+        }
+        t
     }
 
     /// The type of an `if`/`else`, given each branch's type.

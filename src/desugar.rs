@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::diag::{suggest, Diagnostic, Span};
+use crate::types::Widenings;
 
 /// Variant name to `(enum name, field names)`, for every variant with named fields.
 pub type NamedVariants = HashMap<String, Vec<(String, Vec<String>)>>;
@@ -38,15 +39,28 @@ pub fn rewrite(prog: &mut Block, named: &NamedVariants, structs: &HashSet<String
     if named.is_empty() {
         return Vec::new();
     }
-    let mut r = Rewriter { named, structs, diags: Vec::new() };
+    let mut r = Rewriter { named, structs, diags: Vec::new(), widenings: Widenings::new() };
     r.block(prog);
     r.diags
+}
+
+/// After type checking: wrap each expression where the checker accepted an
+/// int as a float in `ExprKind::Widen`, so the interpreter converts it there
+/// (and nowhere else pays for the check).
+pub fn widen(prog: &mut Block, widenings: Widenings) {
+    if widenings.is_empty() {
+        return;
+    }
+    let (named, structs) = (NamedVariants::new(), HashSet::new());
+    let mut r = Rewriter { named: &named, structs: &structs, diags: Vec::new(), widenings };
+    r.block(prog);
 }
 
 struct Rewriter<'a> {
     named: &'a NamedVariants,
     structs: &'a HashSet<String>,
     diags: Vec<Diagnostic>,
+    widenings: Widenings,
 }
 
 impl Rewriter<'_> {
@@ -92,6 +106,15 @@ impl Rewriter<'_> {
     }
 
     fn expr(&mut self, e: &mut Expr) {
+        self.expr_parts(e);
+        if let Some(t) = self.widenings.remove(&(e.span.start, e.span.end)) {
+            let span = e.span;
+            let inner = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
+            *e = Expr { kind: ExprKind::Widen(Box::new(inner), t), span };
+        }
+    }
+
+    fn expr_parts(&mut self, e: &mut Expr) {
         match &mut e.kind {
             ExprKind::Int(_)
             | ExprKind::Float(_)
@@ -120,9 +143,11 @@ impl Rewriter<'_> {
                 }
                 self.struct_lit(e);
             }
-            ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) | ExprKind::Try(x) => {
-                self.expr(x)
-            }
+            ExprKind::Unary(_, x)
+            | ExprKind::Field(x, ..)
+            | ExprKind::TupleIndex(x, ..)
+            | ExprKind::Try(x)
+            | ExprKind::Widen(x, _) => self.expr(x),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.expr(a);
                 self.expr(b);

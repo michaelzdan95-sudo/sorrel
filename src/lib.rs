@@ -165,7 +165,7 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
         output::err(&format!("found {errors} problem{}; nothing was run\n", interp::plural(errors)));
         return 1;
     }
-    let diags = check::check_program(&prog, &[], &[], &imports);
+    let (diags, widenings) = check::check_program(&prog, &[], &[], &imports);
     let errors = report(&diags, src, color);
     if errors > 0 {
         let what = if mode == Mode::Check { "" } else { "; nothing was run" };
@@ -177,9 +177,13 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
             output::out(&format!("{}: no problems found\n", src.name));
             return 0;
         }
-        Mode::Test(filter) => return run_tests(&prog, src, &filter, color),
+        Mode::Test(filter) => {
+            desugar::widen(&mut prog, widenings);
+            return run_tests(&prog, src, &filter, color);
+        }
         Mode::Run => {}
     }
+    desugar::widen(&mut prog, widenings);
     let mut it = interp::Interp::new();
     it.program_args = args.to_vec();
     let result = it.run_program(&prog);

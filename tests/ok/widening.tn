@@ -1,0 +1,25 @@
+// Wherever the checker accepts an int as a float, the value becomes a
+// float, so `/` divides as the types say (no line should print a whole number).
+var avg = 0.0
+avg = 7
+let a: float = avg / 2
+print(a)
+let f: fn(float) -> float = |x| x / 2
+print(f(3))
+let xs = [1, 2.5]
+print(xs[0] / 2)
+let v = 5.max(3.5)
+print(v / 2, type_of(v))
+let b = if true { 3 } else { 2.5 }
+print(b / 2)
+var ys = [0.5]
+ys.push(3)
+print(ys[1] / 2)
+struct P { x: float }
+var p = P { x: 1.0 }
+p.x = 3
+print(p.x / 2)
+let m = ["a": 1, "b": 2.5]
+print(m["a"] / 2)
+let t = match 1 { 1 => 3, _ => 0.5 }
+print(t / 2)

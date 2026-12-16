@@ -109,7 +109,15 @@ Written types are still checked when the code runs as well, which catches
 values that came through unknown-typed code.
 
 An `int` is accepted where a `float` is expected and converted, so
-`area(2, 3)` works for `fn area(w: float, h: float)`.
+`area(2, 3)` works for `fn area(w: float, h: float)`. The conversion
+happens at every place the checker accepts it, not just at written types:
+`avg = 7` for a `float` variable, `[1, 2.5]`, `if c { 3 } else { 2.5 }`,
+pushing `3` onto a `List<float>`, or passing `3` to a closure that takes a
+`float`. The checker records each place and wraps it in a conversion node
+before the program runs, so the value always has the type the checker
+reported and `/` divides the way the types say (`avg / 2` is `3.5`, not
+`3`). In the REPL, a closure from an earlier entry doesn't keep its
+parameter types, so its arguments aren't converted yet.
 
 ### Traits without `dyn`, `Box` or orphan rules
 

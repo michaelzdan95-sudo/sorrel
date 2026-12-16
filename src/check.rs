@@ -77,13 +77,14 @@ struct Checker {
 pub type PreludeVar = (String, bool, Option<crate::value::Value>);
 
 /// Check a program. `prelude` and `prelude_vars` carry definitions from
-/// earlier REPL entries; `imports` comes from the module loader.
+/// earlier REPL entries; `imports` comes from the module loader. Also
+/// returns where the interpreter must turn ints into floats.
 pub fn check_program(
     prog: &Block,
     prelude: &[Stmt],
     prelude_vars: &[PreludeVar],
     imports: &[ImportRule],
-) -> Vec<Diagnostic> {
+) -> (Vec<Diagnostic>, crate::types::Widenings) {
     let mut c = Checker {
         diags: Vec::new(),
         types: HashMap::new(),
@@ -116,9 +117,10 @@ pub fn check_program(
     for s in &prog.stmts {
         c.check_stmt(s);
     }
-    c.diags.extend(crate::types::check_types(prog, prelude, prelude_vars));
+    let (diags, widenings) = crate::types::check_types(prog, prelude, prelude_vars);
+    c.diags.extend(diags);
     c.diags.sort_by_key(|d| d.span.start);
-    c.diags
+    (c.diags, widenings)
 }
 
 fn name_hint(name: &str) -> Option<&'static str> {
@@ -940,6 +942,7 @@ impl Checker {
                     self.check_expr(x);
                 }
             }
+            ExprKind::Widen(x, _) => self.check_expr(x),
             ExprKind::Try(x) => {
                 self.check_expr(x);
                 if !self.in_fn && self.closure_bases.is_empty() {

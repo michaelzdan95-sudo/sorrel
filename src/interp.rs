@@ -644,6 +644,7 @@ impl Interp {
 
     pub fn eval(&mut self, e: &Expr) -> R<Value> {
         match &e.kind {
+            ExprKind::Widen(x, t) => Ok(coerce(self.eval(x)?, t)),
             ExprKind::Int(n) => Ok(Value::Int(*n)),
             ExprKind::Float(f) => Ok(Value::Float(*f)),
             ExprKind::Bool(b) => Ok(Value::Bool(*b)),

@@ -419,6 +419,9 @@ pub enum ExprKind {
         arms: Vec<Arm>,
     },
     Closure(Rc<Closure>),
+    /// Added after type checking where an int is used as a float: the value
+    /// of the inner expression, with ints turned into floats as the type says.
+    Widen(Box<Expr>, TypeExpr),
     Range {
         start: Box<Expr>,
         end: Box<Expr>,
@@ -523,9 +526,11 @@ pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
             }
         }
         ExprKind::StructLit { fields, .. } => fields.iter().for_each(|(_, x, _)| collect_idents(x, out)),
-        ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) | ExprKind::Try(x) => {
-            collect_idents(x, out)
-        }
+        ExprKind::Unary(_, x)
+        | ExprKind::Field(x, ..)
+        | ExprKind::TupleIndex(x, ..)
+        | ExprKind::Try(x)
+        | ExprKind::Widen(x, _) => collect_idents(x, out),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             collect_idents(a, out);
             collect_idents(b, out);
