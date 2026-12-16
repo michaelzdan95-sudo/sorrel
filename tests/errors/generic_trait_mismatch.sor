@@ -1,0 +1,15 @@
+// expect: `total` expects `c` to be `Container<int>`, but this is `Names`
+// expect: `Names` implements `Container<str>`, not `Container<int>`
+// expect: `first` needs `C` to implement `Container<int>`, but `Names` doesn't
+trait Container<T> {
+    fn get(self) -> T
+}
+struct Names { list: List<str> }
+impl Container<str> for Names {
+    fn get(self) -> str { self.list[0] }
+}
+fn total(c: Container<int>) -> int { c.get() }
+fn first<C: Container<int>>(c: C) -> int { c.get() }
+let n = Names { list: ["a"] }
+print(total(n))
+print(first(n))

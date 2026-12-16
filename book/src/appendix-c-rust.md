@@ -337,14 +337,13 @@ of it not yet:
   lifetimes, `unsafe`.
 - **Macros** of any kind.
 - **Operator overloading** (`impl Add for Point`).
-- **Traits with type parameters or associated types**, `impl Trait`
-  arguments, `where` clauses, and implementing traits for `List` or `Map`.
+- **Associated types** in traits, `impl Trait` arguments, `where`
+  clauses, and implementing traits for `List` or `Map`. (Traits with type
+  parameters, like `trait Collection<T>`, are supported.)
 - **Lazy iterators.** `map` and `filter` build a new list each time.
 - **Tuple structs** (`struct Meters(f64)`). Sorrel explains what to write
   instead.
 - **`@` bindings** in patterns and **`if let` chains**.
-- **Private items in modules.** Everything a module defines can be used by
-  any file that `use`s it.
 - **Packages.** There's no package manager; a program is the files in its
   folder.
 

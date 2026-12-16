@@ -1,0 +1,62 @@
+trait Container<T> {
+    fn get(self, i: int) -> Option<T>
+    fn add(var self, x: T)
+    fn size(self) -> int
+    fn first(self) -> Option<T> {
+        self.get(0)
+    }
+}
+
+struct Stack {
+    items: List<int>
+}
+
+impl Container<int> for Stack {
+    fn get(self, i: int) -> Option<int> {
+        self.items.get(i)
+    }
+    fn add(var self, x: int) {
+        self.items.push(x)
+    }
+    fn size(self) -> int {
+        self.items.len()
+    }
+}
+
+struct Names {
+    list: List<str>
+}
+
+impl Container<str> for Names {
+    fn get(self, i: int) -> Option<str> {
+        self.list.get(i)
+    }
+    fn add(var self, x: str) {
+        self.list.push(x)
+    }
+    fn size(self) -> int {
+        self.list.len()
+    }
+}
+
+fn total(c: Container<int>) -> int {
+    var sum = 0
+    for i in 0..c.size() {
+        sum += c.get(i).unwrap_or(0)
+    }
+    sum
+}
+
+fn describe<C: Container<str>>(c: C) -> str {
+    c.first().unwrap_or("nobody")
+}
+
+var s = Stack { items: [] }
+s.add(3)
+s.add(4)
+print(total(s), s.first())
+var n = Names { list: [] }
+n.add("Ada")
+print(describe(n))
+let n2: Option<int> = s.first()
+print(n2)

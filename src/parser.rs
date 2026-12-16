@@ -466,7 +466,7 @@ impl Parser {
 
     /// `<T, U: Shape + Show>`: the names, and each `(name, trait)` bound.
     #[allow(clippy::type_complexity)]
-    fn parse_generics_bounded(&mut self) -> PResult<(Vec<String>, Vec<(String, String, Span)>)> {
+    fn parse_generics_bounded(&mut self) -> PResult<(Vec<String>, Vec<(String, String, Span, Vec<TypeExpr>)>)> {
         let mut out = Vec::new();
         let mut bounds = Vec::new();
         if self.eat(&Tok::Lt) {
@@ -475,7 +475,8 @@ impl Parser {
                 if self.eat(&Tok::Colon) {
                     loop {
                         let (b, bsp) = self.expect_ident("a trait name")?;
-                        bounds.push((n.clone(), b, bsp));
+                        let args = self.parse_type_args()?;
+                        bounds.push((n.clone(), b, bsp, args));
                         if !self.eat(&Tok::Plus) {
                             break;
                         }
@@ -490,6 +491,22 @@ impl Parser {
             }
         }
         Ok((out, bounds))
+    }
+
+    /// `<int, str>` after a name, or nothing.
+    fn parse_type_args(&mut self) -> PResult<Vec<TypeExpr>> {
+        let mut args = Vec::new();
+        if self.eat(&Tok::Lt) {
+            loop {
+                args.push(self.parse_type()?);
+                if self.eat(&Tok::Comma) {
+                    continue;
+                }
+                self.expect(&Tok::Gt, "`,` or `>`")?;
+                break;
+            }
+        }
+        Ok(args)
     }
 
     fn parse_fn(&mut self, in_impl: bool) -> PResult<FnDecl> {
@@ -771,9 +788,7 @@ impl Parser {
         let start = self.advance();
         let (name, nsp) = self.expect_ident("a trait name")?;
         Self::check_capitalized(&name, nsp, "trait")?;
-        if self.at(&Tok::Lt) {
-            return Err(Diagnostic::error("traits with type parameters aren't supported yet", self.span()));
-        }
+        let generics = self.parse_generics()?;
         self.expect(&Tok::LBrace, "`{`")?;
         let old = self.impl_name.replace(name.clone());
         let mut methods = Vec::new();
@@ -783,12 +798,17 @@ impl Parser {
                 self.impl_name = old;
                 return Err(self.unexpected("`fn` (only functions go inside `trait`)"));
             }
-            let f = self.parse_fn_in(true, true)?;
+            let mut f = self.parse_fn_in(true, true)?;
+            for g in &generics {
+                if !f.generics.contains(g) {
+                    f.generics.push(g.clone());
+                }
+            }
             methods.push(Rc::new(f));
             self.skip_terminators();
         }
         self.impl_name = old;
-        Ok(Stmt::Trait(Rc::new(TraitDecl { name, methods, span: start.to(nsp) })))
+        Ok(Stmt::Trait(Rc::new(TraitDecl { name, generics, methods, span: start.to(nsp) })))
     }
 
     fn skip_type_args(&mut self) -> PResult<()> {
@@ -811,9 +831,11 @@ impl Parser {
         let start = self.advance();
         let impl_generics = self.parse_generics()?;
         let (mut name, mut name_span) = self.expect_ident("a type name")?;
-        self.skip_type_args()?;
+        let first_args = self.parse_type_args()?;
         let mut trait_name = None;
+        let mut trait_args = Vec::new();
         if self.eat(&Tok::For) {
+            trait_args = first_args;
             let (ty, tsp) = self.expect_ident("the type to implement the trait for")?;
             self.skip_type_args()?;
             trait_name = Some((std::mem::replace(&mut name, ty), name_span));
@@ -841,7 +863,7 @@ impl Parser {
             self.skip_terminators();
         }
         self.impl_name = old;
-        Ok(Stmt::Impl(Rc::new(ImplDecl { type_name: name, trait_name, type_span: name_span, methods, span: start })))
+        Ok(Stmt::Impl(Rc::new(ImplDecl { type_name: name, trait_name, trait_args, type_span: name_span, methods, span: start })))
     }
 
     fn parse_block(&mut self) -> PResult<Block> {

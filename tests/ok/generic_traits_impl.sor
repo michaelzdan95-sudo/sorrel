@@ -1,0 +1,41 @@
+trait Container<T> {
+    fn get(self, i: int) -> Option<T>
+    fn size(self) -> int
+    fn last(self) -> Option<T> {
+        self.get(self.size() - 1)
+    }
+}
+
+struct Wrapper<T> {
+    items: List<T>
+}
+
+impl<T> Container<T> for Wrapper<T> {
+    fn get(self, i: int) -> Option<T> {
+        self.items.get(i)
+    }
+    fn size(self) -> int {
+        self.items.len()
+    }
+}
+
+struct Evens {
+    count: int
+}
+
+impl Container<int> for Evens {
+    fn get(self, i: int) -> Option<int> {
+        if i >= 0 and i < self.count { Some(i * 2) } else { None }
+    }
+    fn size(self) -> int {
+        self.count
+    }
+}
+
+let w = Wrapper { items: ["a", "b"] }
+let l: str = w.last().unwrap_or("none")
+print(l)
+let all: List<Container<int>> = [Wrapper { items: [1, 2, 3] }, Evens { count: 4 }]
+for c in all {
+    print(c.size(), c.last())
+}

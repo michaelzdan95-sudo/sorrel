@@ -434,6 +434,46 @@ impl Checker {
                 return;
             }
         };
+        if i.trait_args.len() != tr.generics.len() {
+            let example: Vec<&str> = tr.generics.iter().map(|_| "int").collect();
+            let d = if tr.generics.is_empty() {
+                Diagnostic::error(format!("the trait `{tname}` doesn't take type arguments"), tspan)
+                    .help(format!("write `impl {tname} for {ty}`"))
+            } else {
+                Diagnostic::error(
+                    format!(
+                        "the trait `{tname}` takes {} type argument{}, but {} {} given",
+                        tr.generics.len(),
+                        crate::interp::plural(tr.generics.len()),
+                        i.trait_args.len(),
+                        crate::interp::was_were(i.trait_args.len())
+                    ),
+                    tspan,
+                )
+                .label(format!("declared as `trait {tname}<{}>`", tr.generics.join(", ")))
+                .help(format!("say which types it's for, like `impl {tname}<{}> for {ty}`", example.join(", ")))
+            };
+            self.err(d);
+            return;
+        }
+        for a in &i.trait_args {
+            self.check_type(a, &i.methods.first().map(|m| m.generics.clone()).unwrap_or_default());
+        }
+        // The trait's type parameters, as this `impl` fills them in.
+        let fill: Vec<(String, String)> =
+            tr.generics.iter().cloned().zip(i.trait_args.iter().map(|a| a.to_string())).collect();
+        let tr_shown = if fill.is_empty() {
+            tname.clone()
+        } else {
+            format!("{tname}<{}>", fill.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "))
+        };
+        let filled = |x: &str| -> String {
+            let mut x = x.to_string();
+            for (g, a) in &fill {
+                x = replace_word(&x, g, a);
+            }
+            x
+        };
         match self.types.get(ty) {
             Some(TypeInfo::Struct(_) | TypeInfo::Enum(_)) if !matches!(ty.as_str(), "Option" | "Result") => {}
             _ if PRIM_TRAIT_TYPES.contains(&ty.as_str()) => {
@@ -494,7 +534,10 @@ impl Checker {
                     let same =
                         |a: Option<&TypeExpr>, b: Option<&TypeExpr>, unit: bool| match (shown(a, unit), shown(b, unit))
                         {
-                            (Some(x), Some(y)) => x == y || replace_word(&x, &tname, ty) == y,
+                            (Some(x), Some(y)) => {
+                                let x = filled(&x);
+                                x == y || replace_word(&x, &tname, ty) == y
+                            }
                             _ => true,
                         };
                     let types_match =
@@ -507,7 +550,11 @@ impl Checker {
                                 m.span,
                             )
                             .label(format!("this is `{}`", m.signature()))
-                            .help(format!("the trait says `{}`", t.signature())),
+                            .help(if fill.is_empty() {
+                                format!("the trait says `{}`", t.signature())
+                            } else {
+                                format!("for `{tr_shown}`, the trait says `{}`", filled(&t.signature()))
+                            }),
                         );
                     }
                 }
@@ -517,10 +564,10 @@ impl Checker {
             tr.methods.iter().filter(|t| !t.has_body && !i.methods.iter().any(|m| m.name == t.name)).collect();
         if !missing.is_empty() {
             let names: Vec<String> = missing.iter().map(|m| format!("`{}`", m.name)).collect();
-            let sigs: Vec<String> = missing.iter().map(|m| format!("`{} {{ ... }}`", m.signature())).collect();
+            let sigs: Vec<String> = missing.iter().map(|m| format!("`{} {{ ... }}`", filled(&m.signature()))).collect();
             self.err(
                 Diagnostic::error(
-                    format!("`{ty}` is missing {} from the trait `{tname}`", names.join(", ")),
+                    format!("`{ty}` is missing {} from the trait `{tr_shown}`", names.join(", ")),
                     i.type_span,
                 )
                 .label(format!("{} needed", if missing.len() == 1 { "a method is" } else { "methods are" }))
@@ -529,8 +576,41 @@ impl Checker {
         }
     }
 
+    /// A generic trait used with the wrong number of type arguments.
+    fn check_trait_args(&mut self, tr: &TraitDecl, given: usize, span: Span) {
+        if given == tr.generics.len() {
+            return;
+        }
+        let name = &tr.name;
+        let d = if tr.generics.is_empty() {
+            Diagnostic::error(format!("the trait `{name}` doesn't take type arguments"), span)
+                .help(format!("write just `{name}`"))
+        } else {
+            let example: Vec<&str> = tr.generics.iter().map(|_| "int").collect();
+            Diagnostic::error(
+                format!(
+                    "the trait `{name}` takes {} type argument{}, but {} {} given",
+                    tr.generics.len(),
+                    crate::interp::plural(tr.generics.len()),
+                    given,
+                    crate::interp::was_were(given)
+                ),
+                span,
+            )
+            .label(format!("declared as `trait {name}<{}>`", tr.generics.join(", ")))
+            .help(format!("for example `{name}<{}>`", example.join(", ")))
+        };
+        self.err(d);
+    }
+
     fn check_bounds(&mut self, f: &FnDecl) {
-        for (_, b, sp) in &f.bounds {
+        for (_, b, sp, args) in &f.bounds {
+            for a in args {
+                self.check_type(a, &f.generics);
+            }
+            if let Some(TypeInfo::Trait(t)) = self.types.get(b).cloned() {
+                self.check_trait_args(&t, args.len(), *sp);
+            }
             match self.types.get(b) {
                 Some(TypeInfo::Trait(_)) => {}
                 Some(_) => self.err(
@@ -618,6 +698,9 @@ impl Checker {
                         }
                     }
                     self.err(d);
+                }
+                if let (Some(TypeInfo::Trait(tr)), false) = (self.types.get(n).cloned(), args.is_empty()) {
+                    self.check_trait_args(&tr, args.len(), *span);
                 }
                 for a in args {
                     self.check_type(a, generics);

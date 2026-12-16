@@ -371,6 +371,143 @@ types. Sorrel programs are self-contained, so there's no such rule. To add
 methods to a built-in type you do need a trait, though: `impl int { ... }`
 on its own isn't allowed, so it's always clear where a method came from.
 
+## Traits with type parameters
+
+Sometimes a trait describes something that works with *some* type, but
+the type differs from one implementation to the next. A trait for
+collections is the classic example: a stack of numbers holds `int`s, a
+guest list holds `str`s, and both can say how many items they have and
+give one back. Give the trait a type parameter, just like a generic
+struct:
+
+```sorrel
+trait Collection<T> {
+    fn get(self, i: int) -> Option<T>
+    fn size(self) -> int
+
+    fn last(self) -> Option<T> {
+        self.get(self.size() - 1)
+    }
+}
+
+struct Scores {
+    points: List<int>
+}
+
+impl Collection<int> for Scores {
+    fn get(self, i: int) -> Option<int> {
+        self.points.get(i)
+    }
+
+    fn size(self) -> int {
+        self.points.len()
+    }
+}
+
+struct Guests {
+    names: List<str>
+}
+
+impl Collection<str> for Guests {
+    fn get(self, i: int) -> Option<str> {
+        self.names.get(i)
+    }
+
+    fn size(self) -> int {
+        self.names.len()
+    }
+}
+
+fn total(c: Collection<int>) -> int {
+    var sum = 0
+    for i in 0..c.size() {
+        sum += c.get(i).unwrap_or(0)
+    }
+    sum
+}
+
+let s = Scores { points: [7, 3, 10] }
+let g = Guests { names: ["Ada", "Grace"] }
+print(total(s), s.last())
+print(g.last().unwrap_or("nobody"))
+```
+
+```output
+20 Some(10)
+Grace
+```
+
+`impl Collection<int> for Scores` says which type `T` is for scores, and
+inside that `impl` every `T` becomes `int`. The default method `last`
+works for both, giving an `Option<int>` for scores and an `Option<str>`
+for guests.
+
+`Collection<int>` is a type of its own, so `total` accepts scores but not
+guests. Pass the wrong one and the message says exactly what's different:
+
+```sorrel,error
+trait Collection<T> {
+    fn get(self, i: int) -> Option<T>
+}
+
+struct Guests {
+    names: List<str>
+}
+
+impl Collection<str> for Guests {
+    fn get(self, i: int) -> Option<str> {
+        self.names.get(i)
+    }
+}
+
+fn first_number(c: Collection<int>) -> int {
+    c.get(0).unwrap_or(0)
+}
+
+print(first_number(Guests { names: ["Ada"] }))
+```
+
+```output
+error: `first_number` expects `c` to be `Collection<int>`, but this is `Guests`
+  --> main.sor:19:20
+   |
+19 | print(first_number(Guests { names: ["Ada"] }))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^ this is `Guests`
+   |
+   = note: the signature is `fn first_number(c: Collection<int>) -> int`
+   = help: `Guests` implements `Collection<str>`, not `Collection<int>`
+
+found 1 problem; nothing was run
+```
+
+A generic type can implement a generic trait for every type it might
+hold, with `impl<T>`:
+
+```sorrel
+trait Collection<T> {
+    fn get(self, i: int) -> Option<T>
+}
+
+struct Shelf<T> {
+    items: List<T>
+}
+
+impl<T> Collection<T> for Shelf<T> {
+    fn get(self, i: int) -> Option<T> {
+        self.items.get(i)
+    }
+}
+
+let books = Shelf { items: ["Dune", "Emma"] }
+print(books.get(1))
+```
+
+```output
+Some("Emma")
+```
+
+Bounds can name a generic trait too: `fn biggest<C: Collection<int>>(c: C)`.
+
 ## What you don't need to write
 
 In Rust, many everyday abilities are traits that you opt into, usually
@@ -410,6 +547,9 @@ value prints, give it a `to_str` method (Chapter 5).
 - A trait can be used as a type, so `List<Shape>` holds any mix of shapes.
 - `<T: Trait>` requires a type parameter to implement a trait while
   keeping the exact type.
+- `trait Name<T>` takes a type parameter; `impl Name<int> for Type` says
+  what it is for that type, and `Name<int>` can be used as a type or a
+  bound.
 - Traits can be implemented for your structs and enums and for `int`,
   `float`, `str` and `bool`.
 - Printing, copying, `==` and using values as map keys need no setup.

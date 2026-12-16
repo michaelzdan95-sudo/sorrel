@@ -41,7 +41,9 @@ pub enum Ty {
     Never,
     /// Any value whose type implements all these traits (sorted): a trait
     /// used as a type, or a type parameter with bounds like `<T: Shape>`.
-    Dyn(Vec<Rc<str>>),
+    /// The second list holds the traits' type arguments, one after another
+    /// in the same order (`int` in `Container<int>`); see `dyn_args`.
+    Dyn(Vec<Rc<str>>, Vec<Ty>),
 }
 
 fn opt(t: Ty) -> Ty {
@@ -152,6 +154,8 @@ pub struct TypeChecker {
     traits: HashMap<String, Rc<TraitDecl>>,
     /// The traits each type implements.
     impls: HashMap<String, HashSet<String>>,
+    /// The trait's type arguments in each `impl Trait<..> for Type`.
+    impl_args: HashMap<(String, String), Vec<TypeExpr>>,
     consts: HashMap<String, Ty>,
     /// Inferred return types of functions without `-> T`, by qualified name.
     inferred: HashMap<String, Ty>,
@@ -203,6 +207,7 @@ pub fn check_types(
         methods: HashMap::new(),
         traits: HashMap::new(),
         impls: HashMap::new(),
+        impl_args: HashMap::new(),
         consts: HashMap::new(),
         inferred: HashMap::new(),
         inferring: HashSet::new(),
@@ -303,6 +308,7 @@ impl TypeChecker {
                                 }
                             }
                             self.impls.entry(i.type_name.clone()).or_default().insert(t.clone());
+                            self.impl_args.insert((i.type_name.clone(), t.clone()), i.trait_args.clone());
                         }
                     }
                 }
@@ -326,18 +332,70 @@ impl TypeChecker {
         }
     }
 
-    /// Can a value of type `t` be used where all of `traits` are needed?
-    fn satisfies(&self, t: &Ty, traits: &[Rc<str>]) -> bool {
+    /// Can a value of type `t` be used where all of `traits` (with their
+    /// type arguments `args`, as in `Ty::Dyn`) are needed?
+    fn satisfies(&mut self, t: &Ty, traits: &[Rc<str>], args: &[Ty]) -> bool {
         match self.resolve(t) {
-            Ty::Adt(n, _) => traits.iter().all(|tr| self.implements(&n, tr)),
-            Ty::Int | Ty::Float | Ty::Str | Ty::Bool => {
-                let n = Self::prim_name(&self.resolve(t)).unwrap_or_default();
-                traits.iter().all(|tr| self.implements(n, tr))
+            Ty::Adt(n, targs) => traits.iter().all(|tr| self.impl_fits(&n, &targs, tr, &self.dyn_args(traits, args, tr))),
+            p @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool) => {
+                let n = Self::prim_name(&p).unwrap_or_default();
+                traits.iter().all(|tr| self.impl_fits(n, &[], tr, &self.dyn_args(traits, args, tr)))
             }
-            Ty::Dyn(have) => traits.iter().all(|tr| have.contains(tr)),
+            Ty::Dyn(have, hargs) => traits.iter().all(|tr| {
+                have.contains(tr) && {
+                    let (want, got) = (self.dyn_args(traits, args, tr), self.dyn_args(&have, &hargs, tr));
+                    want.iter().zip(&got).all(|(w, g)| self.unify_in(w, g, false))
+                }
+            }),
             Ty::Var(_) | Ty::Any | Ty::Never => true,
             _ => false,
         }
+    }
+
+    /// The type arguments that `tr` has in a `Ty::Dyn(traits, args)`.
+    fn dyn_args(&self, traits: &[Rc<str>], args: &[Ty], tr: &str) -> Vec<Ty> {
+        let mut at = 0;
+        for t in traits {
+            let n = self.traits.get(&**t).map_or(0, |d| d.generics.len());
+            if &**t == tr {
+                return (0..n).map(|i| args.get(at + i).cloned().unwrap_or(Ty::Any)).collect();
+            }
+            at += n;
+        }
+        Vec::new()
+    }
+
+    /// A trait type, with each trait's type arguments (missing ones are `Any`).
+    fn make_dyn(&self, mut traits: Vec<(Rc<str>, Vec<Ty>)>) -> Ty {
+        traits.sort_by(|a, b| a.0.cmp(&b.0));
+        traits.dedup_by(|a, b| a.0 == b.0);
+        let mut args = Vec::new();
+        for (t, a) in &traits {
+            let n = self.traits.get(&**t).map_or(0, |d| d.generics.len());
+            args.extend((0..n).map(|i| a.get(i).cloned().unwrap_or(Ty::Any)));
+        }
+        Ty::Dyn(traits.into_iter().map(|(t, _)| t).collect(), args)
+    }
+
+    /// Does `type_name` (with type arguments `targs`) implement `tr` with
+    /// the type arguments `want`? `impl Container<int> for Stack` fits
+    /// `Container<int>` but not `Container<str>`.
+    fn impl_fits(&mut self, type_name: &str, targs: &[Ty], tr: &str, want: &[Ty]) -> bool {
+        if !self.implements(type_name, tr) {
+            return false;
+        }
+        let have = self.impl_trait_args(type_name, targs, tr);
+        want.iter().zip(&have).all(|(w, h)| self.unify_in(w, h, false))
+    }
+
+    /// The type arguments `type_name` gives `tr` in its `impl`.
+    fn impl_trait_args(&mut self, type_name: &str, targs: &[Ty], tr: &str) -> Vec<Ty> {
+        let Some(written) = self.impl_args.get(&(type_name.to_string(), tr.to_string())).cloned() else {
+            return Vec::new();
+        };
+        let mut gen = HashMap::new();
+        self.owner_generics(type_name, targs, &mut gen);
+        written.iter().map(|t| self.lower(t, &gen)).collect()
     }
 
     /// The type of a runtime value (for REPL variables).
@@ -405,6 +463,7 @@ impl TypeChecker {
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.zonk(t)).collect()),
             Ty::Adt(n, args) => Ty::Adt(n, args.iter().map(|t| self.zonk(t)).collect()),
             Ty::Fn(ps, r) => Ty::Fn(ps.iter().map(|t| self.zonk(t)).collect(), Box::new(self.zonk(&r))),
+            Ty::Dyn(ts, args) => Ty::Dyn(ts, args.iter().map(|t| self.zonk(t)).collect()),
             t => t,
         }
     }
@@ -419,6 +478,7 @@ impl TypeChecker {
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.generalize(t)).collect()),
             Ty::Adt(n, args) => Ty::Adt(n, args.iter().map(|t| self.generalize(t)).collect()),
             Ty::Fn(ps, r) => Ty::Fn(ps.iter().map(|t| self.generalize(t)).collect(), Box::new(self.generalize(&r))),
+            Ty::Dyn(ts, args) => Ty::Dyn(ts, args.iter().map(|t| self.generalize(t)).collect()),
             t => t,
         }
     }
@@ -428,7 +488,7 @@ impl TypeChecker {
             Ty::Var(w) => v == w,
             Ty::List(e) => self.occurs(v, &e),
             Ty::Map(k, x) => self.occurs(v, &k) || self.occurs(v, &x),
-            Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(|t| self.occurs(v, t)),
+            Ty::Tuple(ts) | Ty::Adt(_, ts) | Ty::Dyn(_, ts) => ts.iter().any(|t| self.occurs(v, t)),
             Ty::Fn(ps, r) => ps.iter().any(|t| self.occurs(v, t)) || self.occurs(v, &r),
             _ => false,
         }
@@ -501,12 +561,14 @@ impl TypeChecker {
                     && p1.iter().zip(p2).all(|(x, y)| self.unify_in(x, y, false))
                     && self.unify_in(r1, r2, widen)
             }
-            (Ty::Dyn(x), Ty::Dyn(y)) => x == y || (widen && x.iter().all(|t| y.contains(t))),
-            (Ty::Dyn(x), Ty::Adt(n, _)) => widen && x.iter().all(|t| self.implements(n, t)),
-            (Ty::Dyn(x), p @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) => {
-                let n = Self::prim_name(p).unwrap_or_default();
-                widen && x.iter().all(|t| self.implements(n, t))
+            (Ty::Dyn(x, xa), Ty::Dyn(y, ya)) => {
+                if x == y {
+                    xa.len() == ya.len() && xa.iter().zip(ya).all(|(p, q)| self.unify_in(p, q, false))
+                } else {
+                    widen && self.satisfies(&b, x, xa)
+                }
             }
+            (Ty::Dyn(x, xa), Ty::Adt(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) => widen && self.satisfies(&b, x, xa),
             _ => false,
         }
     }
@@ -589,7 +651,18 @@ impl TypeChecker {
             }
             Ty::Var(_) | Ty::Any => "_".into(),
             Ty::Never => "!".into(),
-            Ty::Dyn(ts) => ts.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" + "),
+            Ty::Dyn(ts, args) => ts
+                .iter()
+                .map(|t| {
+                    let a = self.dyn_args(&ts, &args, t);
+                    if a.is_empty() {
+                        t.to_string()
+                    } else {
+                        format!("{t}<{}>", a.iter().map(|x| self.show(x)).collect::<Vec<_>>().join(", "))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" + "),
         }
     }
 
@@ -638,7 +711,7 @@ impl TypeChecker {
             || matches!((self.resolve(a), self.resolve(b)), (Ty::Adt(x, _), Ty::Adt(y, _)) if x == y)
     }
 
-    fn with_hint(&self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
+    fn with_hint(&mut self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
         match self.convert_hint(expected, found) {
             Some(h) => d.help(h),
             None => self.trait_hint(d, expected, found),
@@ -646,9 +719,22 @@ impl TypeChecker {
     }
 
     /// When a trait is expected and the value's type doesn't implement it.
-    fn trait_hint(&self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
-        let (Ty::Dyn(ts), f) = (self.resolve(expected), self.resolve(found)) else { return d };
+    fn trait_hint(&mut self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
+        let (Ty::Dyn(ts, args), f) = (self.resolve(expected), self.resolve(found)) else { return d };
         match f {
+            Ty::Adt(n, targs) if ts.iter().all(|t| self.implements(&n, t)) => {
+                // Implemented, but with other type arguments.
+                for t in &ts {
+                    let want = self.dyn_args(&ts, &args, t);
+                    if want.is_empty() {
+                        continue;
+                    }
+                    let have = self.impl_trait_args(&n, &targs, t);
+                    let (w, h) = (self.make_dyn(vec![(t.clone(), want)]), self.make_dyn(vec![(t.clone(), have)]));
+                    return d.help(format!("`{n}` implements `{}`, not `{}`", self.show(&h), self.show(&w)));
+                }
+                d
+            }
             Ty::Adt(n, _) if self.structs.contains_key(&*n) || self.enums.contains_key(&*n) => {
                 let missing: Vec<&Rc<str>> = ts.iter().filter(|t| !self.implements(&n, t)).collect();
                 match missing.first() {
@@ -700,7 +786,10 @@ impl TypeChecker {
                     "Range" => Ty::Range,
                     "List" => list(arg(self, 0)),
                     "Map" => Ty::Map(Box::new(arg(self, 0)), Box::new(arg(self, 1))),
-                    name if self.traits.contains_key(name) => Ty::Dyn(vec![name.into()]),
+                    name if self.traits.contains_key(name) => {
+                        let a: Vec<Ty> = args.iter().map(|a| self.lower(a, gen)).collect();
+                        self.make_dyn(vec![(name.into(), a)])
+                    }
                     name => {
                         let count = if let Some(s) = self.structs.get(name) {
                             s.generics.len()
@@ -740,6 +829,22 @@ impl TypeChecker {
 
     /// The generics of the type an `impl` method belongs to, mapped to the
     /// type arguments of a value of that type.
+    /// For a default method of a generic trait called on a concrete type:
+    /// the trait's type parameters, from that type's `impl`.
+    fn trait_generics_of(&mut self, decl: &Rc<FnDecl>, type_name: &str, targs: &[Ty], gen: &mut HashMap<String, Ty>) {
+        let Some(names) = self.impls.get(type_name).cloned() else { return };
+        for tr in names {
+            let Some(td) = self.traits.get(&tr).cloned() else { continue };
+            if td.generics.is_empty() || !td.methods.iter().any(|m| Rc::ptr_eq(m, decl)) {
+                continue;
+            }
+            let args = self.impl_trait_args(type_name, targs, &tr);
+            for (g, a) in td.generics.iter().zip(args) {
+                gen.insert(g.clone(), a);
+            }
+        }
+    }
+
     fn owner_generics(&mut self, owner: &str, args: &[Ty], gen: &mut HashMap<String, Ty>) {
         let names = match (self.structs.get(owner), self.enums.get(owner)) {
             (Some(s), _) => s.generics.clone(),
@@ -764,7 +869,7 @@ impl TypeChecker {
     /// The `self` type inside methods of `owner`.
     fn self_type(&self, owner: &str) -> Ty {
         if self.traits.contains_key(owner) {
-            return Ty::Dyn(vec![owner.into()]);
+            return self.make_dyn(vec![(owner.into(), Vec::new())]);
         }
         match owner {
             "int" => return Ty::Int,
@@ -815,16 +920,16 @@ impl TypeChecker {
     fn check_fn(&mut self, decl: &Rc<FnDecl>, owner: Option<&str>) -> Ty {
         let mut gen = Self::any_generics(&decl.generics);
         for g in &decl.generics {
-            let mut bs: Vec<Rc<str>> = decl
+            let bs: Vec<(Rc<str>, Vec<TypeExpr>)> = decl
                 .bounds
                 .iter()
-                .filter(|(n, b, _)| n == g && self.traits.contains_key(b))
-                .map(|(_, b, _)| b.as_str().into())
+                .filter(|(n, b, _, _)| n == g && self.traits.contains_key(b))
+                .map(|(_, b, _, a)| (b.as_str().into(), a.clone()))
                 .collect();
             if !bs.is_empty() {
-                bs.sort();
-                bs.dedup();
-                gen.insert(g.clone(), Ty::Dyn(bs));
+                let lowered = bs.iter().map(|(b, a)| (b.clone(), a.iter().map(|t| self.lower(t, &gen)).collect())).collect();
+                let d = self.make_dyn(lowered);
+                gen.insert(g.clone(), d);
             }
         }
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
@@ -1364,7 +1469,7 @@ impl TypeChecker {
     /// Does this type mention a trait type anywhere (`List<Map<str, Shape>>`)?
     fn has_dyn(&self, t: &Ty) -> bool {
         match self.resolve(t) {
-            Ty::Dyn(_) => true,
+            Ty::Dyn(..) => true,
             Ty::List(x) => self.has_dyn(&x),
             Ty::Map(k, v) => self.has_dyn(&k) || self.has_dyn(&v),
             Ty::Tuple(xs) | Ty::Adt(_, xs) => xs.iter().any(|x| self.has_dyn(x)),
@@ -2169,11 +2274,24 @@ impl TypeChecker {
         if decl.self_kind != SelfKind::None {
             if let Some(o) = &callee.owner {
                 match self_ty {
-                    Some(st) => {
-                        if let Ty::Adt(_, targs) = self.resolve(st) {
+                    Some(st) => match self.resolve(st) {
+                        Ty::Adt(n, targs) => {
                             self.owner_generics(o, &targs, &mut gen);
+                            self.trait_generics_of(&decl, &n, &targs, &mut gen);
                         }
-                    }
+                        Ty::Dyn(ts, dargs) => {
+                            if let Some(tr) = self.traits.get(o.as_str()).cloned() {
+                                for (g, a) in tr.generics.iter().zip(self.dyn_args(&ts, &dargs, o)) {
+                                    gen.insert(g.clone(), a);
+                                }
+                            }
+                        }
+                        p => {
+                            if let Some(n) = Self::prim_name(&p) {
+                                self.trait_generics_of(&decl, n, &[], &mut gen);
+                            }
+                        }
+                    },
                     None => {
                         let st = self.fresh_self(o, &mut gen);
                         params.push(("self".into(), st));
@@ -2230,20 +2348,32 @@ impl TypeChecker {
                 self.err(d);
             }
         }
-        for (g, b, _) in &decl.bounds {
+        for (g, b, _, bargs) in &decl.bounds {
             let Some(t) = gen.get(g).cloned() else { continue };
-            if !self.traits.contains_key(b) || self.satisfies(&t, &[b.as_str().into()]) {
+            if !self.traits.contains_key(b) {
+                continue;
+            }
+            let want: Vec<Ty> = bargs.iter().map(|a| self.lower(a, &gen)).collect();
+            let traits: Vec<Rc<str>> = vec![b.as_str().into()];
+            if self.satisfies(&t, &traits, &want) {
                 continue;
             }
             let ts = self.show(&t);
+            let wanted = self.make_dyn(vec![(b.as_str().into(), want.clone())]);
+            let bs = self.show(&wanted);
             let help = match self.resolve(&t) {
+                Ty::Adt(n, targs) if self.implements(&n, b) => {
+                    let have = self.impl_trait_args(&n, &targs, b);
+                    let have = self.make_dyn(vec![(b.as_str().into(), have)]);
+                    format!("`{n}` implements `{}`, not `{bs}`", self.show(&have))
+                }
                 Ty::Adt(n, _) if self.structs.contains_key(&*n) || self.enums.contains_key(&*n) => {
-                    format!("add `impl {b} for {n} {{ ... }}` with the trait's methods")
+                    format!("add `impl {bs} for {n} {{ ... }}` with the trait's methods")
                 }
                 _ => "only your own structs and enums can implement traits".to_string(),
             };
             self.err(
-                Diagnostic::error(format!("`{qual}` needs `{g}` to implement `{b}`, but `{ts}` doesn't"), span)
+                Diagnostic::error(format!("`{qual}` needs `{g}` to implement `{bs}`, but `{ts}` doesn't"), span)
                     .note(format!("the signature is `{}`", decl.signature()))
                     .help(help),
             );
@@ -2417,7 +2547,7 @@ impl TypeChecker {
             Ty::Adt(n, targs) if !matches!(&**n, "Option" | "Result") => {
                 return self.user_method(n, targs, &rt, name, args, span, name_span);
             }
-            Ty::Dyn(ts) => return self.dyn_method(ts, &rt, name, args, span, name_span),
+            Ty::Dyn(ts, _) => return self.dyn_method(ts, &rt, name, args, span, name_span),
             Ty::Var(_) | Ty::Any | Ty::Never => {
                 for a in args {
                     self.expr(a, Use::Yes);
@@ -3097,7 +3227,7 @@ impl TypeChecker {
                 Ty::Any
             }
             Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
-            Ty::Dyn(_) => {
+            Ty::Dyn(..) => {
                 let shown = self.show(&t);
                 self.err(
                     Diagnostic::error(

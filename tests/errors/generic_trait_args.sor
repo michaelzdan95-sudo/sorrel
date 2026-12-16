@@ -1,0 +1,16 @@
+// expect: the trait `Container` takes 1 type argument, but 0 were given
+// expect: like `impl Container<int> for B`
+// expect: the trait `Container` takes 1 type argument, but 2 were given
+// expect: for `Container<int>`, the trait says `fn get(self) -> int`
+trait Container<T> {
+    fn get(self) -> T
+}
+struct A { x: int }
+impl Container<int> for A {
+    fn get(self) -> str { "a" }
+}
+struct B { x: int }
+impl Container for B {
+    fn get(self) -> int { 1 }
+}
+fn f(c: Container<int, str>) {}

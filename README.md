@@ -485,7 +485,7 @@ on a shared machine vary by around 10% from run to run.
 
 1. A language server for editor support (`sorrel fmt` and `sorrel check` are the start).
 2. Faster function calls (where Sorrel is slowest next to Python), then native code.
-3. Private helpers in modules, and traits with type parameters.
+3. Shared values and parallel code, then a standard library for files, web requests, dates and regular expressions.
 
 ## License
 
