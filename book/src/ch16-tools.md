@@ -10,6 +10,8 @@ set up. This chapter goes through what each command does.
 | `sorrel check file.sor` | look for mistakes without running |
 | `sorrel test file.sor [name]` | run the `#[test]` functions |
 | `sorrel debug file.sor` | run one line at a time and look at variables |
+| `sorrel new name` | make a project folder |
+| `sorrel add name --git url` | add a package to the project |
 | `sorrel fmt files...` | lay out code in the standard style |
 | `sorrel` | start the REPL |
 | `sorrel help` | list the commands |
@@ -198,6 +200,53 @@ Pressing Enter on an empty line repeats the last command, so you can keep
 pressing Enter to step through. Threads started with `spawn` run without
 stopping.
 
+## Projects and packages
+
+A single `.sor` file needs no setup at all. When you want to use code that
+someone else wrote, make a *project*: a folder with a `sorrel.toml` file
+that lists the packages it uses, like `Cargo.toml` in Rust.
+
+```console
+$ sorrel new weather
+made `weather`: run it with `cd weather` then `sorrel main.sor`
+$ cd weather
+$ sorrel add colors --git https://github.com/ada/colors --tag v1.0
+fetching package `colors` from https://github.com/ada/colors
+added `colors`; use it with `use colors`
+```
+
+`sorrel add` writes the package into `sorrel.toml`:
+
+```toml
+[package]
+name = "weather"
+version = "0.1.0"
+
+[dependencies]
+colors = { git = "https://github.com/ada/colors", tag = "v1.0" }
+```
+
+Now `use colors` loads the package's main file, `lib.sor`, and
+`use colors::palette` loads its `palette.sor`. Only the items the package
+marks `pub` can be used, as with any module (Chapter 12).
+
+- **Where packages come from.** Any git repository works, on GitHub or
+  anywhere else: there's no central registry. Pick a version with `--tag`,
+  `--branch` or `--rev` (a commit), or leave it out for the newest code.
+  `--path ../folder` uses a folder on your computer instead, handy while
+  you're writing a package yourself.
+- **The same code for everyone.** Packages are downloaded into `.sorrel/`
+  the first time they're needed, and `sorrel.lock` records the exact commit
+  of each. Commit `sorrel.lock` with your code, so whoever runs your project
+  gets exactly what you tested. `sorrel update` moves packages to their
+  newest version (within their tag or branch) and updates the lock file.
+- **Removing a package:** `sorrel remove colors`.
+
+Making a package is the same as making a module: put the code others should
+use in `lib.sor`, mark what they may use with `pub`, and push the folder to a
+git repository. Packages can't depend on other packages yet; a project lists
+every package it uses itself.
+
 ## Editor support
 
 The Sorrel source comes with an extension for Visual Studio Code, in
@@ -283,6 +332,9 @@ $ NO_COLOR=1 sorrel check report.sor
   without changing anything.
 - `sorrel debug` runs a program one line at a time; `p` shows variables and
   `b` sets breakpoints.
+- A project's `sorrel.toml` lists its packages: `sorrel add` adds one from
+  git, and `use name` loads it. `sorrel.lock` keeps everyone on the same
+  version.
 - The VS Code extension in `editors/vscode` shows mistakes as you type.
 - `sorrel` alone starts the REPL; `:help` lists its commands.
 - The playground runs Sorrel in a browser, on any device.

@@ -89,6 +89,8 @@ cargo build --release
 ./target/release/sorrel fmt my_program.sor     # tidy the layout (4-space indents, spacing)
 ./target/release/sorrel test my_program.sor    # run its #[test] functions
 ./target/release/sorrel debug my_program.sor   # step through it line by line
+./target/release/sorrel new weather            # a project that can use packages
+./target/release/sorrel add colors --git https://github.com/ada/colors   # then `use colors`
 ./target/release/sorrel                       # interactive REPL
 cargo test                                  # run Sorrel's own test suite
 ```
@@ -452,6 +454,7 @@ They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-
 | `src/value.rs`    | Runtime values (copy-on-write) |
 | `src/fmt.rs`      | `sorrel fmt`: lays out code, keeping your line breaks and comments |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
+| `src/packages.rs` | `sorrel.toml`, `sorrel.lock`, and `sorrel new`/`add`/`remove`/`update` |
 | `src/debug.rs`    | `sorrel debug`: stepping, breakpoints and showing variables |
 | `src/stdlib.rs`   | The `fs::`, `time::` and `http::` modules |
 | `src/regex.rs`    | Regular expressions, matched in linear time |

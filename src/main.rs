@@ -29,6 +29,11 @@ usage:
                           run one line at a time and look at variables (`h` lists commands)
   sorrel fmt <files...>     lay out code in the standard style (`--check`: only report;
                           `--stdin`: format standard input and print it)
+  sorrel new <name>         make a project folder with sorrel.toml and main.sor
+  sorrel add <name> --git <url> [--tag T]   (or --path <folder>)
+                          add a package; then `use name` in your code
+  sorrel remove <name>      remove a package
+  sorrel update [name]      fetch the newest version of git packages
   sorrel repl               start an interactive session (also: just `sorrel`)
   sorrel help               show this message
 
@@ -54,6 +59,22 @@ fn real_main() -> i32 {
         None | Some("repl") => repl(),
         Some("run" | "check" | "test") if args.get(1).is_some_and(|p| old_extension(p)) => old_file_hint(&args[1]),
         Some("check") if args[1..].iter().any(|a| a == "--json" || a == "--stdin") => check_for_editor(&args[1..]),
+        Some("new") => match args.get(1) {
+            Some(name) => done(sorrel::packages::new_project(name)),
+            None => {
+                eprintln!("usage: sorrel new <name>");
+                2
+            }
+        },
+        Some("add") => done(sorrel::packages::add(&args[1..])),
+        Some("remove") => match args.get(1) {
+            Some(name) => done(sorrel::packages::remove(name)),
+            None => {
+                eprintln!("usage: sorrel remove <package>");
+                2
+            }
+        },
+        Some("update") => done(sorrel::packages::update(args.get(1).map(String::as_str))),
         Some("debug") => match args.get(1) {
             Some(path) if old_extension(path) => old_file_hint(path),
             Some(path) => run_file(path, &args[2..], sorrel::Mode::Debug),
@@ -104,6 +125,20 @@ fn real_main() -> i32 {
 /// Sorrel source files end in `.sor`.
 fn is_sorrel_file(path: &str) -> bool {
     path.ends_with(".sor")
+}
+
+/// Print what a package command did, or its error.
+fn done(r: Result<String, String>) -> i32 {
+    match r {
+        Ok(msg) => {
+            println!("{msg}");
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+    }
 }
 
 fn use_color() -> bool {

@@ -53,6 +53,7 @@ pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block
     let main_len = src.text.len();
     let mut loader = Loader {
         root,
+        packages: None,
         src,
         seen,
         defined: HashMap::new(),
@@ -61,7 +62,11 @@ pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block
         rules: Vec::new(),
         diags: Vec::new(),
     };
-    loader.uses(&prog, (0, main_len));
+    if let Some(root) = root {
+        loader.uses(&prog, (0, main_len), root);
+    } else {
+        loader.uses(&prog, (0, main_len), Path::new("."));
+    }
     if !loader.diags.is_empty() {
         return Err(loader.diags);
     }
@@ -72,6 +77,9 @@ pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block
 
 struct Loader<'a> {
     root: Option<&'a Path>,
+    /// The project's packages (from `sorrel.toml`), worked out the first
+    /// time a `use` names something that isn't a file.
+    packages: Option<Result<std::collections::BTreeMap<String, PathBuf>, String>>,
     src: &'a mut Source,
     seen: HashSet<PathBuf>,
     /// What each loaded file defines, by canonical path.
@@ -85,7 +93,7 @@ struct Loader<'a> {
 
 impl Loader<'_> {
     /// Load the modules a file uses. `file` is that file's offset range.
-    fn uses(&mut self, block: &Block, file: (usize, usize)) {
+    fn uses(&mut self, block: &Block, file: (usize, usize), root: &Path) {
         let wholesale: HashSet<&[String]> = block
             .stmts
             .iter()
@@ -97,7 +105,7 @@ impl Loader<'_> {
         let mut rules: Vec<ImportRule> = Vec::new();
         for s in &block.stmts {
             let Stmt::Use { path, items, span } = s else { continue };
-            let Some(key) = self.load_one(path, *span) else { continue };
+            let Some(key) = self.load_one(path, *span, root) else { continue };
             let (Some(items), false) = (items, wholesale.contains(path.as_slice())) else { continue };
             let defined = self.defined.get(&key).cloned().unwrap_or_default();
             let module = path.join("::");
@@ -128,8 +136,8 @@ impl Loader<'_> {
 
     /// Load one module, unless it's already loaded. Returns its canonical
     /// path, or `None` if it couldn't be found.
-    fn load_one(&mut self, path: &[String], span: Span) -> Option<PathBuf> {
-        let Some(root) = self.root else {
+    fn load_one(&mut self, path: &[String], span: Span, root: &Path) -> Option<PathBuf> {
+        if self.root.is_none() {
             self.diags
                 .push(Diagnostic::error("modules aren't available here", span).label("can't load other files").help(
                 "the playground runs one file; put everything in it, or run `sorrel` on your computer to use modules",
@@ -137,10 +145,26 @@ impl Loader<'_> {
             return None;
         };
         let rel: PathBuf = path.iter().collect();
-        let Some(file) = find(root, &rel) else {
-            self.diags.push(missing(root, path, span));
-            return None;
+        // A file next to this one, or else a package from `sorrel.toml`.
+        let (file, root, shown_root) = match find(root, &rel) {
+            Some(f) => (f, root.to_path_buf(), String::new()),
+            None => match self.package(path, span) {
+                Ok(Some((f, dir))) => (f, dir, format!("{}/", path[0])),
+                Ok(None) => {
+                    let packages: Vec<String> = match &self.packages {
+                        Some(Ok(p)) => p.keys().cloned().collect(),
+                        _ => Vec::new(),
+                    };
+                    self.diags.push(missing(root, path, span, &packages));
+                    return None;
+                }
+                Err(d) => {
+                    self.diags.push(d);
+                    return None;
+                }
+            },
         };
+        let root = root.as_path();
         let key = file.canonicalize().unwrap_or_else(|_| file.clone());
         if !self.seen.insert(key.clone()) {
             return Some(key);
@@ -152,7 +176,7 @@ impl Loader<'_> {
                 return None;
             }
         };
-        let name = slashes(file.strip_prefix(root).unwrap_or(&file));
+        let name = shown_root + &slashes(file.strip_prefix(root).unwrap_or(&file));
         let base = self.src.add_file(name.clone(), text.clone());
         let (block, public) = match crate::parser::parse_module(&text, base) {
             Ok(b) => b,
@@ -185,7 +209,7 @@ impl Loader<'_> {
         self.defined.insert(key.clone(), defined);
         // A module's own `use`s are loaded first, so its definitions come
         // after the ones it depends on.
-        self.uses(&block, (base, base + text.len()));
+        self.uses(&block, (base, base + text.len()), root);
         for s in block.stmts {
             match s {
                 Stmt::Fn(ref f) if f.name == "main" => {} // only the file you run has a `main`
@@ -203,6 +227,53 @@ impl Loader<'_> {
             }
         }
         Some(key)
+    }
+}
+
+impl Loader<'_> {
+    /// The file `use path` means if `path[0]` is one of the project's
+    /// packages, with the package's folder. `Ok(None)`: not a package.
+    fn package(&mut self, path: &[String], span: Span) -> Result<Option<(PathBuf, PathBuf)>, Diagnostic> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, span);
+            Ok(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if FILES.with(|f| f.borrow().is_some()) {
+                return Ok(None);
+            }
+            let root = self.root.unwrap_or(Path::new("."));
+            let packages = self.packages.get_or_insert_with(|| match crate::packages::find_project(root) {
+                Some(project) => crate::packages::resolve(&project),
+                None => Ok(Default::default()),
+            });
+            let packages = match packages {
+                Ok(p) => p,
+                Err(e) => {
+                    return Err(Diagnostic::error(format!("can't load packages: {e}"), span)
+                        .label(format!("`{}` might be a package", path[0])))
+                }
+            };
+            let Some(dir) = packages.get(&path[0]) else { return Ok(None) };
+            let file = crate::packages::package_file(dir, &path[1..]);
+            if is_file(&file) {
+                return Ok(Some((file, dir.clone())));
+            }
+            let shown = slashes(file.strip_prefix(dir).unwrap_or(&file));
+            let d = Diagnostic::error(format!("package `{}` has no `{shown}`", path[0]), span)
+                .label(format!("looked in {}", dir.display()));
+            Err(if path.len() == 1 {
+                d.help("a package's main file is `lib.sor`; `use name::file` loads another of its files")
+            } else {
+                let names = sorrel_files(&dir.join(path[1..path.len() - 1].iter().collect::<PathBuf>()));
+                match suggest(path.last().map_or("", |s| s.as_str()), names.iter().map(String::as_str)) {
+                    Some(s) => d.help(format!("did you mean `use {}::{s}`?", path[..path.len() - 1].join("::"))),
+                    None => d,
+                }
+            })
+        }
     }
 }
 
@@ -330,7 +401,7 @@ fn slashes(p: &Path) -> String {
     p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
-fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
+fn missing(root: &Path, path: &[String], span: Span, packages: &[String]) -> Diagnostic {
     let rel: PathBuf = path.iter().collect();
     let shown = slashes(&rel.with_extension(EXT));
     let mut d = Diagnostic::error(format!("can't find module `{}`", path.join("::")), span)
@@ -353,6 +424,12 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
             ));
         }
     }
+    // A package with a similar name.
+    if let Some(s) = suggest(&path[0], packages.iter().map(String::as_str)) {
+        let mut fixed = path.to_vec();
+        fixed[0] = s;
+        return d.help(format!("did you mean `use {}`? (a package in sorrel.toml)", fixed.join("::")));
+    }
     // A similar file name in the same folder.
     let dir = root.join(&rel).parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
     let names = sorrel_files(&dir);
@@ -363,6 +440,9 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
         d = d.help(format!("did you mean `use {}`?", fixed.join("::")));
     } else {
         d = d.help(format!("module paths start from the folder of the file you ran; create `{shown}` there"));
+        if path.len() == 1 {
+            d = d.note(format!("if `{last}` is a package, add it with `sorrel add {last} --git <address>`"));
+        }
     }
     d
 }

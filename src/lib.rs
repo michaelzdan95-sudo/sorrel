@@ -20,6 +20,8 @@ pub mod json;
 pub mod lexer;
 pub mod modules;
 pub mod output;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod packages;
 pub mod parallel;
 pub mod parser;
 pub mod regex;
