@@ -45,8 +45,9 @@ can move quickly through the early chapters; if you know Rust,
 ## How to use this book
 
 The chapters build on each other, so the first time through, read them in
-order. Two chapters are projects that pull the ideas together: a grade
-report in Chapter 2 and a command-line to-do list in Chapter 15.
+order. Three chapters are projects that pull the ideas together: a grade
+report in Chapter 2, a command-line to-do list in Chapter 15, and a text
+adventure game in Chapter 16.
 
 Every example in this book is run as part of Sorrel's test suite, and the
 output shown under it is what it really prints. When an example is meant to

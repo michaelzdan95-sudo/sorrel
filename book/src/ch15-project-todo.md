@@ -479,4 +479,5 @@ learned:
   **tests** next to the code they check.
 - `args()`, `read_file` and `write_file` to talk to the outside world.
 
-The last chapter covers the tools that come with Sorrel.
+The next chapter builds a game, and the last one covers the tools that come
+with Sorrel.

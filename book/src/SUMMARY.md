@@ -17,7 +17,8 @@
 - [Doing Several Things at Once](ch13-parallel.md)
 - [Files, Dates, the Web and Patterns](ch14-stdlib.md)
 - [A Complete Program: A To-Do List](ch15-project-todo.md)
-- [Tools](ch16-tools.md)
+- [A Second Project: A Text Adventure](ch16-project-adventure.md)
+- [Tools](ch17-tools.md)
 
 ---
 
