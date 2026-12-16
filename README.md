@@ -67,8 +67,9 @@ fn main() -> Result<(), str> {
 }
 ```
 
-The trade-off is speed: Tarn is interpreted, so it's for scripts, tools,
-prototypes and learning. The book's [Rust appendix](book/src/appendix-c-rust.md)
+The trade-off is speed: Tarn is interpreted. It runs about as fast as
+Python (see [Speed](#speed)) but many times slower than compiled Rust, so
+it's for scripts, tools, prototypes and learning. The book's [Rust appendix](book/src/appendix-c-rust.md)
 puts the same code side by side in both languages.
 
 ## Quick start
@@ -436,7 +437,10 @@ They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-
 | `src/modules.rs`  | Finds and loads the files that `use` names |
 | `src/check.rs`    | Checks names, mutability, `match` coverage and argument counts before the program runs |
 | `src/types.rs`    | Type checking with inference, also before the program runs |
-| `src/interp.rs`   | Tree-walking interpreter |
+| `src/resolve.rs`  | Gives every variable a numbered slot, so running code never looks names up |
+| `src/compile.rs`  | Turns each function into a tree of Rust closures the first time it runs |
+| `src/interp.rs`   | Runs the program: calls, methods, patterns, and anything `compile.rs` leaves to it |
+| `src/small_alloc.rs` | A cache of freed small memory blocks, so making values is cheap |
 | `src/builtins.rs` | Built-in functions and methods |
 | `src/value.rs`    | Runtime values (copy-on-write) |
 | `src/fmt.rs`      | `tarn fmt`: lays out code, keeping your line breaks and comments |
@@ -449,10 +453,36 @@ To add a test for an error message, drop a file in `tests/errors/` with
 `// expect: <text>` lines naming what the error output must contain. Programs
 in `tests/ok/` must pass every check and run without errors.
 
+## Speed
+
+`bench/` has six small programs, each written in both Tarn and Python, and
+a script that checks both print the same thing and times them:
+
+```sh
+cargo build --release
+bench/run.sh
+```
+
+On the machine Tarn is developed on (best of 10 runs, Python 3.13):
+
+| Benchmark | What it does | Tarn | Python |
+| --------- | ------------ | ---- | ------ |
+| `fizz`    | FizzBuzz to a million, with a function and string interpolation | 0.30 s | 0.63 s |
+| `loop`    | Ten million passes of a `while` loop with arithmetic | 0.54 s | 0.90 s |
+| `lists`   | Builds, sorts, filters and maps a list of a million numbers | 0.23 s | 0.42 s |
+| `words`   | Counts half a million strings in a map, then joins 200,000 | 0.13 s | 0.13 s |
+| `structs` | A million method calls that make small structs | 0.29 s | 0.28 s |
+| `fib`     | Recursive Fibonacci: about 1.7 million function calls | 0.09 s | 0.08 s |
+
+Tarn starts in about 3 ms, Python in about 14 ms, so for short programs
+Tarn finishes first. For long-running code, Tarn is faster at loops, lists
+and strings, and about even on function calls and small objects. Timings
+on a shared machine vary by around 10% from run to run.
+
 ## Roadmap
 
 1. A language server for editor support (`tarn fmt` and `tarn check` are the start).
-2. A faster backend (bytecode VM, then native code).
+2. Faster function calls (where Tarn is slowest next to Python), then native code.
 3. Private helpers in modules, and traits with type parameters.
 
 ## License

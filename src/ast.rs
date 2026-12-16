@@ -140,12 +140,17 @@ impl std::fmt::Debug for CodeCell {
 /// A declared type, as far as a quick check at run time needs to know.
 /// (Parameters without a type, or code the type checker can't see into,
 /// can pass any value, so typed parameters are still checked when called.)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeKind {
     Int,
     Str,
     Bool,
     Float,
+    /// A plain name like `Point`: a struct or enum of that type fits (the
+    /// name is the shared copy from `value::intern`, as in values). For
+    /// anything else, such as a trait or a type parameter, the value is
+    /// checked the slow way.
+    Named(std::rc::Rc<str>),
     /// Any other type: checked the slow way.
     Other,
     /// No type written: anything goes.
@@ -160,7 +165,7 @@ impl TypeKind {
                 "str" => TypeKind::Str,
                 "bool" => TypeKind::Bool,
                 "float" => TypeKind::Float,
-                _ => TypeKind::Other,
+                _ => TypeKind::Named(crate::value::intern(n)),
             },
             _ => TypeKind::Other,
         }

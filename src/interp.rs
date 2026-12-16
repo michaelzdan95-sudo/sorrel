@@ -1766,8 +1766,13 @@ impl Interp {
     fn call_fn(&mut self, decl: &Rc<FnDecl>, owner: Option<&Rc<str>>, frame: usize, span: Span) -> R<Value> {
         let first = frame + usize::from(decl.self_kind != SelfKind::None);
         let mut quick = self.depth < MAX_DEPTH && decl.self_kind != SelfKind::Var;
-        for i in 0..decl.params.len() {
-            quick &= fits(decl.kinds.get(i), decl.params[i].ty.as_ref(), &mut self.stack[first + i]);
+        let n = decl.params.len();
+        if let (Some(kinds), Some(args)) = (decl.kinds.get(..n), self.stack.get_mut(first..first + n)) {
+            for (k, a) in kinds.iter().zip(args) {
+                quick &= fits_quickly(Some(k), a);
+            }
+        } else {
+            quick = false;
         }
         if !quick {
             return self.call_frame(decl, owner, frame, span).map(|r| r.0);
@@ -1791,9 +1796,9 @@ impl Interp {
     }
 
     /// A function's result, checked against its declared return type.
-    #[inline]
+    #[inline(always)]
     fn check_return(&self, decl: &FnDecl, owner: Option<&Rc<str>>, mut v: Value) -> R<Value> {
-        if fits(decl.kinds.last(), decl.ret.as_ref(), &mut v) {
+        if fits_quickly(decl.kinds.last(), &mut v) {
             return Ok(v);
         }
         self.check_return_slow(decl, owner, v)
@@ -2186,7 +2191,7 @@ fn mentions_float(t: &TypeExpr) -> bool {
 
 /// Does `v` fit a parameter or return type of this kind? Converts an int
 /// for a `float`. `false` means "check it the slow way", not "it doesn't fit".
-#[inline(always)]
+#[inline]
 fn fits_quickly(kind: Option<&TypeKind>, v: &mut Value) -> bool {
     match (kind, &*v) {
         (Some(TypeKind::Int), Value::Int(_))
@@ -2194,22 +2199,12 @@ fn fits_quickly(kind: Option<&TypeKind>, v: &mut Value) -> bool {
         | (Some(TypeKind::Bool), Value::Bool(_))
         | (Some(TypeKind::Float), Value::Float(_))
         | (Some(TypeKind::Any), _) => true,
+        (Some(TypeKind::Named(n)), Value::Struct(s)) => Rc::ptr_eq(n, &s.name),
+        (Some(TypeKind::Named(n)), Value::Enum(e)) => Rc::ptr_eq(n, &e.enum_name),
         (Some(TypeKind::Float), Value::Int(n)) => {
             *v = Value::Float(*n as f64);
             true
         }
-        _ => false,
-    }
-}
-
-/// `fits_quickly`, and also a struct of exactly the type `ty` names.
-#[inline(always)]
-fn fits(kind: Option<&TypeKind>, ty: Option<&TypeExpr>, v: &mut Value) -> bool {
-    if fits_quickly(kind, v) {
-        return true;
-    }
-    match (ty, &*v) {
-        (Some(TypeExpr::Name(n, args, _)), Value::Struct(s)) => args.is_empty() && same_name(&s.name, n),
         _ => false,
     }
 }

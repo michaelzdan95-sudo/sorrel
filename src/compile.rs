@@ -24,11 +24,13 @@ type B = Box<dyn Fn(&mut Interp) -> R<bool>>;
 type Read = Box<dyn for<'a> Fn(&'a Interp) -> Option<&'a Value>>;
 
 /// A struct's field, looked for first where it was last time: a struct's
-/// fields are always in the same order.
+/// fields are always in the same order. `name` is the shared copy from
+/// `intern`, as field names in struct values are, so comparing where the
+/// two are stored is enough.
 #[inline(always)]
-fn field_at<'a>(s: &'a StructVal, name: &str, pos: &Cell<usize>) -> Option<&'a Value> {
+fn field_at<'a>(s: &'a StructVal, name: &Rc<str>, pos: &Cell<usize>) -> Option<&'a Value> {
     if let Some((n, x)) = s.fields.get(pos.get()) {
-        if same_name(n, name) {
+        if Rc::ptr_eq(n, name) {
             return Some(x);
         }
     }
@@ -238,6 +240,38 @@ fn call_quick(it: &mut Interp, t: &Rc<str>, decl: &Rc<FnDecl>, recv: Value, args
     it.call_fn(decl, Some(t), frame, span)
 }
 
+/// A compiled condition for `if` or `while`.
+enum Test {
+    /// `n < 2`
+    LocalInt {
+        slot: u32,
+        op: BinOp,
+        k: i64,
+        span: Span,
+        what: &'static str,
+    },
+    Other(B),
+}
+
+impl Test {
+    #[inline(always)]
+    fn run(&self, it: &mut Interp) -> R<bool> {
+        match self {
+            Test::LocalInt { slot, op, k, span, what } => match it.slot(*slot) {
+                Value::Int(x) => Ok(compare(*op, *x, *k)),
+                v => {
+                    let v = v.clone();
+                    match it.binary(*op, v, Value::Int(*k), *span)? {
+                        Value::Bool(b) => Ok(b),
+                        v => it.cond_error(v, *span, what),
+                    }
+                }
+            },
+            Test::Other(b) => b(it),
+        }
+    }
+}
+
 /// Built-in methods done right where they're called, when the value is a
 /// list, map or `Option` (whose methods `impl` blocks can't replace).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -308,7 +342,7 @@ impl Comp<'_> {
                 Some(Box::new(move |it| Some(it.slot(slot))))
             }
             ExprKind::Field(inner, name, _) => {
-                let (inner, name, pos) = (self.read(inner)?, name.clone(), Cell::new(0usize));
+                let (inner, name, pos) = (self.read(inner)?, intern(name), Cell::new(0usize));
                 Some(Box::new(move |it| match inner(it)? {
                     Value::Struct(s) => field_at(s, &name, &pos),
                     _ => None,
@@ -397,6 +431,25 @@ impl Comp<'_> {
                             Ok(Value::Unit)
                         })
                     }
+                    // `n += 1`
+                    (ExprKind::Local(slot, _), Some(op)) if matches!(value.kind, ExprKind::Int(_)) => {
+                        let (ExprKind::Local(slot, _), ExprKind::Int(k)) = (&target.kind, &value.kind) else {
+                            unreachable!()
+                        };
+                        let (slot, k) = (*slot, *k);
+                        Box::new(move |it| {
+                            if let Value::Int(a) = it.slot(slot) {
+                                if let Some(n) = int_op(op, *a, k) {
+                                    *it.slot_mut(slot) = n;
+                                    return Ok(Value::Unit);
+                                }
+                            }
+                            let old = it.slot(slot).clone();
+                            let n = arith(it, op, old, Value::Int(k), span)?;
+                            *it.slot_mut(slot) = n;
+                            Ok(Value::Unit)
+                        })
+                    }
                     (ExprKind::Local(slot, _), Some(op)) => {
                         let slot = *slot;
                         Box::new(move |it| {
@@ -451,6 +504,17 @@ impl Comp<'_> {
         }
     }
 
+    /// A condition for `if` or `while`, with the commonest kind checked
+    /// right there.
+    fn test(&self, e: &Expr, what: &'static str) -> Test {
+        if let ExprKind::Binary(op, l, r) = &e.kind {
+            if let (true, ExprKind::Local(slot, _), ExprKind::Int(k)) = (is_compare(*op), &l.kind, &r.kind) {
+                return Test::LocalInt { slot: *slot, op: *op, k: *k, span: e.span, what };
+            }
+        }
+        Test::Other(self.cond(e, what))
+    }
+
     fn cond(&self, e: &Expr, what: &'static str) -> B {
         let span = e.span;
         match &e.kind {
@@ -481,6 +545,14 @@ impl Comp<'_> {
                             }
                             let lv = it.slot(a).clone();
                             slow(it, lv, Value::Int(k))
+                        })
+                    }
+                    // `n % 7 == 3`
+                    (_, ExprKind::Int(k)) => {
+                        let (l, k) = (self.expr(l), *k);
+                        Box::new(move |it| match l(it)? {
+                            Value::Int(x) => Ok(compare(op, x, k)),
+                            lv => slow(it, lv, Value::Int(k)),
                         })
                     }
                     (ExprKind::Local(a, _), ExprKind::Local(b, _)) => {
@@ -622,6 +694,17 @@ impl Comp<'_> {
                             arith(it, op, lv, rv, span)
                         })
                     }
+                    // `(n + 1) * 2`
+                    (_, ExprKind::Int(k)) => {
+                        let (l, k) = (self.expr(l), *k);
+                        Box::new(move |it| match l(it)? {
+                            Value::Int(x) => match int_op(op, x, k) {
+                                Some(v) => Ok(v),
+                                None => it.binary(op, Value::Int(x), Value::Int(k), span),
+                            },
+                            lv => arith(it, op, lv, Value::Int(k), span),
+                        })
+                    }
                     _ => {
                         let reads = self.read(l).zip(self.read(r));
                         let (l, r) = (self.expr(l), self.expr(r));
@@ -713,13 +796,13 @@ impl Comp<'_> {
                 })
             }
             ExprKind::If { cond, then, els } => {
-                let (c, t) = (self.cond(cond, "if"), self.block(then));
+                let (c, t) = (self.test(cond, "if"), self.block(then));
                 match els {
                     Some(x) => {
                         let x = self.expr(x);
-                        Box::new(move |it| if c(it)? { t(it) } else { x(it) })
+                        Box::new(move |it| if c.run(it)? { t(it) } else { x(it) })
                     }
-                    None => Box::new(move |it| if c(it)? { t(it) } else { Ok(Value::Unit) }),
+                    None => Box::new(move |it| if c.run(it)? { t(it) } else { Ok(Value::Unit) }),
                 }
             }
             ExprKind::IfLet { pat, value, then, els } => {
@@ -738,9 +821,9 @@ impl Comp<'_> {
                 })
             }
             ExprKind::While { cond, body } => {
-                let (c, b) = (self.cond(cond, "while"), self.block(body));
+                let (c, b) = (self.test(cond, "while"), self.block(body));
                 Box::new(move |it| {
-                    while c(it)? {
+                    while c.run(it)? {
                         if !loop_body(it, &b)? {
                             break;
                         }
@@ -1106,7 +1189,7 @@ impl Comp<'_> {
                 let mut v = c(it)?;
                 let f = &info.decl.fields[i];
                 if let Some(t) = &f.ty {
-                    if !fits(info.kinds.get(i), Some(t), &mut v) {
+                    if !fits_quickly(info.kinds.get(i), &mut v) {
                         v = it.conform_field(v, t, &f.name, &name, *vspan)?;
                     }
                 }

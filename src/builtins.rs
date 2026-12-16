@@ -1140,8 +1140,17 @@ fn list_method(
         "join" => {
             want(name, &args, 1, span)?;
             let sep = str_arg(&args[0], "the separator", span)?;
-            let parts = l.iter().map(|x| it.display(x, span)).collect::<R<Vec<String>>>()?;
-            Ok(Value::str(&parts.join(&sep)))
+            let mut out = String::new();
+            for (i, x) in l.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(&sep);
+                }
+                match x {
+                    Value::Str(s) => out.push_str(s),
+                    _ => out.push_str(&it.display(x, span)?),
+                }
+            }
+            Ok(Value::str(&out))
         }
         "enumerate" => {
             want(name, &args, 0, span)?;

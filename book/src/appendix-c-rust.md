@@ -256,8 +256,9 @@ no `.clone()` to make the compiler happy, and no `Rc<RefCell<...>>`.
   out of habit and Tarn tells you its word for it.
 
 What you give up is in [Not in Tarn (yet)](appendix-c-rust.md#not-in-tarn-yet), below. The
-biggest item is speed: Tarn is interpreted, so it's for scripts, tools,
-prototypes and learning, not for code where every microsecond counts.
+biggest item is speed: Tarn is interpreted, about as fast as Python, so
+it's for scripts, tools, prototypes and learning, not for code where every
+microsecond counts.
 
 ## The same as Rust
 
@@ -328,9 +329,9 @@ new value, or uses a method with `var self`.
 Tarn is young, and leaves out a lot of Rust. Some of it on purpose, some
 of it not yet:
 
-- **Speed.** Tarn runs programs with an interpreter, which is many times
-  slower than compiled Rust. It's fine for scripts, tools and learning; not
-  for a game engine.
+- **Speed.** Tarn runs programs with an interpreter. It's about as fast as
+  Python, which is many times slower than compiled Rust: fine for scripts,
+  tools and learning; not for a game engine.
 - **Concurrency**: threads, `async`, channels.
 - **Sharing and memory control**: references, `Rc`, `RefCell`, `Box`,
   lifetimes, `unsafe`.

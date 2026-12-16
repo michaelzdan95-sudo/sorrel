@@ -1,0 +1,13 @@
+var xs = []
+for i in 0..1000000 {
+    xs.push((i * 7919) % 1000003)
+}
+xs.sort()
+var s = 0
+for x in xs {
+    if x % 2 == 0 {
+        s += x
+    }
+}
+let evens = xs.filter(|x| x % 3 == 0).map(|x| x / 3)
+print(s, evens.len(), xs[500000])

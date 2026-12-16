@@ -1,0 +1,15 @@
+fn fizzbuzz(n: int) -> str {
+    if n % 3 == 0 and n % 5 == 0 {
+        "FizzBuzz"
+    } else if n % 3 == 0 {
+        "Fizz"
+    } else if n % 5 == 0 {
+        "Buzz"
+    } else {
+        "{n}"
+    }
+}
+
+for i in 1..=1000000 {
+    print(fizzbuzz(i))
+}

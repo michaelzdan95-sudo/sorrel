@@ -21,8 +21,12 @@ pub mod modules;
 pub mod output;
 pub mod parser;
 pub mod resolve;
+mod small_alloc;
 pub mod types;
 pub mod value;
+
+#[global_allocator]
+static ALLOC: small_alloc::SmallCache = small_alloc::SmallCache;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;

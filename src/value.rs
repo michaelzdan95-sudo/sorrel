@@ -581,15 +581,6 @@ pub fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     }
 }
 
-#[cfg(test)]
-mod size {
-    /// Values are copied around constantly; keep them three words long.
-    #[test]
-    fn value_is_small() {
-        assert_eq!(std::mem::size_of::<super::Value>(), 24);
-    }
-}
-
 /// Write a whole number in decimal, without the general formatting machinery.
 pub fn write_int(out: &mut String, n: i64) {
     let mut buf = [0u8; 20];
@@ -606,5 +597,14 @@ pub fn write_int(out: &mut String, n: i64) {
     if n < 0 {
         out.push('-');
     }
-    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or_default());
+    out.extend(buf[i..].iter().map(|&b| char::from(b)));
+}
+
+#[cfg(test)]
+mod size {
+    /// Values are copied around constantly; keep them three words long.
+    #[test]
+    fn value_is_small() {
+        assert_eq!(std::mem::size_of::<super::Value>(), 24);
+    }
 }

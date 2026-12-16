@@ -263,9 +263,14 @@ These need a decision from whoever is steering the language:
 
 ## Implementation notes
 
-- The interpreter walks the syntax tree directly. It's simple and easy to
-  change, which matters more than speed while the language is still taking
-  shape.
+- Before running, `resolve.rs` gives every variable a numbered slot in a
+  call's frame, and `compile.rs` turns each function body into a tree of
+  Rust closures the first time it's called, with the common cases (a
+  variable plus a number, a call to a known function, a field read) picked
+  out ahead of time. Anything it doesn't handle falls back to walking the
+  syntax tree (`interp.rs`), which shares the same frames, so a new feature
+  only has to be added to the tree walker to work. Together they make Tarn
+  about as fast as Python; see the README's Speed section.
 - The checker (`src/check.rs`) is a separate pass, so it can report all
   problems at once and run without executing anything (`tarn check`).
 - `tarn fmt` works on tokens, not the syntax tree: it keeps your line

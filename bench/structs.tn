@@ -1,0 +1,25 @@
+struct Vec2 {
+    x: float,
+    y: float,
+}
+
+impl Vec2 {
+    fn add(self, o: Vec2) -> Vec2 {
+        Vec2 { x: self.x + o.x, y: self.y + o.y }
+    }
+    fn scale(self, k: float) -> Vec2 {
+        Vec2 { x: self.x * k, y: self.y * k }
+    }
+    fn len2(self) -> float {
+        self.x * self.x + self.y * self.y
+    }
+}
+
+var p = Vec2 { x: 0.0, y: 0.0 }
+let v = Vec2 { x: 0.5, y: -0.25 }
+var acc = 0.0
+for i in 0..1000000 {
+    p = p.add(v.scale(0.001))
+    acc += p.len2()
+}
+print("{acc:.3}")

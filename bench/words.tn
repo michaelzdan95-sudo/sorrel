@@ -1,0 +1,12 @@
+var counts: Map<str, int> = [:]
+let words = ["apple", "banana", "cherry", "date", "elder", "fig", "grape"]
+for i in 0..500000 {
+    let w = words[i % 7] + "{i % 100}"
+    counts[w] = counts.get(w).unwrap_or(0) + 1
+}
+var parts = []
+for i in 0..200000 {
+    parts.push("x{i}")
+}
+let joined = parts.join(",")
+print(counts.len(), counts["apple0"], joined.len())
