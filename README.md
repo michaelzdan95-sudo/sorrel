@@ -214,6 +214,12 @@ match ages.get("bob") {
     Some(a) => print("bob is {a}")
     None => print("no age for bob")
 }
+if let Some(a) = ages.get("ada") { print("ada is {a}") }
+var todo = ["write", "test"]
+while let Some(task) = todo.pop() { print("doing {task}") }
+
+// Closures can take tuples apart, like in Rust
+for line in ages.entries().map(|(name, age)| "{name}: {age}") { print(line) }
 
 // Traits: behavior shared by several types
 trait Shape {

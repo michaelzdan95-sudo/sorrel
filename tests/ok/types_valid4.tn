@@ -1,0 +1,89 @@
+// Generic structs with methods, traits, function fields, mutual recursion, while let.
+const LIMIT: int = 3
+const RATE = 0.5
+
+trait Describe {
+    fn name(self) -> str
+    fn describe(self) -> str { "I am {self.name()}" }
+}
+
+struct Stack<T> { items: List<T> }
+
+impl Stack<T> {
+    fn new() -> Self { Stack { items: [] } }
+    fn push(var self, x: T) { self.items.push(x) }
+    fn pop(var self) -> Option<T> { self.items.pop() }
+    fn peek(self) -> Option<T> { self.items.last() }
+    fn size(self) -> int { self.items.len() }
+}
+
+struct Dog { name: str }
+struct Cat { lives: int }
+impl Describe for Dog { fn name(self) -> str { self.name } }
+impl Describe for Cat {
+    fn name(self) -> str { "a cat" }
+    fn describe(self) -> str { "{self.name()} with {self.lives} lives" }
+}
+
+struct Button { label: str, on_click: fn(int) -> str }
+
+fn is_even(n: int) -> bool { if n == 0 { true } else { is_odd(n - 1) } }
+fn is_odd(n: int) -> bool { if n == 0 { false } else { is_even(n - 1) } }
+
+fn loudest<T: Describe>(xs: List<T>) -> str {
+    xs.map(|x| x.describe().upper()).join(" / ")
+}
+
+enum Shape { Circle(float), Rect(float, float) }
+impl Shape {
+    fn area(self) -> float {
+        match self {
+            Circle(r) => 3.0 * r * r,
+            Rect(w, h) => w * h,
+        }
+    }
+}
+
+fn find_big(shapes: List<Shape>) -> Option<Shape> { shapes.find(|s| s.area() > 10.0) }
+
+fn main() {
+    var s: Stack<str> = Stack::new()
+    s.push("a")
+    s.push("b")
+    print(s.pop(), s.peek(), s.size())
+    var nums = Stack::new()
+    nums.push(1)
+    print(nums.peek().unwrap() + 1)
+    let animals: List<Describe> = [Dog { name: "Rex" }, Cat { lives: 9 }]
+    for a in animals { print(a.describe()) }
+    print(loudest([Dog { name: "a" }, Dog { name: "b" }]))
+    let b = Button { label: "ok", on_click: |n| "clicked {n}" }
+    print((b.on_click)(2), b.label)
+    print(is_even(10), is_odd(7), LIMIT * 2, RATE * 4.0)
+    match find_big([Circle(1.0), Rect(3.0, 4.0)]) {
+        Some(Rect(w, h)) => print("rect {w}x{h}"),
+        Some(other) => print("other {other.area()}"),
+        None => print("none"),
+    }
+    if let Some(x) = [1, 2, 3].get(1) { print("got {x}") } else { print("nothing") }
+    let text = "hello world"
+    print(text[0], text[0..5], text.chars().reversed().join(""))
+    var nested: Map<str, Map<str, int>> = [:]
+    nested["a"] = [:]
+    nested["a"]["x"] = 1
+    nested["a"]["x"] += 1
+    print(nested)
+    var grid = [[0, 0], [0, 0]]
+    grid[1][0] = 5
+    print(grid)
+    let counter = {
+        var c = 0
+        for i in 0..LIMIT { c += i }
+        c
+    }
+    print(counter)
+    let r: Result<int, str> = Err("bad")
+    let v = match r { Ok(n) => n, Err(e) => e.len() }
+    print(v)
+    while let Some(top) = s.pop() { print("popped {top}") }
+}

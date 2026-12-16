@@ -960,6 +960,25 @@ impl Parser {
             Tok::Match => self.parse_match(),
             Tok::While => {
                 self.advance();
+                if self.eat(&Tok::Let) {
+                    // `while let P = e { body }` is `loop { if let P = e { body } else { break } }`.
+                    let pat = self.parse_pattern()?;
+                    self.expect(&Tok::Eq, "`=`")?;
+                    let value = self.parse_expr_no_struct()?;
+                    let then = self.parse_block_after_cond()?;
+                    let span = sp.to(then.span);
+                    let brk = Expr { kind: ExprKind::Break(None), span };
+                    let els = Expr {
+                        kind: ExprKind::Block(Block { stmts: vec![Stmt::Expr { expr: brk, semi: false }], span }),
+                        span,
+                    };
+                    let if_let = Expr {
+                        kind: ExprKind::IfLet { pat, value: Box::new(value), then, els: Some(Box::new(els)) },
+                        span,
+                    };
+                    let body = Block { stmts: vec![Stmt::Expr { expr: if_let, semi: true }], span };
+                    return mk(ExprKind::Loop(body), span);
+                }
                 let cond = self.parse_expr_no_struct()?;
                 let body = self.parse_block_after_cond()?;
                 let span = sp.to(body.span);
