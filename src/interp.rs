@@ -834,7 +834,21 @@ impl Interp {
                 let b = self.eval(end)?;
                 match (a, b) {
                     (Value::Int(a), Value::Int(b)) => {
-                        let b = if *inclusive { b.saturating_add(1) } else { b };
+                        // Ranges are stored with an exclusive end, which can't go past the largest int.
+                        let b = if *inclusive {
+                            match b.checked_add(1) {
+                                Some(b) => b,
+                                None => {
+                                    return rt_err_help(
+                                        "`..=` can't end at the largest `int`",
+                                        e.span,
+                                        format!("end the range one lower, or use `..{b}` and handle {b} separately"),
+                                    )
+                                }
+                            }
+                        } else {
+                            b
+                        };
                         Ok(Value::Range(a, b))
                     }
                     (a, b) => rt_err(

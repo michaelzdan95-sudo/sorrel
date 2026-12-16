@@ -1,0 +1,5 @@
+let hi = 9223372036854775807
+for i in (hi - 1)..=hi {
+    print(i)
+}
+// expect: `..=` can't end at the largest `int`

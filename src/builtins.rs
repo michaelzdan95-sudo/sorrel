@@ -531,7 +531,10 @@ pub fn call_method(
         Value::Range(a, b) => match name {
             "len" => {
                 want(name, &args, 0, span)?;
-                Ok(Value::Int((b - a).max(0)))
+                match b.checked_sub(*a) {
+                    Some(n) => Ok(Value::Int(n.max(0))),
+                    None => rt_err("this range holds more values than an `int` can count", span),
+                }
             }
             "contains" => {
                 want(name, &args, 1, span)?;

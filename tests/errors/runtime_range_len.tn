@@ -1,0 +1,3 @@
+let lo = -9223372036854775807 - 1
+print((lo..9223372036854775807).len())
+// expect: this range holds more values than an `int` can count
