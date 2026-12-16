@@ -58,6 +58,7 @@ textarea:focus{outline:none}
 .status button{min-height:32px;padding:0 10px;margin-left:6px;font-size:14px}
 pre{margin:0;padding:14px;min-height:220px;max-height:70vh;overflow:auto;background:var(--con);color:var(--con-ink);
   font:14px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea,pre,code,.keys button{font-variant-ligatures:none!important}
 pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:var(--note)}pre .g{color:var(--dim)}pre .i{color:var(--dim);font-style:italic}
 .foot{grid-column:1/-1;color:var(--muted);font-size:14px;margin:0}
 .foot a{color:inherit}
@@ -104,7 +105,7 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
     </div>
     <pre id="out"><span class="i">Press Run to see what your program prints.</span></pre>
   </section>
-  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls.</p>
+  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls. To learn the language, read <a href="https://claude.ai/artifact/8Y9xiM1kGeBBFiSMgV8rwv" target="_blank" rel="noopener"><cite>The Tarn Programming Language</cite></a>.</p>
 </main>
 <script type="application/json" id="examples-data">__EXAMPLES_JSON__</script>
 <script type="application/octet-stream" id="wasm">__WASM_BASE64__</script>

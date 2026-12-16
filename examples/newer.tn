@@ -1,0 +1,38 @@
+// Newer features that make
+// everyday code shorter.
+
+// Slices with an open end.
+let scores = [72, 95, 88, 61, 99].sorted()
+print("lowest two: {scores[..2]}")
+print("top three: {scores[2..]}")
+
+// let ... else: take a value
+// apart, or leave early.
+fn first_word(text: str) -> str {
+    let Some(w) = text.words().first() else {
+        return "(none)"
+    }
+    w
+}
+print(first_word("hello there"))
+print(first_word(""))
+
+// Variants with named fields.
+enum Shape {
+    Circle { r: float }
+    Rect { w: float, h: float }
+}
+
+fn area(s: Shape) -> float {
+    match s {
+        Shape::Circle { r } => 3.14159 * r * r
+        Shape::Rect { w, h } => w * h
+    }
+}
+let room = Shape::Rect { w: 4, h: 2.5 }
+print("room: {area(room)} m²")
+
+// Closures can name their
+// return type.
+let half = |x: int| -> float { x / 2.0 }
+print("half of 7 is {half(7)}")
