@@ -1,0 +1,17 @@
+// A field whose type ends in `>` can be followed by another field on the
+// next line.
+struct Game {
+    players: List<str>
+        scores: Map<str, List<int>>
+        turn: int
+}
+
+enum Shape {
+    Group(List<Shape>)
+    Dot
+}
+
+const MAX = 10
+let y = 12
+let big = MAX < y
+print(Game { players: ["Ada"], scores: ["Ada": [1]], turn: 1 }, Group([Dot]), big)

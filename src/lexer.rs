@@ -193,7 +193,8 @@ fn keyword(s: &str) -> Option<Tok> {
 pub fn lex(src: &str, base: usize) -> Result<Vec<(Tok, Span)>, Diagnostic> {
     // A `#!/usr/bin/env tarn` first line lets a file run as a script.
     let pos = if src.starts_with("#!") { src.find('\n').unwrap_or(src.len()) } else { 0 };
-    Lexer { src, b: src.as_bytes(), pos, base, toks: Vec::new(), depth: Vec::new() }.run()
+    Lexer { src, b: src.as_bytes(), pos, base, toks: Vec::new(), depth: Vec::new(), type_args: 0, closes_type: false }
+        .run()
 }
 
 struct Lexer<'a> {
@@ -203,6 +204,10 @@ struct Lexer<'a> {
     base: usize,
     toks: Vec<(Tok, Span)>,
     depth: Vec<u8>,
+    /// Type argument lists (`List<...`) open on this line, and whether the
+    /// last token was the `>` closing one.
+    type_args: usize,
+    closes_type: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -241,7 +246,7 @@ impl<'a> Lexer<'a> {
                     | Tok::Continue
                     | Tok::Question
             )
-        )
+        ) || (self.closes_type && matches!(self.toks.last(), Some((Tok::Gt, _))))
     }
 
     fn newline_sensitive(&self) -> bool {
@@ -283,6 +288,7 @@ impl<'a> Lexer<'a> {
             match self.b[self.pos] {
                 b'\n' => {
                     self.pos += 1;
+                    self.type_args = 0;
                     if self.newline_sensitive() && self.last_is_ender() && !self.next_line_continues() {
                         self.toks.push((Tok::Newline, self.span(start, start + 1)));
                     }
@@ -593,7 +599,21 @@ impl<'a> Lexer<'a> {
             Tok::RParen | Tok::RBracket | Tok::RBrace => {
                 self.depth.pop();
             }
+            // `List<` (a type name right before `<`; not a constant like `MAX`) opens type arguments...
+            Tok::Lt if matches!(self.toks.last(), Some((Tok::Ident(n), sp))
+                if n.starts_with(|c: char| c.is_ascii_uppercase())
+                    && (n.len() == 1 || n.chars().any(|c| c.is_lowercase()))
+                    && sp.end == self.base + start) =>
+            {
+                self.type_args += 1;
+            }
             _ => {}
+        }
+        // ...and the `>` that closes them can end a line, as in a struct field
+        // `players: List<Player>` with the next field on the following line.
+        self.closes_type = tok == Tok::Gt && self.type_args > 0;
+        if self.closes_type {
+            self.type_args -= 1;
         }
         self.pos += len;
         self.push(tok, start);

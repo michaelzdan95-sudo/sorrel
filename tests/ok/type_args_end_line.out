@@ -1,0 +1,1 @@
+Game { players: ["Ada"], scores: ["Ada": [1]], turn: 1 } Group([Dot]) true
