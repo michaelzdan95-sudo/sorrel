@@ -255,6 +255,14 @@ impl Parser {
                 }
                 self.parse_trait()
             }
+            Tok::Ident(w)
+                if matches!(w.as_str(), "def" | "function" | "func" | "fun")
+                    && matches!(self.peek_at(1), Tok::Ident(_))
+                    && matches!(self.peek_at(2), Tok::LParen | Tok::Lt) =>
+            {
+                Err(Diagnostic::error(format!("Tarn declares functions with `fn`, not `{w}`"), start)
+                    .label("change this to `fn`"))
+            }
             Tok::Ident(w) if w == "pub" => Err(Diagnostic::error("`pub` isn't needed", start)
                 .label("remove this")
                 .help("everything a file defines is already visible, in that file and in any file that `use`s it")),

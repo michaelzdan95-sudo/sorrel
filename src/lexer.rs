@@ -215,6 +215,15 @@ impl<'a> Lexer<'a> {
         Span::new(self.base + s, self.base + e)
     }
 
+    /// Only spaces or a comment follow `o` bytes ahead, up to the end of the line.
+    fn line_ends_at(&self, o: usize) -> bool {
+        let mut i = o;
+        while matches!(self.peek(i), b' ' | b'\t' | b'\r') {
+            i += 1;
+        }
+        matches!(self.peek(i), b'\n' | 0) || (self.peek(i) == b'/' && self.peek(i + 1) == b'/')
+    }
+
     fn peek(&self, o: usize) -> u8 {
         *self.b.get(self.pos + o).unwrap_or(&0)
     }
@@ -515,6 +524,13 @@ impl<'a> Lexer<'a> {
             (b'.', b'.') if n2 == b'=' => (Tok::DotDotEq, 3),
             (b'.', b'.') => (Tok::DotDot, 2),
             (b'.', _) => (Tok::Dot, 1),
+            (b'+', b'+') | (b'-', b'-') if self.line_ends_at(2) => {
+                let sym = if c == b'+' { "+" } else { "-" };
+                return Err(self
+                    .err(format!("Tarn doesn't have `{sym}{sym}`"), start, start + 2)
+                    .label("not an operator")
+                    .help(format!("write `x {sym}= 1` on its own line")));
+            }
             (b'-', b'>') => (Tok::Arrow, 2),
             (b'-', b'=') => (Tok::MinusEq, 2),
             (b'-', _) => (Tok::Minus, 1),

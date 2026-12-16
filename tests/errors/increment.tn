@@ -1,0 +1,4 @@
+var x = 1
+x++
+// expect: error: Tarn doesn't have `++`
+// expect: write `x += 1` on its own line
