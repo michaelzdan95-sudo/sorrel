@@ -275,10 +275,25 @@ impl TypeChecker {
         self.impls.get(type_name).is_some_and(|s| s.contains(tr))
     }
 
+    /// The name a built-in type has in `impl Trait for int`.
+    fn prim_name(t: &Ty) -> Option<&'static str> {
+        match t {
+            Ty::Int => Some("int"),
+            Ty::Float => Some("float"),
+            Ty::Str => Some("str"),
+            Ty::Bool => Some("bool"),
+            _ => None,
+        }
+    }
+
     /// Can a value of type `t` be used where all of `traits` are needed?
     fn satisfies(&self, t: &Ty, traits: &[Rc<str>]) -> bool {
         match self.resolve(t) {
             Ty::Adt(n, _) => traits.iter().all(|tr| self.implements(&n, tr)),
+            Ty::Int | Ty::Float | Ty::Str | Ty::Bool => {
+                let n = Self::prim_name(&self.resolve(t)).unwrap_or_default();
+                traits.iter().all(|tr| self.implements(n, tr))
+            }
             Ty::Dyn(have) => traits.iter().all(|tr| have.contains(tr)),
             Ty::Var(_) | Ty::Any | Ty::Never => true,
             _ => false,
@@ -448,6 +463,10 @@ impl TypeChecker {
             }
             (Ty::Dyn(x), Ty::Dyn(y)) => x == y || (widen && x.iter().all(|t| y.contains(t))),
             (Ty::Dyn(x), Ty::Adt(n, _)) => widen && x.iter().all(|t| self.implements(n, t)),
+            (Ty::Dyn(x), p @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) => {
+                let n = Self::prim_name(p).unwrap_or_default();
+                widen && x.iter().all(|t| self.implements(n, t))
+            }
             _ => false,
         }
     }
@@ -573,7 +592,13 @@ impl TypeChecker {
                     None => d,
                 }
             }
-            _ => d.help("only your own structs and enums can implement traits"),
+            other => match Self::prim_name(&other) {
+                Some(n) => match ts.iter().find(|t| !self.implements(n, t)) {
+                    Some(t) => d.help(format!("`{n}` doesn't implement `{t}`: add `impl {t} for {n} {{ ... }}`")),
+                    None => d,
+                },
+                None => d.help("traits can be implemented for your own structs and enums, and for `int`, `float`, `str` and `bool`"),
+            },
         }
     }
 
@@ -676,6 +701,13 @@ impl TypeChecker {
     fn self_type(&self, owner: &str) -> Ty {
         if self.traits.contains_key(owner) {
             return Ty::Dyn(vec![owner.into()]);
+        }
+        match owner {
+            "int" => return Ty::Int,
+            "float" => return Ty::Float,
+            "str" => return Ty::Str,
+            "bool" => return Ty::Bool,
+            _ => {}
         }
         let n = match (self.structs.get(owner), self.enums.get(owner)) {
             (Some(s), _) => s.generics.len(),
@@ -2102,6 +2134,11 @@ impl TypeChecker {
         if name == "to_str" {
             self.args(name, args, Vec::new(), span);
             return Ty::Str;
+        }
+        if let Some(p) = Self::prim_name(&r) {
+            if self.methods.get(p).is_some_and(|m| m.contains_key(name)) {
+                return self.user_method(p, &[], &rt, name, args, span, name_span);
+            }
         }
         match self.builtin_method(&r, name, args, span) {
             Some(t) => t,

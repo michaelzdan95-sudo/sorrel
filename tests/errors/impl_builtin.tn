@@ -1,0 +1,5 @@
+impl int {
+    fn double(self) -> int { self * 2 }
+}
+// expect: error: can't add methods to `int`
+// expect: put the methods in a trait, then implement it

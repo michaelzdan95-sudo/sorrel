@@ -1,0 +1,7 @@
+trait Sized {
+    fn len(self) -> int
+}
+impl Sized for str {
+    fn len(self) -> int { 0 }
+}
+// expect: error: `str` already has a built-in method `len`

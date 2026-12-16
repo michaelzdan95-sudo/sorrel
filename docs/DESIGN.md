@@ -126,8 +126,14 @@ already carry their type at runtime, so there's nothing to box. Through a
 trait type you can only call the trait's methods, so code stays honest about
 what it relies on.
 
-For now, traits can only be implemented for your own structs and enums, and
-traits can't have type parameters.
+Traits can also be implemented for `int`, `float`, `str` and `bool`, so
+`impl Describe for int` lets `42.describe()` work and lets an `int` go in a
+`List<Describe>`. A trait method can't reuse the name of a built-in method
+(`str` already has `len`), and `var self` isn't allowed there, because these
+values can't be changed in place. Adding methods without a trait
+(`impl int { ... }`) is refused with a hint to use a trait, which keeps it
+clear where a method on a built-in type comes from. Lists and maps can't
+implement traits yet, and traits can't have type parameters.
 
 ### `to_str` instead of `Display`
 

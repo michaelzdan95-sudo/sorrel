@@ -1,0 +1,21 @@
+// Traits implemented for built-in types, mixed with a struct in a List<Trait>.
+trait Describe {
+    fn describe(self) -> str
+    fn shout(self) -> str { self.describe().upper() }
+}
+impl Describe for int {
+    fn describe(self) -> str { if self == 1 { "one" } else { "the number {self}" } }
+}
+impl Describe for str {
+    fn describe(self) -> str { "the text \"{self}\"" }
+}
+struct Dog { name: str }
+impl Describe for Dog { fn describe(self) -> str { "a dog called {self.name}" } }
+
+fn show<T: Describe>(x: T) -> str { x.describe() }
+
+let things: List<Describe> = [1, "hi", Dog { name: "Rex" }, 42]
+for t in things { print(t.describe()) }
+print(5.shout(), show("abc"), show(7))
+let n = 3
+print(n.describe(), n.abs())

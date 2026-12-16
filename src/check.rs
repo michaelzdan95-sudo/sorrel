@@ -11,6 +11,9 @@ use crate::builtins;
 use crate::diag::{suggest, Diagnostic, Span};
 use crate::interp::{plural, was_were};
 
+/// Built-in types that traits can be implemented for.
+const PRIM_TRAIT_TYPES: &[&str] = &["int", "float", "str", "bool"];
+
 const BUILTIN_TYPES: &[&str] = &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range"];
 
 #[derive(Clone)]
@@ -298,11 +301,18 @@ impl Checker {
                 }
                 Stmt::Impl(i) => {
                     if !self.types.contains_key(&i.type_name) || matches!(i.type_name.as_str(), "Option" | "Result") {
-                        let mut d = Diagnostic::error(format!("can't add methods to `{}`", i.type_name), i.span)
-                            .label("there's no struct or enum with this name in your program");
-                        let names: Vec<String> = self.types.keys().cloned().collect();
-                        if let Some(s) = suggest(&i.type_name, names.iter().map(|s| s.as_str())) {
-                            d = d.help(format!("did you mean `{s}`?"));
+                        let mut d = Diagnostic::error(format!("can't add methods to `{}`", i.type_name), i.span);
+                        if PRIM_TRAIT_TYPES.contains(&i.type_name.as_str()) {
+                            d = d.label("a built-in type").help(format!(
+                                "put the methods in a trait, then implement it: `trait Name {{ ... }}` and `impl Name for {} {{ ... }}`",
+                                i.type_name
+                            ));
+                        } else {
+                            d = d.label("there's no struct or enum with this name in your program");
+                            let names: Vec<String> = self.types.keys().cloned().collect();
+                            if let Some(s) = suggest(&i.type_name, names.iter().map(|s| s.as_str())) {
+                                d = d.help(format!("did you mean `{s}`?"));
+                            }
                         }
                         self.err(d);
                     }
@@ -349,10 +359,28 @@ impl Checker {
         };
         match self.types.get(ty) {
             Some(TypeInfo::Struct(_) | TypeInfo::Enum(_)) if !matches!(ty.as_str(), "Option" | "Result") => {}
+            _ if PRIM_TRAIT_TYPES.contains(&ty.as_str()) => {
+                for m in &i.methods {
+                    if builtins::methods_for_type(ty).contains(&m.name.as_str()) {
+                        self.err(
+                            Diagnostic::error(format!("`{ty}` already has a built-in method `{}`", m.name), m.span)
+                                .help("give the trait method a different name"),
+                        );
+                    }
+                    if m.self_kind == SelfKind::Var {
+                        self.err(
+                            Diagnostic::error(format!("a `{ty}` can't be changed by a method"), m.span)
+                                .help("take `self` and return the new value instead"),
+                        );
+                    }
+                }
+            }
             _ => {
                 let mut d = Diagnostic::error(format!("can't implement `{tname}` for `{ty}`"), i.type_span);
                 d = if BUILTIN_TYPES.contains(&ty.as_str()) {
-                    d.label("a built-in type").help("traits can be implemented for your own structs and enums")
+                    d.label("a built-in type").help(
+                        "traits can be implemented for your own structs and enums, and for `int`, `float`, `str` and `bool`",
+                    )
                 } else {
                     d.label("there's no struct or enum with this name in your program")
                 };
@@ -368,6 +396,9 @@ impl Checker {
                         Diagnostic::error(format!("`{}` isn't a method of the trait `{tname}`", m.name), m.span);
                     d = match suggest(&m.name, names.iter().copied()) {
                         Some(s) => d.help(format!("did you mean `{s}`?")),
+                        None if PRIM_TRAIT_TYPES.contains(&ty.as_str()) => {
+                            d.help(format!("add `{}` to the trait `{tname}` first", m.name))
+                        }
                         None => d.help(format!("move it to a separate `impl {ty} {{ ... }}` block")),
                     };
                     self.err(d);

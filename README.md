@@ -253,6 +253,13 @@ fn larger<T: Shape>(a: T, b: T) -> T {
     if a.area() >= b.area() { a } else { b }
 }
 
+// Built-in types can implement your traits too
+trait Describe { fn describe(self) -> str }
+impl Describe for int {
+    fn describe(self) -> str { "the number {self}" }
+}
+print(42.describe())  // the number 42
+
 // A `to_str` method controls how `print` and `"{x}"` show a value
 impl Point {
     fn to_str(self) -> str { "({self.x}, {self.y})" }
@@ -347,7 +354,7 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. Traits for built-in types, and importing single items (`use a::{b, c}`).
+1. Importing single items (`use a::{b, c}`).
 2. A language server for editor support (`tarn fmt` and `tarn check` are the start).
 3. A faster backend (bytecode VM, then native code).
 

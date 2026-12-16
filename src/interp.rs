@@ -1473,6 +1473,21 @@ impl Interp {
             argv.push(self.eval(a)?);
         }
 
+        // Trait methods implemented for a built-in type: `impl Describe for int`.
+        let prim = match &recv {
+            Value::Int(_) => Some("int"),
+            Value::Float(_) => Some("float"),
+            Value::Str(_) => Some("str"),
+            Value::Bool(_) => Some("bool"),
+            _ => None,
+        };
+        if let Some(decl) = prim.and_then(|t| self.methods.get(t)).and_then(|m| m.get(name)).cloned() {
+            if decl.self_kind != SelfKind::None {
+                let owner: Rc<str> = prim.unwrap_or_default().into();
+                return self.call_user(&decl, Some(owner), Some(recv), argv, span).map(|r| r.0);
+            }
+        }
+
         // Methods from `impl` blocks.
         let user_type: Option<Rc<str>> = match &recv {
             Value::Struct(s) => Some(s.name.clone()),
@@ -1598,6 +1613,7 @@ impl Interp {
                         let tn = match v {
                             Value::Struct(s) => s.name.to_string(),
                             Value::Enum(e) => e.enum_name.to_string(),
+                            Value::Int(_) | Value::Float(_) | Value::Str(_) | Value::Bool(_) => v.type_name(),
                             _ => return false,
                         };
                         types.contains(&tn)
