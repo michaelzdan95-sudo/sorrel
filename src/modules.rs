@@ -51,9 +51,9 @@ impl Loader<'_> {
     fn load_one(&mut self, path: &[String], span: Span) {
         let Some(root) = self.root else {
             self.diags.push(
-                Diagnostic::error("modules aren't available here", span)
-                    .label("can't load other files")
-                    .help("the playground runs one file; put everything in it, or run `tarn` on your computer to use modules"),
+                Diagnostic::error("modules aren't available here", span).label("can't load other files").help(
+                    "the playground runs one file; put everything in it, or run `tarn` on your computer to use modules",
+                ),
             );
             return;
         };

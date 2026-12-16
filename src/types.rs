@@ -178,7 +178,11 @@ pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check:
     };
     let tn = |n: &str| TypeExpr::Name(n.into(), Vec::new(), Span::default());
     c.add_enum("Option", vec!["T".into()], vec![("Some".into(), vec![tn("T")]), ("None".into(), vec![])]);
-    c.add_enum("Result", vec!["T".into(), "E".into()], vec![("Ok".into(), vec![tn("T")]), ("Err".into(), vec![tn("E")])]);
+    c.add_enum(
+        "Result",
+        vec!["T".into(), "E".into()],
+        vec![("Ok".into(), vec![tn("T")]), ("Err".into(), vec![tn("E")])],
+    );
     c.collect(prelude);
     c.collect(&prog.stmts);
     for (n, _, v) in prelude_vars {
@@ -432,7 +436,9 @@ impl TypeChecker {
                 n1 == n2 && a1.len() == a2.len() && a1.iter().zip(a2).all(|(x, y)| self.unify_in(x, y, widen))
             }
             (Ty::Fn(p1, r1), Ty::Fn(p2, r2)) => {
-                p1.len() == p2.len() && p1.iter().zip(p2).all(|(x, y)| self.unify_in(x, y, false)) && self.unify_in(r1, r2, widen)
+                p1.len() == p2.len()
+                    && p1.iter().zip(p2).all(|(x, y)| self.unify_in(x, y, false))
+                    && self.unify_in(r1, r2, widen)
             }
             (Ty::Dyn(x), Ty::Dyn(y)) => x == y || (widen && x.iter().all(|t| y.contains(t))),
             (Ty::Dyn(x), Ty::Adt(n, _)) => widen && x.iter().all(|t| self.implements(n, t)),
@@ -535,7 +541,10 @@ impl TypeChecker {
     fn same_shape(&self, a: &Ty, b: &Ty) -> bool {
         matches!(
             (self.resolve(a), self.resolve(b)),
-            (Ty::Int, Ty::Int | Ty::Float) | (Ty::Float, Ty::Float | Ty::Int) | (Ty::Str, Ty::Str) | (Ty::Bool, Ty::Bool)
+            (Ty::Int, Ty::Int | Ty::Float)
+                | (Ty::Float, Ty::Float | Ty::Int)
+                | (Ty::Str, Ty::Str)
+                | (Ty::Bool, Ty::Bool)
         ) || matches!((self.resolve(a), self.resolve(b)), (Ty::List(_), Ty::List(_)) | (Ty::Map(..), Ty::Map(..)))
             || matches!((self.resolve(a), self.resolve(b)), (Ty::Adt(x, _), Ty::Adt(y, _)) if x == y)
     }
@@ -704,8 +713,12 @@ impl TypeChecker {
     fn check_fn(&mut self, decl: &Rc<FnDecl>, owner: Option<&str>) -> Ty {
         let mut gen = Self::any_generics(&decl.generics);
         for g in &decl.generics {
-            let mut bs: Vec<Rc<str>> =
-                decl.bounds.iter().filter(|(n, b, _)| n == g && self.traits.contains_key(b)).map(|(_, b, _)| b.as_str().into()).collect();
+            let mut bs: Vec<Rc<str>> = decl
+                .bounds
+                .iter()
+                .filter(|(n, b, _)| n == g && self.traits.contains_key(b))
+                .map(|(_, b, _)| b.as_str().into())
+                .collect();
             if !bs.is_empty() {
                 bs.sort();
                 bs.dedup();
@@ -775,10 +788,13 @@ impl TypeChecker {
                     return;
                 }
                 self.err(
-                    Diagnostic::error(format!("`{name}` should return `{rs}`, but its last line doesn't give a value"), stmt_span(s))
-                        .label("this is a statement, not a value")
-                        .secondary(ret_span, format!("`{rs}` is the return type"))
-                        .help(help),
+                    Diagnostic::error(
+                        format!("`{name}` should return `{rs}`, but its last line doesn't give a value"),
+                        stmt_span(s),
+                    )
+                    .label("this is a statement, not a value")
+                    .secondary(ret_span, format!("`{rs}` is the return type"))
+                    .help(help),
                 );
             }
             None => self.err(
@@ -1009,8 +1025,11 @@ impl TypeChecker {
                     Ty::Any | Ty::Never => vec![Ty::Any; ps.len()],
                     other => {
                         self.err(
-                            Diagnostic::error(format!("this pattern matches a tuple, but the value is `{}`", self.show(&other)), p.span)
-                                .label("a tuple pattern"),
+                            Diagnostic::error(
+                                format!("this pattern matches a tuple, but the value is `{}`", self.show(&other)),
+                                p.span,
+                            )
+                            .label("a tuple pattern"),
                         );
                         vec![Ty::Any; ps.len()]
                     }
@@ -1029,14 +1048,17 @@ impl TypeChecker {
                 };
                 let en = en.expect("checked");
                 let generics = info.generics.clone();
-                let fields = info.variants.iter().find(|(v, _)| v == variant).map(|(_, f)| f.clone()).unwrap_or_default();
+                let fields =
+                    info.variants.iter().find(|(v, _)| v == variant).map(|(_, f)| f.clone()).unwrap_or_default();
                 let mut gen = self.fresh_generics(&generics);
                 let adt = Ty::Adt(en.as_str().into(), generics.iter().map(|g| gen[g].clone()).collect());
                 if !self.unify(t, &adt) {
                     let ts = self.show(t);
-                    let what = if *rest || !args.is_empty() { format!("`{variant}(..)`") } else { format!("`{variant}`") };
-                    let mut d = Diagnostic::error(format!("{what} matches `{en}` values, but this value is `{ts}`"), p.span)
-                        .label(format!("this pattern is for `{en}`"));
+                    let what =
+                        if *rest || !args.is_empty() { format!("`{variant}(..)`") } else { format!("`{variant}`") };
+                    let mut d =
+                        Diagnostic::error(format!("{what} matches `{en}` values, but this value is `{ts}`"), p.span)
+                            .label(format!("this pattern is for `{en}`"));
                     if let Some(h) = self.pattern_hint(t, &en) {
                         d = d.help(h);
                     }
@@ -1157,10 +1179,13 @@ impl TypeChecker {
                                 None => "to keep different kinds of values in one list, make an enum with a variant for each kind".into(),
                             };
                             self.err(
-                                Diagnostic::error(format!("list items must all have the same type, but this is `{xs}`"), x.span)
-                                    .label(format!("this is `{xs}`"))
-                                    .secondary(first.span, format!("the first item is `{ts}`"))
-                                    .help(help),
+                                Diagnostic::error(
+                                    format!("list items must all have the same type, but this is `{xs}`"),
+                                    x.span,
+                                )
+                                .label(format!("this is `{xs}`"))
+                                .secondary(first.span, format!("the first item is `{ts}`"))
+                                .help(help),
                             );
                         }
                     }
@@ -1177,8 +1202,11 @@ impl TypeChecker {
                             None => {
                                 let (a, n) = (self.show(acc), self.show(&new));
                                 self.err(
-                                    Diagnostic::error(format!("map {what} must all have the same type, but this is `{n}`"), x.span)
-                                        .label(format!("earlier {what} are `{a}`")),
+                                    Diagnostic::error(
+                                        format!("map {what} must all have the same type, but this is `{n}`"),
+                                        x.span,
+                                    )
+                                    .label(format!("earlier {what} are `{a}`")),
                                 );
                             }
                         }
@@ -1223,7 +1251,11 @@ impl TypeChecker {
                         Some(x) => x.clone(),
                         None => {
                             self.err(Diagnostic::error(
-                                format!("this tuple has {} item{}, so `.{i}` doesn't exist", ts.len(), plural(ts.len())),
+                                format!(
+                                    "this tuple has {} item{}, so `.{i}` doesn't exist",
+                                    ts.len(),
+                                    plural(ts.len())
+                                ),
                                 *sp,
                             ));
                             Ty::Any
@@ -1231,7 +1263,10 @@ impl TypeChecker {
                     },
                     Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
                     other => {
-                        self.err(Diagnostic::error(format!("`.{i}` only works on tuples, but this is `{}`", self.show(&other)), *sp));
+                        self.err(Diagnostic::error(
+                            format!("`.{i}` only works on tuples, but this is `{}`", self.show(&other)),
+                            *sp,
+                        ));
                         Ty::Any
                     }
                 }
@@ -1314,21 +1349,23 @@ impl TypeChecker {
                     }
                     out = Some(match out {
                         None => (bt, arm.body.span),
-                        Some((acc, first)) => match self.join(&acc, &bt) {
-                            Some(j) => (j, first),
-                            None => {
-                                if u == Use::Yes {
-                                    let (a, b) = (self.show(&acc), self.show(&bt));
-                                    self.err(
+                        Some((acc, first)) => {
+                            match self.join(&acc, &bt) {
+                                Some(j) => (j, first),
+                                None => {
+                                    if u == Use::Yes {
+                                        let (a, b) = (self.show(&acc), self.show(&bt));
+                                        self.err(
                                         Diagnostic::error(format!("`match` arms give different types: `{a}` and `{b}`"), arm.body.span)
                                             .label(format!("this is `{b}`"))
                                             .secondary(first, format!("this is `{a}`"))
                                             .help("every arm must give the same type, because the `match` is used as a value"),
                                     );
+                                    }
+                                    (Ty::Any, first)
                                 }
-                                (Ty::Any, first)
                             }
-                        },
+                        }
                     });
                 }
                 match (u, out) {
@@ -1343,8 +1380,11 @@ impl TypeChecker {
                     let t = self.expr(x, Use::Yes);
                     if self.known(&t) && !matches!(self.resolve(&t), Ty::Int) {
                         self.err(
-                            Diagnostic::error(format!("ranges need whole numbers, but this is `{}`", self.show(&t)), x.span)
-                                .label("not an `int`"),
+                            Diagnostic::error(
+                                format!("ranges need whole numbers, but this is `{}`", self.show(&t)),
+                                x.span,
+                            )
+                            .label("not an `int`"),
                         );
                     }
                 }
@@ -1380,9 +1420,12 @@ impl TypeChecker {
                 Ty::Var(_) | Ty::Any => Ty::Unit,
                 t => {
                     self.err(
-                        Diagnostic::error("this `if` has no `else`, so it has no value when the condition is false", span)
-                            .label(format!("gives `{}` only when the condition is true", self.show(&t)))
-                            .help("add an `else { ... }` branch"),
+                        Diagnostic::error(
+                            "this `if` has no `else`, so it has no value when the condition is false",
+                            span,
+                        )
+                        .label(format!("gives `{}` only when the condition is true", self.show(&t)))
+                        .help("add an `else { ... }` branch"),
                     );
                     Ty::Any
                 }
@@ -1420,10 +1463,15 @@ impl TypeChecker {
                 if !self.coerce(&r, &vt) {
                     let (rs, vs) = (self.show(&r), self.show(&vt));
                     let d = match v {
-                        Some(x) => Diagnostic::error(format!("`{name}` should return `{rs}`, but this is `{vs}`"), x.span)
-                            .label(format!("this is `{vs}`")),
-                        None => Diagnostic::error(format!("`{name}` should return `{rs}`, but this `return` gives no value"), span)
-                            .help(format!("write `return value`, where the value is a `{rs}`")),
+                        Some(x) => {
+                            Diagnostic::error(format!("`{name}` should return `{rs}`, but this is `{vs}`"), x.span)
+                                .label(format!("this is `{vs}`"))
+                        }
+                        None => Diagnostic::error(
+                            format!("`{name}` should return `{rs}`, but this `return` gives no value"),
+                            span,
+                        )
+                        .help(format!("write `return value`, where the value is a `{rs}`")),
                     };
                     let d = self.with_hint(d, &r, &vt);
                     self.err(d);
@@ -1453,7 +1501,9 @@ impl TypeChecker {
             c.err(
                 Diagnostic::error(format!("`?` can only be used in a function that returns `{what}`"), span)
                     .label(format!("`{name}` returns `{rs}`"))
-                    .help(format!("change the return type of `{name}` to a `{what}`, or handle the value here with `match`")),
+                    .help(format!(
+                        "change the return type of `{name}` to a `{what}`, or handle the value here with `match`"
+                    )),
             );
         };
         match &rt {
@@ -1505,8 +1555,11 @@ impl TypeChecker {
             Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
             other => {
                 self.err(
-                    Diagnostic::error(format!("`?` only works on `Option` or `Result` values, but this is `{}`", self.show(other)), span)
-                        .help("`?` unwraps `Some(x)`/`Ok(x)` to `x`, and returns early with `None`/`Err(e)`"),
+                    Diagnostic::error(
+                        format!("`?` only works on `Option` or `Result` values, but this is `{}`", self.show(other)),
+                        span,
+                    )
+                    .help("`?` unwraps `Some(x)`/`Ok(x)` to `x`, and returns early with `None`/`Err(e)`"),
                 );
                 Ty::Any
             }
@@ -1689,7 +1742,13 @@ impl TypeChecker {
                 if ps.len() != args.len() {
                     self.err(
                         Diagnostic::error(
-                            format!("{what} takes {} argument{} but {} {} given", ps.len(), plural(ps.len()), args.len(), was_were(args.len())),
+                            format!(
+                                "{what} takes {} argument{} but {} {} given",
+                                ps.len(),
+                                plural(ps.len()),
+                                args.len(),
+                                was_were(args.len())
+                            ),
                             span,
                         )
                         .label("wrong number of arguments"),
@@ -1703,8 +1762,11 @@ impl TypeChecker {
                     let at = self.expr_expect(a, p);
                     if !self.coerce(p, &at) {
                         let (pstr, astr) = (self.show(p), self.show(&at));
-                        let d = Diagnostic::error(format!("{what} expects argument {} to be `{pstr}`, but this is `{astr}`", i + 1), a.span)
-                            .label(format!("this is `{astr}`"));
+                        let d = Diagnostic::error(
+                            format!("{what} expects argument {} to be `{pstr}`, but this is `{astr}`", i + 1),
+                            a.span,
+                        )
+                        .label(format!("this is `{astr}`"));
                         let d = self.with_hint(d, p, &at);
                         self.err(d);
                     }
@@ -1719,8 +1781,11 @@ impl TypeChecker {
             }
             other => {
                 self.err(
-                    Diagnostic::error(format!("a `{}` value isn't a function, so it can't be called", self.show(&other)), span)
-                        .help("only functions, closures and enum variants can be called with `(...)`"),
+                    Diagnostic::error(
+                        format!("a `{}` value isn't a function, so it can't be called", self.show(&other)),
+                        span,
+                    )
+                    .help("only functions, closures and enum variants can be called with `(...)`"),
                 );
                 for a in args {
                     self.expr(a, Use::Yes);
@@ -1733,7 +1798,14 @@ impl TypeChecker {
     /// Call a user function or method. `self_ty` is the receiver for
     /// `value.method(...)`; for `Type::method(value, ...)` it's `None` and
     /// the receiver is the first argument.
-    fn call_user(&mut self, callee: &Callee, self_ty: Option<&Ty>, args: &[Expr], span: Span, report_arity: bool) -> Ty {
+    fn call_user(
+        &mut self,
+        callee: &Callee,
+        self_ty: Option<&Ty>,
+        args: &[Expr],
+        span: Span,
+        report_arity: bool,
+    ) -> Ty {
         let decl = callee.decl.clone();
         let qual = callee.qual();
         let mut gen = self.fresh_generics(&decl.generics);
@@ -1765,7 +1837,13 @@ impl TypeChecker {
             if report_arity {
                 self.err(
                     Diagnostic::error(
-                        format!("`{qual}` takes {} argument{} but {} {} given", params.len(), plural(params.len()), args.len(), was_were(args.len())),
+                        format!(
+                            "`{qual}` takes {} argument{} but {} {} given",
+                            params.len(),
+                            plural(params.len()),
+                            args.len(),
+                            was_were(args.len())
+                        ),
                         span,
                     )
                     .label("wrong number of arguments")
@@ -1781,9 +1859,10 @@ impl TypeChecker {
             let at = self.expr_expect(a, pt);
             if !self.coerce(pt, &at) {
                 let (ps, ats) = (self.show(pt), self.show(&at));
-                let d = Diagnostic::error(format!("`{qual}` expects `{pname}` to be `{ps}`, but this is `{ats}`"), a.span)
-                    .label(format!("this is `{ats}`"))
-                    .note(format!("the signature is `{}`", decl.signature()));
+                let d =
+                    Diagnostic::error(format!("`{qual}` expects `{pname}` to be `{ps}`, but this is `{ats}`"), a.span)
+                        .label(format!("this is `{ats}`"))
+                        .note(format!("the signature is `{}`", decl.signature()));
                 let d = self.with_hint(d, pt, &at);
                 self.err(d);
             }
@@ -1830,8 +1909,11 @@ impl TypeChecker {
             let at = self.expr_expect(a, &pt);
             if !self.coerce(&pt, &at) {
                 let (ps, ats) = (self.show(&pt), self.show(&at));
-                let d = Diagnostic::error(format!("`{variant}` expects value {} to be `{ps}`, but this is `{ats}`", i + 1), a.span)
-                    .label(format!("this is `{ats}`"));
+                let d = Diagnostic::error(
+                    format!("`{variant}` expects value {} to be `{ps}`, but this is `{ats}`", i + 1),
+                    a.span,
+                )
+                .label(format!("this is `{ats}`"));
                 let d = self.with_hint(d, &pt, &at);
                 self.err(d);
             }
@@ -1855,8 +1937,11 @@ impl TypeChecker {
                 if ts.len() >= 2 && self.known(&ts[0]) && self.known(&ts[1]) && !self.comparable(&ts[0], &ts[1]) {
                     let (a, b) = (self.show(&ts[0]), self.show(&ts[1]));
                     self.err(
-                        Diagnostic::error(format!("these values can never be equal: one is `{a}` and the other is `{b}`"), args[1].span)
-                            .label(format!("this is `{b}`")),
+                        Diagnostic::error(
+                            format!("these values can never be equal: one is `{a}` and the other is `{b}`"),
+                            args[1].span,
+                        )
+                        .label(format!("this is `{b}`")),
                     );
                 }
                 Ty::Unit
@@ -1866,7 +1951,10 @@ impl TypeChecker {
                     let t = self.expr(a, Use::Yes);
                     if !self.coerce(&Ty::Str, &t) {
                         let ts = self.show(&t);
-                        let d = Diagnostic::error(format!("`read_file` expects the path to be `str`, but this is `{ts}`"), a.span);
+                        let d = Diagnostic::error(
+                            format!("`read_file` expects the path to be `str`, but this is `{ts}`"),
+                            a.span,
+                        );
                         let d = self.with_hint(d, &Ty::Str, &t);
                         self.err(d);
                     }
@@ -1928,7 +2016,15 @@ impl TypeChecker {
     }
 
     /// A method call on a value known only by its traits.
-    fn dyn_method(&mut self, traits: &[Rc<str>], rt: &Ty, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
+    fn dyn_method(
+        &mut self,
+        traits: &[Rc<str>],
+        rt: &Ty,
+        name: &str,
+        args: &[Expr],
+        span: Span,
+        name_span: Span,
+    ) -> Ty {
         for t in traits {
             let decl = self.traits.get(&**t).and_then(|tr| tr.methods.iter().find(|m| m.name == name).cloned());
             if let Some(decl) = decl {
@@ -1939,8 +2035,11 @@ impl TypeChecker {
             self.args(name, args, Vec::new(), span);
             return Ty::Str;
         }
-        let names: Vec<String> =
-            traits.iter().filter_map(|t| self.traits.get(&**t)).flat_map(|tr| tr.methods.iter().map(|m| m.name.clone())).collect();
+        let names: Vec<String> = traits
+            .iter()
+            .filter_map(|t| self.traits.get(&**t))
+            .flat_map(|tr| tr.methods.iter().map(|m| m.name.clone()))
+            .collect();
         let shown = self.show(rt);
         let help = match suggest(name, names.iter().map(|s| s.as_str())) {
             Some(s) => format!("did you mean `.{s}()`?"),
@@ -1955,12 +2054,24 @@ impl TypeChecker {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn user_method(&mut self, tname: &str, targs: &[Ty], rt: &Ty, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
+    fn user_method(
+        &mut self,
+        tname: &str,
+        targs: &[Ty],
+        rt: &Ty,
+        name: &str,
+        args: &[Expr],
+        span: Span,
+        name_span: Span,
+    ) -> Ty {
         if let Some(decl) = self.methods.get(tname).and_then(|m| m.get(name)).cloned() {
             if decl.self_kind == SelfKind::None {
                 self.err(
-                    Diagnostic::error(format!("`{tname}::{name}` doesn't take `self`, so it can't be called with a dot"), name_span)
-                        .help(format!("call it as `{tname}::{name}(...)`")),
+                    Diagnostic::error(
+                        format!("`{tname}::{name}` doesn't take `self`, so it can't be called with a dot"),
+                        name_span,
+                    )
+                    .help(format!("call it as `{tname}::{name}(...)`")),
                 );
                 for a in args {
                     self.expr(a, Use::Yes);
@@ -1979,7 +2090,9 @@ impl TypeChecker {
         let names: Vec<String> = self.methods.get(tname).map(|m| m.keys().cloned().collect()).unwrap_or_default();
         let help = match suggest(name, names.iter().map(|s| s.as_str())) {
             Some(s) => format!("did you mean `.{s}()`?"),
-            None if names.is_empty() => format!("add methods to `{tname}` with `impl {tname} {{ fn {name}(self) {{ ... }} }}`"),
+            None if names.is_empty() => {
+                format!("add methods to `{tname}` with `impl {tname} {{ fn {name}(self) {{ ... }} }}`")
+            }
             None => {
                 let mut sorted = names.clone();
                 sorted.sort();
@@ -1999,7 +2112,13 @@ impl TypeChecker {
     fn args(&mut self, what: &str, args: &[Expr], specs: Vec<Arg>, span: Span) -> Option<Vec<Ty>> {
         if args.len() != specs.len() {
             self.err(Diagnostic::error(
-                format!("`.{what}()` takes {} argument{} but {} {} given", specs.len(), plural(specs.len()), args.len(), was_were(args.len())),
+                format!(
+                    "`.{what}()` takes {} argument{} but {} {} given",
+                    specs.len(),
+                    plural(specs.len()),
+                    args.len(),
+                    was_were(args.len())
+                ),
                 span,
             ));
             for a in args {
@@ -2034,7 +2153,10 @@ impl TypeChecker {
         let arity_err = |c: &mut Self, got: usize| {
             c.err(
                 Diagnostic::error(
-                    format!("the function given to `.{what}()` should take {n} argument{}, but this one takes {got}", plural(n)),
+                    format!(
+                        "the function given to `.{what}()` should take {n} argument{}, but this one takes {got}",
+                        plural(n)
+                    ),
                     a.span,
                 )
                 .label(format!("takes {got}")),
@@ -2063,15 +2185,23 @@ impl TypeChecker {
                     if !self.coerce(fp, p) {
                         let (fs, pstr) = (self.show(fp), self.show(p));
                         self.err(
-                            Diagnostic::error(format!("the function given to `.{what}()` takes `{fs}`, but it will be given `{pstr}`"), a.span)
-                                .label(format!("expects `{fs}`")),
+                            Diagnostic::error(
+                                format!(
+                                    "the function given to `.{what}()` takes `{fs}`, but it will be given `{pstr}`"
+                                ),
+                                a.span,
+                            )
+                            .label(format!("expects `{fs}`")),
                         );
                     }
                 }
                 if !self.coerce(&r, &fr) {
                     let (rs, frs) = (self.show(&r), self.show(&fr));
-                    let mut d = Diagnostic::error(format!("the function given to `.{what}()` must return `{rs}`, but this one returns `{frs}`"), body_span)
-                        .label(format!("this is `{frs}`"));
+                    let mut d = Diagnostic::error(
+                        format!("the function given to `.{what}()` must return `{rs}`, but this one returns `{frs}`"),
+                        body_span,
+                    )
+                    .label(format!("this is `{frs}`"));
                     if matches!(self.resolve(&r), Ty::Bool) {
                         d = d.help("Tarn doesn't treat numbers or strings as true/false; compare explicitly, e.g. `x % 2 == 0` or `s != \"\"`");
                     }
@@ -2086,7 +2216,10 @@ impl TypeChecker {
             }
             Ty::Var(_) | Ty::Any | Ty::Never => r,
             other => {
-                self.err(Diagnostic::error(format!("`.{what}()` needs a function, but this is `{}`", self.show(&other)), a.span));
+                self.err(Diagnostic::error(
+                    format!("`.{what}()` needs a function, but this is `{}`", self.show(&other)),
+                    a.span,
+                ));
                 r
             }
         }
@@ -2108,7 +2241,10 @@ impl TypeChecker {
             (Ty::Int | Ty::Float, "pow" | "min" | "max") => {
                 let base = r.clone();
                 match self.args(name, args, vec![Val(Ty::Float)], span) {
-                    Some(ts) if matches!(base, Ty::Int) && !(name == "pow" && int_literal(&args[0]).is_some_and(|l| l.starts_with('-'))) => {
+                    Some(ts)
+                        if matches!(base, Ty::Int)
+                            && !(name == "pow" && int_literal(&args[0]).is_some_and(|l| l.starts_with('-'))) =>
+                    {
                         num(self, &ts[0])
                     }
                     Some(_) if matches!(base, Ty::Int) => Ty::Float,
@@ -2314,8 +2450,14 @@ impl TypeChecker {
                     Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
                     other => {
                         self.err(
-                            Diagnostic::error(format!("`.sum()` only works on lists of numbers, but this is a `List<{}>`", self.show(&other)), span)
-                                .help("to join text, use `.join(\"\")`"),
+                            Diagnostic::error(
+                                format!(
+                                    "`.sum()` only works on lists of numbers, but this is a `List<{}>`",
+                                    self.show(&other)
+                                ),
+                                span,
+                            )
+                            .help("to join text, use `.join(\"\")`"),
                         );
                         Ty::Any
                     }
@@ -2415,8 +2557,11 @@ impl TypeChecker {
             Ty::Dyn(_) => {
                 let shown = self.show(&t);
                 self.err(
-                    Diagnostic::error(format!("a `{shown}` could be any type that implements it, so it has no fields to use"), fsp)
-                        .help(format!("add a method to the trait that gives the value, like `fn {name}(self) -> ...`")),
+                    Diagnostic::error(
+                        format!("a `{shown}` could be any type that implements it, so it has no fields to use"),
+                        fsp,
+                    )
+                    .help(format!("add a method to the trait that gives the value, like `fn {name}(self) -> ...`")),
                 );
                 Ty::Any
             }
@@ -2454,8 +2599,9 @@ impl TypeChecker {
             let xt = self.expr_expect(x, &ft);
             if !self.coerce(&ft, &xt) {
                 let (fs, xs) = (self.show(&ft), self.show(&xt));
-                let d = Diagnostic::error(format!("field `{f}` of `{name}` should be `{fs}`, but this is `{xs}`"), x.span)
-                    .label(format!("this is `{xs}`"));
+                let d =
+                    Diagnostic::error(format!("field `{f}` of `{name}` should be `{fs}`, but this is `{xs}`"), x.span)
+                        .label(format!("this is `{xs}`"));
                 let d = self.with_hint(d, &ft, &xt);
                 self.err(d);
             }
@@ -2469,8 +2615,11 @@ impl TypeChecker {
         let ri = self.resolve(&it);
         let bad_index = |c: &mut Self, what: &str| {
             c.err(
-                Diagnostic::error(format!("{what} indexes must be an `int` (or a range), but this is `{}`", c.show(&ri)), idx.span)
-                    .label("not an `int`"),
+                Diagnostic::error(
+                    format!("{what} indexes must be an `int` (or a range), but this is `{}`", c.show(&ri)),
+                    idx.span,
+                )
+                .label("not an `int`"),
             );
         };
         match self.resolve(&t) {
@@ -2561,7 +2710,10 @@ impl TypeChecker {
             (Ty::Str, Ty::Str) if add => Ty::Str,
             (Ty::List(x), Ty::List(y)) if add => {
                 if !self.unify(x, y) {
-                    self.err(Diagnostic::error(format!("can't add a `{sa}` and a `{sb}`"), span).help("lists can only be joined if they hold the same type"));
+                    self.err(
+                        Diagnostic::error(format!("can't add a `{sa}` and a `{sb}`"), span)
+                            .help("lists can only be joined if they hold the same type"),
+                    );
                 }
                 ra.clone()
             }
@@ -2571,7 +2723,10 @@ impl TypeChecker {
             (u, Ty::List(_)) if add && unknown(u) => rb.clone(),
             _ if unknown(&ra) || unknown(&rb) => Ty::Any,
             (Ty::Str, Ty::Int) if op == BinOp::Mul => {
-                self.err(Diagnostic::error("can't multiply a string with `*`", span).help("to repeat text, use `.repeat(n)`"));
+                self.err(
+                    Diagnostic::error("can't multiply a string with `*`", span)
+                        .help("to repeat text, use `.repeat(n)`"),
+                );
                 Ty::Any
             }
             (Ty::Str, Ty::Int | Ty::Float) | (Ty::Int | Ty::Float, Ty::Str) => {

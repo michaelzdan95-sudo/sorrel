@@ -200,7 +200,8 @@ impl Parser {
                 .label("not allowed inside a block")
                 .help("for a small helper, use a closure: `let double = |x| x * 2`")),
             Tok::Struct | Tok::Enum | Tok::Impl if !top => {
-                Err(Diagnostic::error("types and `impl` blocks must be declared at the top level", start).label("not allowed inside a block"))
+                Err(Diagnostic::error("types and `impl` blocks must be declared at the top level", start)
+                    .label("not allowed inside a block"))
             }
             Tok::Fn => Ok(Stmt::Fn(Rc::new(self.parse_fn(false)?))),
             Tok::Struct => self.parse_struct(),
@@ -221,7 +222,8 @@ impl Parser {
             }
             Tok::Ident(w) if w == "trait" && matches!(self.peek_at(1), Tok::Ident(_)) => {
                 if !top {
-                    return Err(Diagnostic::error("traits must be declared at the top level", start).label("not allowed inside a block"));
+                    return Err(Diagnostic::error("traits must be declared at the top level", start)
+                        .label("not allowed inside a block"));
                 }
                 self.parse_trait()
             }
@@ -233,9 +235,9 @@ impl Parser {
                     Tok::Ident(n) => n.clone(),
                     _ => String::new(),
                 };
-                Err(Diagnostic::error("Tarn doesn't need `mod`", start)
-                    .label("remove this")
-                    .help(format!("to load `{name}.tn`, write `use {name}` (it brings in everything `{name}.tn` defines)")))
+                Err(Diagnostic::error("Tarn doesn't need `mod`", start).label("remove this").help(format!(
+                    "to load `{name}.tn`, write `use {name}` (it brings in everything `{name}.tn` defines)"
+                )))
             }
             Tok::Ident(w) if w == "use" && matches!(self.peek_at(1), Tok::Ident(_)) => {
                 if !top {
@@ -246,8 +248,11 @@ impl Parser {
                 while self.eat(&Tok::ColonColon) {
                     if self.at(&Tok::LBrace) || self.at(&Tok::Star) {
                         let module = path.join("::");
-                        return Err(Diagnostic::error("importing single items isn't supported yet", start.to(self.span()))
-                            .help(format!("write `use {module}`: it brings in everything the module defines")));
+                        return Err(Diagnostic::error(
+                            "importing single items isn't supported yet",
+                            start.to(self.span()),
+                        )
+                        .help(format!("write `use {module}`: it brings in everything the module defines")));
                     }
                     path.push(self.expect_ident("a module name")?.0);
                 }
@@ -345,7 +350,16 @@ impl Parser {
     fn parse_fn_in(&mut self, in_impl: bool, in_trait: bool) -> PResult<FnDecl> {
         self.expect(&Tok::Fn, "`fn`")?;
         let (name, name_span) = match self.peek().clone() {
-            Tok::And | Tok::Or | Tok::Not | Tok::In | Tok::Match | Tok::Loop | Tok::While | Tok::For | Tok::If | Tok::Else => {
+            Tok::And
+            | Tok::Or
+            | Tok::Not
+            | Tok::In
+            | Tok::Match
+            | Tok::Loop
+            | Tok::While
+            | Tok::For
+            | Tok::If
+            | Tok::Else => {
                 let sp = self.span();
                 let word = self.peek().describe();
                 return Err(Diagnostic::error(format!("{word} is a keyword, so it can't be a function name"), sp)
@@ -375,11 +389,13 @@ impl Parser {
                     self.advance();
                     self_kind = if mutable { SelfKind::Var } else { SelfKind::Imm };
                     if self.at(&Tok::Colon) {
-                        return Err(Diagnostic::error("`self` doesn't need a type", self.span()).help("write just `self` or `var self`"));
+                        return Err(Diagnostic::error("`self` doesn't need a type", self.span())
+                            .help("write just `self` or `var self`"));
                     }
                 }
                 Tok::Ident(w) if w == "mut" => {
-                    return Err(Diagnostic::error("Tarn writes `var` instead of `mut`", self.span()).label("change this to `var`"));
+                    return Err(Diagnostic::error("Tarn writes `var` instead of `mut`", self.span())
+                        .label("change this to `var`"));
                 }
                 _ => {
                     let (pname, psp) = self.expect_ident("a parameter name")?;
@@ -396,7 +412,17 @@ impl Parser {
         if in_trait && matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::RBrace) {
             let sp = self.prev_span();
             let body = Block { stmts: Vec::new(), span: sp };
-            return Ok(FnDecl { name, generics, bounds, has_body: false, self_kind, params, ret, body, span: name_span });
+            return Ok(FnDecl {
+                name,
+                generics,
+                bounds,
+                has_body: false,
+                self_kind,
+                params,
+                ret,
+                body,
+                span: name_span,
+            });
         }
         if !self.at(&Tok::LBrace) {
             let mut d = self.unexpected("`{` to start the function body");
@@ -441,7 +467,8 @@ impl Parser {
                 let ret = if self.eat(&Tok::Arrow) { Some(Box::new(self.parse_type()?)) } else { None };
                 Ok(TypeExpr::Fn { params, ret, span: sp.to(self.prev_span()) })
             }
-            Tok::LBracket => Err(Diagnostic::error("list types are written `List<T>`", sp).help("for example `List<int>` or `List<str>`")),
+            Tok::LBracket => Err(Diagnostic::error("list types are written `List<T>`", sp)
+                .help("for example `List<int>` or `List<str>`")),
             Tok::Ident(name) => {
                 self.advance();
                 let name = if name == "Self" {
@@ -478,8 +505,9 @@ impl Parser {
             *c = c.to_ascii_uppercase();
         }
         let fixed: String = fixed.into_iter().collect();
-        Err(Diagnostic::error(format!("{what} names must start with a capital letter"), span)
-            .help(format!("rename it to `{fixed}` (capitals are how Tarn tells types and variants apart from variables)")))
+        Err(Diagnostic::error(format!("{what} names must start with a capital letter"), span).help(format!(
+            "rename it to `{fixed}` (capitals are how Tarn tells types and variants apart from variables)"
+        )))
     }
 
     fn parse_struct(&mut self) -> PResult<Stmt> {
@@ -764,10 +792,15 @@ impl Parser {
         while !self.eat(&Tok::RParen) {
             args.push(self.parse_expr()?);
             if !self.eat(&Tok::Comma) {
-                if matches!(self.peek(), Tok::Eq | Tok::PlusEq | Tok::MinusEq | Tok::StarEq | Tok::SlashEq | Tok::PercentEq) {
+                if matches!(
+                    self.peek(),
+                    Tok::Eq | Tok::PlusEq | Tok::MinusEq | Tok::StarEq | Tok::SlashEq | Tok::PercentEq
+                ) {
                     return Err(Diagnostic::error("can't assign a value here", self.span())
                         .label("assignments must be on their own line")
-                        .help("to add up or collect values, use a `for` loop, or methods like `.sum()` and `.fold()`"));
+                        .help(
+                            "to add up or collect values, use a `for` loop, or methods like `.sum()` and `.fold()`",
+                        ));
                 }
                 self.expect(&Tok::RParen, "`,` or `)`")?;
                 break;
@@ -799,7 +832,10 @@ impl Parser {
                             if self.at(&Tok::LParen) {
                                 let args = self.parse_args()?;
                                 let span = e.span.to(self.prev_span());
-                                e = Expr { kind: ExprKind::Method { recv: Box::new(e), name, args, name_span: nsp }, span };
+                                e = Expr {
+                                    kind: ExprKind::Method { recv: Box::new(e), name, args, name_span: nsp },
+                                    span,
+                                };
                             } else {
                                 let span = e.span.to(nsp);
                                 e = Expr { kind: ExprKind::Field(Box::new(e), name, nsp), span };
@@ -828,7 +864,10 @@ impl Parser {
     }
 
     fn starts_expr(&self) -> bool {
-        !matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::RBrace | Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Eof)
+        !matches!(
+            self.peek(),
+            Tok::Newline | Tok::Semi | Tok::RBrace | Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Eof
+        )
     }
 
     fn parse_primary(&mut self) -> PResult<Expr> {
@@ -919,7 +958,9 @@ impl Parser {
                 self.advance();
                 let pat = self.parse_pattern_single(false)?;
                 if !self.at(&Tok::In) {
-                    return Err(self.unexpected("`in`").help("loops look like `for item in list { ... }` or `for i in 0..10 { ... }`"));
+                    return Err(self
+                        .unexpected("`in`")
+                        .help("loops look like `for item in list { ... }` or `for i in 0..10 { ... }`"));
                 }
                 self.advance();
                 let iter = self.parse_expr_no_struct()?;
@@ -1140,7 +1181,9 @@ impl Parser {
         self.skip_newlines();
         while !self.at(&Tok::RBrace) {
             if self.at(&Tok::Eof) {
-                return Err(Diagnostic::error("this `match` is never closed", start).help("add a `}` after the last arm"));
+                return Err(
+                    Diagnostic::error("this `match` is never closed", start).help("add a `}` after the last arm")
+                );
             }
             let pat = self.parse_pattern()?;
             let guard = if self.eat(&Tok::If) { Some(self.parse_expr()?) } else { None };

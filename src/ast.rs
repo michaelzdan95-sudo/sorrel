@@ -182,17 +182,39 @@ pub struct Block {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Let { pat: Pattern, mutable: bool, ty: Option<TypeExpr>, value: Expr, span: Span },
-    Const { name: String, ty: Option<TypeExpr>, value: Expr, span: Span },
-    Assign { target: Expr, op: Option<BinOp>, value: Expr, span: Span },
-    Expr { expr: Expr, semi: bool },
+    Let {
+        pat: Pattern,
+        mutable: bool,
+        ty: Option<TypeExpr>,
+        value: Expr,
+        span: Span,
+    },
+    Const {
+        name: String,
+        ty: Option<TypeExpr>,
+        value: Expr,
+        span: Span,
+    },
+    Assign {
+        target: Expr,
+        op: Option<BinOp>,
+        value: Expr,
+        span: Span,
+    },
+    Expr {
+        expr: Expr,
+        semi: bool,
+    },
     Fn(Rc<FnDecl>),
     Struct(Rc<StructDecl>),
     Enum(Rc<EnumDecl>),
     Impl(Rc<ImplDecl>),
     Trait(Rc<TraitDecl>),
     /// `use geometry` or `use shapes::circle`: load another file.
-    Use { path: Vec<String>, span: Span },
+    Use {
+        path: Vec<String>,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,26 +301,57 @@ pub enum ExprKind {
     List(Vec<Expr>),
     Map(Vec<(Expr, Expr)>),
     Tuple(Vec<Expr>),
-    StructLit { name: String, fields: Vec<(String, Expr, Span)> },
+    StructLit {
+        name: String,
+        fields: Vec<(String, Expr, Span)>,
+    },
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
-    Method { recv: Box<Expr>, name: String, args: Vec<Expr>, name_span: Span },
+    Method {
+        recv: Box<Expr>,
+        name: String,
+        args: Vec<Expr>,
+        name_span: Span,
+    },
     Field(Box<Expr>, String, Span),
     TupleIndex(Box<Expr>, usize, Span),
     Index(Box<Expr>, Box<Expr>),
-    If { cond: Box<Expr>, then: Block, els: Option<Box<Expr>> },
-    IfLet { pat: Pattern, value: Box<Expr>, then: Block, els: Option<Box<Expr>> },
-    While { cond: Box<Expr>, body: Block },
-    For { pat: Pattern, iter: Box<Expr>, body: Block },
+    If {
+        cond: Box<Expr>,
+        then: Block,
+        els: Option<Box<Expr>>,
+    },
+    IfLet {
+        pat: Pattern,
+        value: Box<Expr>,
+        then: Block,
+        els: Option<Box<Expr>>,
+    },
+    While {
+        cond: Box<Expr>,
+        body: Block,
+    },
+    For {
+        pat: Pattern,
+        iter: Box<Expr>,
+        body: Block,
+    },
     Loop(Block),
     Break(Option<Box<Expr>>),
     Continue,
     Return(Option<Box<Expr>>),
     Block(Block),
-    Match { subject: Box<Expr>, arms: Vec<Arm> },
+    Match {
+        subject: Box<Expr>,
+        arms: Vec<Arm>,
+    },
     Closure(Rc<Closure>),
-    Range { start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     /// `expr?`
     Try(Box<Expr>),
 }
@@ -320,7 +373,12 @@ pub enum PatKind {
     Bool(bool),
     Range(i64, i64, bool),
     /// `rest` is set for `Name(..)`, which ignores the whole payload.
-    Variant { enum_name: Option<String>, variant: String, args: Vec<Pattern>, rest: bool },
+    Variant {
+        enum_name: Option<String>,
+        variant: String,
+        args: Vec<Pattern>,
+        rest: bool,
+    },
     Tuple(Vec<Pattern>),
     Or(Vec<Pattern>),
 }
@@ -379,7 +437,9 @@ pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
             }
         }
         ExprKind::StructLit { fields, .. } => fields.iter().for_each(|(_, x, _)| collect_idents(x, out)),
-        ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) | ExprKind::Try(x) => collect_idents(x, out),
+        ExprKind::Unary(_, x) | ExprKind::Field(x, ..) | ExprKind::TupleIndex(x, ..) | ExprKind::Try(x) => {
+            collect_idents(x, out)
+        }
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             collect_idents(a, out);
             collect_idents(b, out);

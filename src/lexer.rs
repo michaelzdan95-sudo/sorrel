@@ -302,7 +302,9 @@ impl<'a> Lexer<'a> {
         let mut depth = 1;
         while depth > 0 {
             if self.pos >= self.b.len() {
-                return Err(self.err("this comment is never closed", start, start + 2).help("add `*/` to end the comment"));
+                return Err(self
+                    .err("this comment is never closed", start, start + 2)
+                    .help("add `*/` to end the comment"));
             }
             if self.peek(0) == b'/' && self.peek(1) == b'*' {
                 depth += 1;
@@ -522,7 +524,9 @@ impl<'a> Lexer<'a> {
             (b'%', b'=') => (Tok::PercentEq, 2),
             (b'%', _) => (Tok::Percent, 1),
             (b'!', _) => {
-                return Err(self.err("Tarn uses `not` instead of `!`", start, start + 1).help("write `not done` instead of `!done`"));
+                return Err(self
+                    .err("Tarn uses `not` instead of `!`", start, start + 1)
+                    .help("write `not done` instead of `!done`"));
             }
             (b'&', b'&') => {
                 return Err(self.err("Tarn uses `and` instead of `&&`", start, start + 2).help("write `a and b`"));
@@ -534,7 +538,9 @@ impl<'a> Lexer<'a> {
                     .help("values are passed directly, so you never need `&` or `&mut`. To let a method change its value, write `var self`"));
             }
             (b'\'', _) => {
-                return Err(self.err("use double quotes for text", start, start + 1).help("Tarn has no separate character type: write \"a\" instead of 'a'"));
+                return Err(self
+                    .err("use double quotes for text", start, start + 1)
+                    .help("Tarn has no separate character type: write \"a\" instead of 'a'"));
             }
             _ => {
                 let ch = self.src[start..].chars().next().unwrap_or('?');

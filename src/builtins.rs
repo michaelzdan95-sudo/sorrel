@@ -10,23 +10,74 @@ use crate::value::*;
 
 const BUILTIN_FNS: &[&str] = &["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"];
 
-pub const MUTATING_METHODS: &[&str] = &["push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse", "extend"];
+pub const MUTATING_METHODS: &[&str] =
+    &["push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse", "extend"];
 
 const INT_METHODS: &[&str] = &["abs", "pow", "to_float", "to_str", "min", "max", "clamp"];
-const FLOAT_METHODS: &[&str] = &["abs", "floor", "ceil", "round", "sqrt", "pow", "to_int", "to_str", "min", "max", "clamp"];
+const FLOAT_METHODS: &[&str] =
+    &["abs", "floor", "ceil", "round", "sqrt", "pow", "to_int", "to_str", "min", "max", "clamp"];
 const STR_METHODS: &[&str] = &[
-    "len", "is_empty", "upper", "lower", "trim", "split", "lines", "words", "chars", "contains", "starts_with",
-    "ends_with", "replace", "repeat", "reversed", "to_int", "to_float", "to_str",
+    "len",
+    "is_empty",
+    "upper",
+    "lower",
+    "trim",
+    "split",
+    "lines",
+    "words",
+    "chars",
+    "contains",
+    "starts_with",
+    "ends_with",
+    "replace",
+    "repeat",
+    "reversed",
+    "to_int",
+    "to_float",
+    "to_str",
 ];
 const LIST_METHODS: &[&str] = &[
-    "len", "is_empty", "contains", "index_of", "get", "first", "last", "map", "filter", "find", "any", "all",
-    "count", "fold", "sum", "min", "max", "sorted", "sorted_by", "reversed", "join", "enumerate", "zip", "take",
-    "skip", "flatten", "to_str", "push", "pop", "insert", "remove", "clear", "sort", "sort_by", "reverse",
+    "len",
+    "is_empty",
+    "contains",
+    "index_of",
+    "get",
+    "first",
+    "last",
+    "map",
+    "filter",
+    "find",
+    "any",
+    "all",
+    "count",
+    "fold",
+    "sum",
+    "min",
+    "max",
+    "sorted",
+    "sorted_by",
+    "reversed",
+    "join",
+    "enumerate",
+    "zip",
+    "take",
+    "skip",
+    "flatten",
+    "to_str",
+    "push",
+    "pop",
+    "insert",
+    "remove",
+    "clear",
+    "sort",
+    "sort_by",
+    "reverse",
     "extend",
 ];
 const MAP_METHODS: &[&str] =
     &["len", "is_empty", "get", "get_or", "has", "keys", "values", "entries", "to_str", "insert", "remove", "clear"];
-const OPTION_METHODS: &[&str] = &["is_some", "is_none", "unwrap", "expect", "unwrap_or", "map", "and_then", "ok_or", "to_str"];
+const OPTION_METHODS: &[&str] =
+    &["is_some", "is_none", "unwrap", "expect", "unwrap_or", "map", "and_then", "ok_or", "to_str"];
 const RESULT_METHODS: &[&str] =
     &["is_ok", "is_err", "unwrap", "expect", "unwrap_or", "map", "map_err", "ok", "err", "to_str"];
 const RANGE_METHODS: &[&str] = &["len", "contains", "to_list", "to_str"];
@@ -155,7 +206,11 @@ fn want_bool(v: Value, method: &str, span: Span) -> R<bool> {
     match v {
         Value::Bool(b) => Ok(b),
         other => rt_err(
-            format!("the function given to `.{method}()` must return `true` or `false`, but it returned {} `{}`", other.type_name(), other.short()),
+            format!(
+                "the function given to `.{method}()` must return `true` or `false`, but it returned {} `{}`",
+                other.type_name(),
+                other.short()
+            ),
             span,
         ),
     }
@@ -184,10 +239,15 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
             match &args[0] {
                 Value::Bool(true) => Ok(Value::Unit),
                 Value::Bool(false) => {
-                    let msg = args.get(1).map(|m| format!("assertion failed: {}", m.display())).unwrap_or_else(|| "assertion failed".into());
+                    let msg = args
+                        .get(1)
+                        .map(|m| format!("assertion failed: {}", m.display()))
+                        .unwrap_or_else(|| "assertion failed".into());
                     rt_err(msg, span)
                 }
-                other => rt_err(format!("`assert` needs a `bool`, but got {} `{}`", other.type_name(), other.short()), span),
+                other => {
+                    rt_err(format!("`assert` needs a `bool`, but got {} `{}`", other.type_name(), other.short()), span)
+                }
             }
         }
         "assert_eq" => {
@@ -198,10 +258,7 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
                 return Ok(Value::Unit);
             }
             let extra = args.get(2).map(|m| format!(": {}", m.display())).unwrap_or_default();
-            rt_err(
-                format!("assertion failed{extra}\n   left: {}\n  right: {}", args[0].debug(), args[1].debug()),
-                span,
-            )
+            rt_err(format!("assertion failed{extra}\n   left: {}\n  right: {}", args[0].debug(), args[1].debug()), span)
         }
         "type_of" => {
             if args.len() != 1 {
@@ -238,7 +295,14 @@ pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<V
 
 // ---------------------------------------------------------------- methods
 
-pub fn call_method(it: &mut Interp, recv: Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+pub fn call_method(
+    it: &mut Interp,
+    recv: Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
     if name == "to_str" {
         want(name, &args, 0, span)?;
         return Ok(Value::str(&it.display(&recv, span)?));
@@ -318,7 +382,9 @@ fn int_method(n: i64, recv: &Value, name: &str, args: Vec<Value>, span: Span, na
         "min" | "max" => {
             want(name, &args, 1, span)?;
             let other = &args[0];
-            let ord = compare(recv, other).ok_or(()).or_else(|_| rt_err(format!("can't compare int with {}", other.type_name()), span))?;
+            let ord = compare(recv, other)
+                .ok_or(())
+                .or_else(|_| rt_err(format!("can't compare int with {}", other.type_name()), span))?;
             let pick_self = if name == "min" { ord != Ordering::Greater } else { ord != Ordering::Less };
             Ok(if pick_self { recv.clone() } else { other.clone() })
         }
@@ -611,9 +677,18 @@ fn list_method(
                         Some(n) => Value::Int(n),
                         None => return overflow(span),
                     },
-                    (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => Value::Float(as_f64(&acc) + as_f64(x)),
+                    (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+                        Value::Float(as_f64(&acc) + as_f64(x))
+                    }
                     (_, other) => {
-                        return rt_err(format!("`.sum()` only works on numbers, but the list contains {} `{}`", other.type_name(), other.short()), span)
+                        return rt_err(
+                            format!(
+                                "`.sum()` only works on numbers, but the list contains {} `{}`",
+                                other.type_name(),
+                                other.short()
+                            ),
+                            span,
+                        )
                     }
                 };
             }
@@ -626,9 +701,9 @@ fn list_method(
                 best = Some(match best {
                     None => x,
                     Some(b) => {
-                        let ord = compare(x, b)
-                            .ok_or(())
-                            .or_else(|_| rt_err(format!("can't compare {} with {}", x.type_name(), b.type_name()), span))?;
+                        let ord = compare(x, b).ok_or(()).or_else(|_| {
+                            rt_err(format!("can't compare {} with {}", x.type_name(), b.type_name()), span)
+                        })?;
                         if (name == "min" && ord == Ordering::Less) || (name == "max" && ord == Ordering::Greater) {
                             x
                         } else {
@@ -661,7 +736,9 @@ fn list_method(
         }
         "enumerate" => {
             want(name, &args, 0, span)?;
-            Ok(Value::list(l.iter().enumerate().map(|(i, x)| Value::tuple(vec![Value::Int(i as i64), x.clone()])).collect()))
+            Ok(Value::list(
+                l.iter().enumerate().map(|(i, x)| Value::tuple(vec![Value::Int(i as i64), x.clone()])).collect(),
+            ))
         }
         "zip" => {
             want(name, &args, 1, span)?;
@@ -673,7 +750,8 @@ fn list_method(
         "take" | "skip" => {
             want(name, &args, 1, span)?;
             let n = int_arg(&args[0], "the count", span)?.max(0) as usize;
-            let v: Vec<Value> = if name == "take" { l.iter().take(n).cloned().collect() } else { l.iter().skip(n).cloned().collect() };
+            let v: Vec<Value> =
+                if name == "take" { l.iter().take(n).cloned().collect() } else { l.iter().skip(n).cloned().collect() };
             Ok(Value::list(v))
         }
         "flatten" => {
@@ -682,7 +760,12 @@ fn list_method(
             for x in l.iter() {
                 match x {
                     Value::List(inner) => out.extend(inner.iter().cloned()),
-                    other => return rt_err(format!("`.flatten()` needs a list of lists, but found {}", other.type_name()), span),
+                    other => {
+                        return rt_err(
+                            format!("`.flatten()` needs a list of lists, but found {}", other.type_name()),
+                            span,
+                        )
+                    }
                 }
             }
             Ok(Value::list(out))
@@ -691,7 +774,14 @@ fn list_method(
     }
 }
 
-fn map_method(m: Rc<Vec<(Value, Value)>>, recv: &Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+fn map_method(
+    m: Rc<Vec<(Value, Value)>>,
+    recv: &Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
     let find = |k: &Value| m.iter().find(|(kk, _)| values_equal(kk, k)).map(|(_, v)| v.clone());
     match name {
         "len" => {
@@ -852,7 +942,14 @@ fn result_method(
 }
 
 /// Methods that change the value they're called on (`xs.push(1)`).
-pub fn call_method_mut(it: &mut Interp, recv: &mut Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
+pub fn call_method_mut(
+    it: &mut Interp,
+    recv: &mut Value,
+    name: &str,
+    args: Vec<Value>,
+    span: Span,
+    name_span: Span,
+) -> R<Value> {
     match recv {
         Value::List(l) => match name {
             "push" => {
@@ -868,7 +965,10 @@ pub fn call_method_mut(it: &mut Interp, recv: &mut Value, name: &str, args: Vec<
                 want(name, &args, 2, span)?;
                 let i = int_arg(&args[0], "the index", span)?;
                 if i < 0 || i as usize > l.len() {
-                    return rt_err(format!("can't insert at index {i}: the list has {} item{}", l.len(), plural(l.len())), span);
+                    return rt_err(
+                        format!("can't insert at index {i}: the list has {} item{}", l.len(), plural(l.len())),
+                        span,
+                    );
                 }
                 Rc::make_mut(l).insert(i as usize, args[1].clone());
                 Ok(Value::Unit)

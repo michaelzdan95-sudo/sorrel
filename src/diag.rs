@@ -253,7 +253,11 @@ fn mark<'a>(src: &Source, span: Span, label: &'a str, ch: char, color: &'a str) 
     let (end_line, end_col) = src.line_col(span.end);
     let (_, _, base) = src.file_at(span.start);
     let chars: Vec<char> = src.line_of(span.start, line).chars().collect();
-    let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { (chars.len() + 1).saturating_sub(col).max(1) };
+    let width = if end_line == line {
+        end_col.saturating_sub(col).max(1)
+    } else {
+        (chars.len() + 1).saturating_sub(col).max(1)
+    };
     let visual = |n: usize| -> usize { chars.iter().take(n).map(|ch| if *ch == '\t' { 4 } else { 1 }).sum() };
     let pad = visual(col - 1);
     let width = visual(col - 1 + width).saturating_sub(pad).max(1);
@@ -284,7 +288,17 @@ fn snippet(out: &mut String, src: &Source, line: usize, marks: &[&Mark], w: usiz
     let _ = writeln!(out, "{:w$} {}|{} {}", "", c.blue, c.reset, row);
     for m in marks[..marks.len() - 1].iter().rev() {
         if !m.label.is_empty() {
-            let _ = writeln!(out, "{:w$} {}|{} {}{}{}{}", "", c.blue, c.reset, " ".repeat(m.pad), m.color, m.label, c.reset);
+            let _ = writeln!(
+                out,
+                "{:w$} {}|{} {}{}{}{}",
+                "",
+                c.blue,
+                c.reset,
+                " ".repeat(m.pad),
+                m.color,
+                m.label,
+                c.reset
+            );
         }
     }
 }

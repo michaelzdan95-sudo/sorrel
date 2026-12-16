@@ -106,7 +106,9 @@ pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[PreludeVar]
 fn name_hint(name: &str) -> Option<&'static str> {
     Some(match name {
         "println" | "printf" | "puts" | "console" | "echo" | "printLn" => "to print, use `print(...)`",
-        "null" | "nil" | "undefined" | "NULL" | "Null" | "Nil" => "Tarn has no null. Use `None` to mean \"no value\" (it's an `Option`)",
+        "null" | "nil" | "undefined" | "NULL" | "Null" | "Nil" => {
+            "Tarn has no null. Use `None` to mean \"no value\" (it's an `Option`)"
+        }
         "this" => "use `self` inside methods",
         "len" | "length" => "length is a method: `xs.len()`",
         "str" | "int" | "float" | "String" | "parseInt" | "Number" => {
@@ -115,7 +117,9 @@ fn name_hint(name: &str) -> Option<&'static str> {
         "True" | "TRUE" => "booleans are lowercase: `true`",
         "False" | "FALSE" => "booleans are lowercase: `false`",
         "Vec" | "vec" | "Array" => "write a list directly: `[1, 2, 3]` (or `[]` for an empty one)",
-        "HashMap" | "dict" | "Dict" | "BTreeMap" => "write a map directly: `[\"key\": value]` (or `[:]` for an empty one)",
+        "HashMap" | "dict" | "Dict" | "BTreeMap" => {
+            "write a map directly: `[\"key\": value]` (or `[:]` for an empty one)"
+        }
         "range" => "write ranges as `0..10` (or `0..=10` to include 10)",
         "elif" | "elsif" => "write `else if`",
         "function" | "def" | "func" => "declare functions with `fn`",
@@ -132,7 +136,9 @@ fn type_hint(name: &str) -> Option<&'static str> {
         "f32" | "f64" | "Float" | "double" | "Double" => "Tarn has one decimal type: `float` (64-bit)",
         "String" | "string" | "char" | "Str" | "Char" => "use `str` for text",
         "Vec" | "Array" | "list" | "array" => "use `List<T>`, for example `List<int>`",
-        "HashMap" | "BTreeMap" | "Dict" | "dict" | "map" | "HashMapStr" => "use `Map<K, V>`, for example `Map<str, int>`",
+        "HashMap" | "BTreeMap" | "Dict" | "dict" | "map" | "HashMapStr" => {
+            "use `Map<K, V>`, for example `Map<str, int>`"
+        }
         "Bool" | "boolean" | "Boolean" => "use `bool`",
         "void" | "None" | "Void" | "unit" => "to return nothing, leave out the return type",
         "option" => "use `Option<T>`",
@@ -196,9 +202,12 @@ impl Checker {
                         if report {
                             if let Some(prev) = seen_methods.get(&key) {
                                 self.diags.push(
-                                    Diagnostic::error(format!("`{}::{}` is defined more than once", i.type_name, m.name), m.span)
-                                        .label("defined again here")
-                                        .secondary(*prev, "first defined here"),
+                                    Diagnostic::error(
+                                        format!("`{}::{}` is defined more than once", i.type_name, m.name),
+                                        m.span,
+                                    )
+                                    .label("defined again here")
+                                    .secondary(*prev, "first defined here"),
                                 );
                             }
                             seen_methods.insert(key, m.span);
@@ -231,7 +240,10 @@ impl Checker {
                     let mut names = HashSet::new();
                     for f in &d.fields {
                         if !names.insert(f.name.clone()) {
-                            self.err(Diagnostic::error(format!("`{}` has two fields named `{}`", d.name, f.name), f.span));
+                            self.err(Diagnostic::error(
+                                format!("`{}` has two fields named `{}`", d.name, f.name),
+                                f.span,
+                            ));
                         }
                         if let Some(t) = &f.ty {
                             self.check_type(t, &d.generics);
@@ -248,20 +260,32 @@ impl Checker {
                 Stmt::Impl(i) if i.trait_name.is_some() => self.check_trait_impl(i),
                 Stmt::Impl(i) if matches!(self.types.get(&i.type_name), Some(TypeInfo::Trait(_))) => {
                     self.err(
-                        Diagnostic::error(format!("can't add methods to the trait `{}` with `impl`", i.type_name), i.type_span)
-                            .help(format!("put methods with a default body inside `trait {} {{ ... }}` itself", i.type_name)),
+                        Diagnostic::error(
+                            format!("can't add methods to the trait `{}` with `impl`", i.type_name),
+                            i.type_span,
+                        )
+                        .help(format!(
+                            "put methods with a default body inside `trait {} {{ ... }}` itself",
+                            i.type_name
+                        )),
                     );
                 }
                 Stmt::Trait(t) => {
                     let mut seen = HashSet::new();
                     for m in &t.methods {
                         if !seen.insert(m.name.clone()) {
-                            self.err(Diagnostic::error(format!("trait `{}` has two methods named `{}`", t.name, m.name), m.span));
+                            self.err(Diagnostic::error(
+                                format!("trait `{}` has two methods named `{}`", t.name, m.name),
+                                m.span,
+                            ));
                         }
                         if m.self_kind == SelfKind::None {
                             self.err(
-                                Diagnostic::error(format!("trait methods need `self`, but `{}` doesn't take it", m.name), m.span)
-                                    .help(format!("write `fn {}(self, ...)`", m.name)),
+                                Diagnostic::error(
+                                    format!("trait methods need `self`, but `{}` doesn't take it", m.name),
+                                    m.span,
+                                )
+                                .help(format!("write `fn {}(self, ...)`", m.name)),
                             );
                         }
                     }
@@ -278,7 +302,10 @@ impl Checker {
                     }
                 }
                 Stmt::Fn(f) if f.name == "main" && !f.params.is_empty() => {
-                    self.err(Diagnostic::error("`main` can't take parameters", f.span).help("read input with `input()` instead"));
+                    self.err(
+                        Diagnostic::error("`main` can't take parameters", f.span)
+                            .help("read input with `input()` instead"),
+                    );
                 }
                 _ => {}
             }
@@ -291,13 +318,20 @@ impl Checker {
         let tr = match self.types.get(&tname).cloned() {
             Some(TypeInfo::Trait(t)) => t,
             Some(_) => {
-                self.err(Diagnostic::error(format!("`{tname}` isn't a trait"), tspan).help(format!("write `impl {tname} {{ ... }}` to add methods to it")));
+                self.err(
+                    Diagnostic::error(format!("`{tname}` isn't a trait"), tspan)
+                        .help(format!("write `impl {tname} {{ ... }}` to add methods to it")),
+                );
                 return;
             }
             None => {
                 let mut d = Diagnostic::error(format!("can't find a trait named `{tname}`"), tspan).label("not found");
-                let names: Vec<String> =
-                    self.types.iter().filter(|(_, t)| matches!(t, TypeInfo::Trait(_))).map(|(n, _)| n.clone()).collect();
+                let names: Vec<String> = self
+                    .types
+                    .iter()
+                    .filter(|(_, t)| matches!(t, TypeInfo::Trait(_)))
+                    .map(|(n, _)| n.clone())
+                    .collect();
                 if let Some(s) = suggest(&tname, names.iter().map(|s| s.as_str())) {
                     d = d.help(format!("did you mean `{s}`?"));
                 } else {
@@ -324,7 +358,8 @@ impl Checker {
             match tr.methods.iter().find(|t| t.name == m.name) {
                 None => {
                     let names: Vec<&str> = tr.methods.iter().map(|t| t.name.as_str()).collect();
-                    let mut d = Diagnostic::error(format!("`{}` isn't a method of the trait `{tname}`", m.name), m.span);
+                    let mut d =
+                        Diagnostic::error(format!("`{}` isn't a method of the trait `{tname}`", m.name), m.span);
                     d = match suggest(&m.name, names.iter().copied()) {
                         Some(s) => d.help(format!("did you mean `{s}`?")),
                         None => d.help(format!("move it to a separate `impl {ty} {{ ... }}` block")),
@@ -334,9 +369,12 @@ impl Checker {
                 Some(t) => {
                     if t.self_kind != m.self_kind || t.params.len() != m.params.len() {
                         self.err(
-                            Diagnostic::error(format!("`{}` doesn't match its signature in the trait `{tname}`", m.name), m.span)
-                                .label(format!("this is `{}`", m.signature()))
-                                .help(format!("the trait says `{}`", t.signature())),
+                            Diagnostic::error(
+                                format!("`{}` doesn't match its signature in the trait `{tname}`", m.name),
+                                m.span,
+                            )
+                            .label(format!("this is `{}`", m.signature()))
+                            .help(format!("the trait says `{}`", t.signature())),
                         );
                     }
                 }
@@ -362,11 +400,18 @@ impl Checker {
         for (_, b, sp) in &f.bounds {
             match self.types.get(b) {
                 Some(TypeInfo::Trait(_)) => {}
-                Some(_) => self.err(Diagnostic::error(format!("`{b}` isn't a trait"), *sp).help("only traits can be used as bounds: `<T: TraitName>`")),
+                Some(_) => self.err(
+                    Diagnostic::error(format!("`{b}` isn't a trait"), *sp)
+                        .help("only traits can be used as bounds: `<T: TraitName>`"),
+                ),
                 None => {
                     let mut d = Diagnostic::error(format!("can't find a trait named `{b}`"), *sp);
-                    let names: Vec<String> =
-                        self.types.iter().filter(|(_, t)| matches!(t, TypeInfo::Trait(_))).map(|(n, _)| n.clone()).collect();
+                    let names: Vec<String> = self
+                        .types
+                        .iter()
+                        .filter(|(_, t)| matches!(t, TypeInfo::Trait(_)))
+                        .map(|(n, _)| n.clone())
+                        .collect();
                     if let Some(s) = suggest(b, names.iter().map(|s| s.as_str())) {
                         d = d.help(format!("did you mean `{s}`?"));
                     }
@@ -457,7 +502,9 @@ impl Checker {
         out.extend(self.fns.keys().cloned());
         out.extend(self.consts.iter().cloned());
         out.extend(self.variant_owner.keys().cloned());
-        out.extend(["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"].iter().map(|s| s.to_string()));
+        out.extend(
+            ["print", "panic", "assert", "assert_eq", "type_of", "input", "read_file"].iter().map(|s| s.to_string()),
+        );
         out
     }
 
@@ -465,11 +512,15 @@ impl Checker {
         let d = if matches!(res, Res::TopLevelVar) {
             Diagnostic::error(format!("functions can't see the top-level variable `{name}`"), span)
                 .label("defined outside this function")
-                .help(format!("pass `{name}` in as a parameter, or if it never changes, declare it with `const {name} = ...`"))
+                .help(format!(
+                    "pass `{name}` in as a parameter, or if it never changes, declare it with `const {name} = ...`"
+                ))
         } else {
             let mut d = Diagnostic::error(format!("can't find `{name}` here"), span).label("not found");
             if name == "self" {
-                d = d.help("`self` only exists inside methods: functions in an `impl` block whose first parameter is `self`");
+                d = d.help(
+                    "`self` only exists inside methods: functions in an `impl` block whose first parameter is `self`",
+                );
             } else if name == "_" {
                 d = d.help("`_` can only be used in patterns, to ignore a value");
             } else if let Some(h) = name_hint(name) {
@@ -654,7 +705,9 @@ impl Checker {
         match self.resolve(root) {
             Res::Local { mutable: true, captured: false, .. } => {}
             Res::Local { captured: true, .. } => self.captured_error(root, "change", target.span),
-            Res::Local { mutable: false, kind, decl, .. } => self.immutable_error(root, "change", target.span, kind, decl),
+            Res::Local { mutable: false, kind, decl, .. } => {
+                self.immutable_error(root, "change", target.span, kind, decl)
+            }
             Res::Global => {
                 let what = if self.fns.contains_key(root) {
                     "a function"
@@ -729,7 +782,9 @@ impl Checker {
                         let action = format!("call `.{name}()` on");
                         match self.resolve(root) {
                             Res::Local { captured: true, .. } => self.captured_error(root, &action, recv.span),
-                            Res::Local { mutable: false, kind, decl, .. } => self.immutable_error(root, &action, recv.span, kind, decl),
+                            Res::Local { mutable: false, kind, decl, .. } => {
+                                self.immutable_error(root, &action, recv.span, kind, decl)
+                            }
                             _ => {}
                         }
                     }
@@ -792,8 +847,9 @@ impl Checker {
             ExprKind::Return(v) => {
                 if !self.in_fn && self.closure_bases.is_empty() {
                     self.err(
-                        Diagnostic::error("`return` can only be used inside a function", e.span)
-                            .help("to stop the program early, put the code in `fn main() { ... }` and return from there"),
+                        Diagnostic::error("`return` can only be used inside a function", e.span).help(
+                            "to stop the program early, put the code in `fn main() { ... }` and return from there",
+                        ),
                     );
                 }
                 if let Some(x) = v {
@@ -891,13 +947,15 @@ impl Checker {
         match self.types.get(name).cloned() {
             Some(TypeInfo::Struct(decl)) => {
                 let declared: Vec<&str> = decl.fields.iter().map(|f| f.name.as_str()).collect();
-                let missing: Vec<&str> = declared.iter().copied().filter(|f| !fields.iter().any(|(n, _, _)| n == f)).collect();
+                let missing: Vec<&str> =
+                    declared.iter().copied().filter(|f| !fields.iter().any(|(n, _, _)| n == f)).collect();
                 let mut seen = HashSet::new();
                 for (f, _, fsp) in fields {
                     if !seen.insert(f.clone()) {
                         self.err(Diagnostic::error(format!("field `{f}` is given twice"), *fsp));
                     } else if !declared.contains(&f.as_str()) {
-                        let mut d = Diagnostic::error(format!("`{name}` has no field `{f}`"), *fsp).label("unknown field");
+                        let mut d =
+                            Diagnostic::error(format!("`{name}` has no field `{f}`"), *fsp).label("unknown field");
                         let guess = suggest(f, missing.iter().copied())
                             .or_else(|| (missing.len() == 1).then(|| missing[0].to_string()))
                             .or_else(|| suggest(f, declared.iter().copied()));
@@ -911,8 +969,11 @@ impl Checker {
                 if !missing.is_empty() {
                     let list: Vec<String> = missing.iter().map(|m| format!("`{m}`")).collect();
                     self.err(
-                        Diagnostic::error(format!("missing field{} {} in `{name}`", plural(missing.len()), list.join(", ")), span)
-                            .help("every field needs a value when you create a struct"),
+                        Diagnostic::error(
+                            format!("missing field{} {} in `{name}`", plural(missing.len()), list.join(", ")),
+                            span,
+                        )
+                        .help("every field needs a value when you create a struct"),
                     );
                 }
             }
@@ -920,7 +981,10 @@ impl Checker {
                 self.err(Diagnostic::error(format!("`{name}` is a trait, not a struct"), span));
             }
             Some(TypeInfo::Enum(_)) => {
-                self.err(Diagnostic::error(format!("`{name}` is an enum, not a struct"), span).help(format!("create a value with `{name}::Variant`")));
+                self.err(
+                    Diagnostic::error(format!("`{name}` is an enum, not a struct"), span)
+                        .help(format!("create a value with `{name}::Variant`")),
+                );
             }
             None => {
                 let mut d = Diagnostic::error(format!("can't find a struct named `{name}`"), span);
@@ -994,7 +1058,9 @@ impl Checker {
                                     Some(s) => format!("did you mean `{en}::{s}`?"),
                                     None => format!("`{en}` has: {}", names.join(", ")),
                                 };
-                                self.err(Diagnostic::error(format!("`{en}` has no variant `{variant}`"), p.span).help(help));
+                                self.err(
+                                    Diagnostic::error(format!("`{en}` has no variant `{variant}`"), p.span).help(help),
+                                );
                                 None
                             }
                         },
@@ -1006,8 +1072,11 @@ impl Checker {
                     None => match self.variant_owner.get(variant).cloned() {
                         Some(owners) if owners.len() > 1 => {
                             self.err(
-                                Diagnostic::error(format!("`{variant}` is ambiguous: it's a variant of {}", owners.join(" and ")), p.span)
-                                    .help(format!("write the enum name too, e.g. `{}::{variant}`", owners[0])),
+                                Diagnostic::error(
+                                    format!("`{variant}` is ambiguous: it's a variant of {}", owners.join(" and ")),
+                                    p.span,
+                                )
+                                .help(format!("write the enum name too, e.g. `{}::{variant}`", owners[0])),
                             );
                             None
                         }
@@ -1035,7 +1104,11 @@ impl Checker {
                         };
                         self.err(
                             Diagnostic::error(
-                                format!("`{variant}` holds {a} value{}, but this pattern has {}", plural(a), args.len()),
+                                format!(
+                                    "`{variant}` holds {a} value{}, but this pattern has {}",
+                                    plural(a),
+                                    args.len()
+                                ),
                                 p.span,
                             )
                             .help(help),
@@ -1120,15 +1193,25 @@ impl Checker {
                 return;
             }
             let names: Vec<String> = missing.iter().map(|(v, _)| format!("`{v}`")).collect();
-            let example = missing
-                .iter()
-                .map(|(v, a)| if *a == 0 { format!("{v} => ...") } else { format!("{v}({}) => ...", vec!["_"; *a].join(", ")) })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let example =
+                missing
+                    .iter()
+                    .map(|(v, a)| {
+                        if *a == 0 {
+                            format!("{v} => ...")
+                        } else {
+                            format!("{v}({}) => ...", vec!["_"; *a].join(", "))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
             self.err(
                 Diagnostic::error(format!("this `match` doesn't handle every `{en}`"), match_span)
                     .label(format!("missing {}", names.join(", ")))
-                    .help(format!("add {}: `{example}` (or a `_ => ...` arm for everything else)", if missing.len() == 1 { "an arm" } else { "arms" })),
+                    .help(format!(
+                        "add {}: `{example}` (or a `_ => ...` arm for everything else)",
+                        if missing.len() == 1 { "an arm" } else { "arms" }
+                    )),
             );
         } else if bools[0] && bools[1] {
             // `true` and `false` both handled.

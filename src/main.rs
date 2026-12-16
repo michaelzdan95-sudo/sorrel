@@ -175,9 +175,11 @@ fn repl() -> i32 {
                     pat.bindings(&mut binds);
                     vars.extend(binds.into_iter().map(|(n, m)| (n, m || *mutable, None)));
                 }
-                ast::Stmt::Fn(_) | ast::Stmt::Struct(_) | ast::Stmt::Enum(_) | ast::Stmt::Impl(_) | ast::Stmt::Const { .. } => {
-                    items.push(s.clone())
-                }
+                ast::Stmt::Fn(_)
+                | ast::Stmt::Struct(_)
+                | ast::Stmt::Enum(_)
+                | ast::Stmt::Impl(_)
+                | ast::Stmt::Const { .. } => items.push(s.clone()),
                 _ => {}
             }
         }

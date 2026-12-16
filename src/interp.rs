@@ -209,7 +209,14 @@ impl Interp {
         }
         match self.call_user(&decl, Some(tname.clone()), Some(v.clone()), Vec::new(), span)?.0 {
             Value::Str(s) => Ok(Some(s.to_string())),
-            other => rt_err(format!("`{tname}::to_str` should return `str`, but it returned {} `{}`", other.type_name(), other.short()), decl.span),
+            other => rt_err(
+                format!(
+                    "`{tname}::to_str` should return `str`, but it returned {} `{}`",
+                    other.type_name(),
+                    other.short()
+                ),
+                decl.span,
+            ),
         }
     }
 
@@ -329,7 +336,12 @@ impl Interp {
     }
 
     fn declare(&mut self, name: &str, value: Value, mutable: bool) {
-        self.frame_mut().scopes.last_mut().expect("no scope").push(Var { name: name.into(), value, mutable, captured: false });
+        self.frame_mut().scopes.last_mut().expect("no scope").push(Var {
+            name: name.into(),
+            value,
+            mutable,
+            captured: false,
+        });
     }
 
     fn find_var(&self, name: &str) -> Option<&Var> {
@@ -369,7 +381,10 @@ impl Interp {
                     v = match self.conform(v, t) {
                         Ok(v) => v,
                         Err(v) => {
-                            return rt_err(format!("this should be `{t}`, but it's {} `{}`", v.type_name(), v.short()), value.span)
+                            return rt_err(
+                                format!("this should be `{t}`, but it's {} `{}`", v.type_name(), v.short()),
+                                value.span,
+                            )
                         }
                     };
                 }
@@ -391,7 +406,9 @@ impl Interp {
                 self.exec_assign(target, *op, value, *span)?;
                 Ok(Value::Unit)
             }
-            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) | Stmt::Use { .. } => Ok(Value::Unit),
+            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) | Stmt::Use { .. } => {
+                Ok(Value::Unit)
+            }
         }
     }
 
@@ -526,9 +543,15 @@ impl Interp {
                     }
                 }
                 (Seg::Index(Value::Int(_)), Value::Str(_)) => {
-                    return rt_err_help("can't change one character of a string", span, "build a new string instead, e.g. with `.replace()` or interpolation")
+                    return rt_err_help(
+                        "can't change one character of a string",
+                        span,
+                        "build a new string instead, e.g. with `.replace()` or interpolation",
+                    )
                 }
-                (_, other) => return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span),
+                (_, other) => {
+                    return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span)
+                }
             };
         }
         Ok(cur)
@@ -746,7 +769,10 @@ impl Interp {
                 match (&*en.enum_name, &*en.variant) {
                     ("Option", "Some") | ("Result", "Ok") => Ok(en.payload[0].clone()),
                     ("Option", "None") | ("Result", "Err") => Err(Ctrl::Return(v.clone())),
-                    _ => rt_err(format!("`?` only works on `Option` or `Result` values, but this is {}", en.enum_name), e.span),
+                    _ => rt_err(
+                        format!("`?` only works on `Option` or `Result` values, but this is {}", en.enum_name),
+                        e.span,
+                    ),
                 }
             }
         }
@@ -784,7 +810,9 @@ impl Interp {
 
     fn find_variant(&self, enum_name: Option<&str>, variant: &str) -> Option<(String, usize)> {
         match enum_name {
-            Some(en) => self.enums.get(en)?.variants.iter().find(|(v, _)| v == variant).map(|(_, a)| (en.to_string(), *a)),
+            Some(en) => {
+                self.enums.get(en)?.variants.iter().find(|(v, _)| v == variant).map(|(_, a)| (en.to_string(), *a))
+            }
             None => {
                 let en = self.variant_owner.get(variant)?.first()?.clone();
                 self.find_variant(Some(&en), variant)
@@ -839,7 +867,12 @@ impl Interp {
                     Ok(v) => v,
                     Err(v) => {
                         return rt_err(
-                            format!("field `{}` of `{name}` should be `{t}`, but got {} `{}`", f.name, v.type_name(), v.short()),
+                            format!(
+                                "field `{}` of `{name}` should be `{t}`, but got {} `{}`",
+                                f.name,
+                                v.type_name(),
+                                v.short()
+                            ),
                             expr.span,
                         )
                     }
@@ -955,7 +988,12 @@ impl Interp {
                 }
                 if args.len() != e.payload.len() {
                     return rt_err(
-                        format!("`{variant}` holds {} value{}, but this pattern has {}", e.payload.len(), plural(e.payload.len()), args.len()),
+                        format!(
+                            "`{variant}` holds {} value{}, but this pattern has {}",
+                            e.payload.len(),
+                            plural(e.payload.len()),
+                            args.len()
+                        ),
                         p.span,
                     );
                 }
@@ -1127,7 +1165,12 @@ impl Interp {
             Value::VariantCtor(en, vn, arity) => {
                 if args.len() != arity {
                     return rt_err(
-                        format!("`{vn}` holds {arity} value{} but {} {} given", plural(arity), args.len(), was_were(args.len())),
+                        format!(
+                            "`{vn}` holds {arity} value{} but {} {} given",
+                            plural(arity),
+                            args.len(),
+                            was_were(args.len())
+                        ),
                         span,
                     );
                 }
@@ -1139,7 +1182,12 @@ impl Interp {
                             Ok(v) => v,
                             Err(v) => {
                                 return rt_err(
-                                    format!("`{vn}` expects value {} to be `{t}`, but got {} `{}`", i + 1, v.type_name(), v.short()),
+                                    format!(
+                                        "`{vn}` expects value {} to be `{t}`, but got {} `{}`",
+                                        i + 1,
+                                        v.type_name(),
+                                        v.short()
+                                    ),
                                     span,
                                 )
                             }
@@ -1212,7 +1260,12 @@ impl Interp {
         }
         let mut scope = Vec::with_capacity(args.len() + 1);
         if let Some(sv) = self_val {
-            scope.push(Var { name: "self".into(), value: sv, mutable: decl.self_kind == SelfKind::Var, captured: false });
+            scope.push(Var {
+                name: "self".into(),
+                value: sv,
+                mutable: decl.self_kind == SelfKind::Var,
+                captured: false,
+            });
         }
         for (p, a) in decl.params.iter().zip(args) {
             let a = match &p.ty {
@@ -1220,7 +1273,12 @@ impl Interp {
                     Ok(v) => v,
                     Err(a) => {
                         return rt_err(
-                            format!("`{qual}` expects `{}` to be `{t}`, but got {} `{}`", p.name, a.type_name(), a.short()),
+                            format!(
+                                "`{qual}` expects `{}` to be `{t}`, but got {} `{}`",
+                                p.name,
+                                a.type_name(),
+                                a.short()
+                            ),
                             span,
                         )
                     }
@@ -1245,7 +1303,9 @@ impl Interp {
                 e.trace.push((qual, span));
                 return Err(Ctrl::Error(e));
             }
-            Err(Ctrl::Break(_)) | Err(Ctrl::Continue) => return rt_err("`break` or `continue` used outside of a loop", span),
+            Err(Ctrl::Break(_)) | Err(Ctrl::Continue) => {
+                return rt_err("`break` or `continue` used outside of a loop", span)
+            }
         };
         let v = match &decl.ret {
             Some(t) => match self.conform(v, t) {
@@ -1268,7 +1328,13 @@ impl Interp {
         Ok((v, final_self))
     }
 
-    fn call_closure(&mut self, decl: &Rc<Closure>, captured: &[(Rc<str>, Value)], args: Vec<Value>, span: Span) -> R<Value> {
+    fn call_closure(
+        &mut self,
+        decl: &Rc<Closure>,
+        captured: &[(Rc<str>, Value)],
+        args: Vec<Value>,
+        span: Span,
+    ) -> R<Value> {
         if args.len() != decl.params.len() {
             return rt_err(
                 format!(
@@ -1291,7 +1357,12 @@ impl Interp {
                     Ok(v) => v,
                     Err(a) => {
                         return rt_err(
-                            format!("this closure expects `{}` to be `{t}`, but got {} `{}`", p.name, a.type_name(), a.short()),
+                            format!(
+                                "this closure expects `{}` to be `{t}`, but got {} `{}`",
+                                p.name,
+                                a.type_name(),
+                                a.short()
+                            ),
                             span,
                         )
                     }
@@ -1368,7 +1439,9 @@ impl Interp {
             let names: Vec<String> = self.methods.get(&**t).map(|m| m.keys().cloned().collect()).unwrap_or_default();
             let help = match suggest(name, names.iter().map(|s| s.as_str())) {
                 Some(s) => format!("did you mean `.{s}()`?"),
-                None if names.is_empty() => format!("add methods to `{t}` with `impl {t} {{ fn {name}(self) {{ ... }} }}`"),
+                None if names.is_empty() => {
+                    format!("add methods to `{t}` with `impl {t} {{ fn {name}(self) {{ ... }} }}`")
+                }
                 None => {
                     let mut sorted = names.clone();
                     sorted.sort();
@@ -1534,7 +1607,10 @@ fn tuple_index(v: &Value, i: usize, span: Span) -> R<Value> {
     match v {
         Value::Tuple(items) => match items.get(i) {
             Some(x) => Ok(x.clone()),
-            None => rt_err(format!("this tuple has {} item{}, so `.{i}` doesn't exist", items.len(), plural(items.len())), span),
+            None => rt_err(
+                format!("this tuple has {} item{}, so `.{i}` doesn't exist", items.len(), plural(items.len())),
+                span,
+            ),
         },
         other => rt_err(format!("`.{i}` only works on tuples, but this is {}", other.type_name()), span),
     }
@@ -1542,7 +1618,11 @@ fn tuple_index(v: &Value, i: usize, span: Span) -> R<Value> {
 
 pub fn check_index(n: i64, len: usize, what: &str, span: Span) -> R<usize> {
     if n < 0 {
-        return rt_err_help(format!("index {n} is negative"), span, "indexes start at 0; to get the last item, use `.last()`");
+        return rt_err_help(
+            format!("index {n} is negative"),
+            span,
+            "indexes start at 0; to get the last item, use `.last()`",
+        );
     }
     if n as usize >= len {
         let help = if len == 0 {
@@ -1550,7 +1630,11 @@ pub fn check_index(n: i64, len: usize, what: &str, span: Span) -> R<usize> {
         } else {
             format!("valid indexes are 0 to {}; `.get(i)` returns an `Option` instead of failing", len - 1)
         };
-        return rt_err_help(format!("index {n} is out of bounds: the {what} has {len} item{}", plural(len)), span, help);
+        return rt_err_help(
+            format!("index {n} is out of bounds: the {what} has {len} item{}", plural(len)),
+            span,
+            help,
+        );
     }
     Ok(n as usize)
 }
