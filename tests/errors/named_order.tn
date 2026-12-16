@@ -1,0 +1,3 @@
+// expect: an argument without a name can't come after one with a name
+fn connect(host: str, port: int = 80) -> str { "{host}:{port}" }
+print(connect(port: 1, "a"))

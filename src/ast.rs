@@ -79,6 +79,8 @@ pub struct Param {
     pub ty: Option<TypeExpr>,
     pub mutable: bool,
     pub span: Span,
+    /// `greeting: str = "Hello"`: used when a call leaves the argument out.
+    pub default: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +126,9 @@ impl FnDecl {
             s.push_str(&p.name);
             if let Some(t) = &p.ty {
                 s.push_str(&format!(": {t}"));
+            }
+            if let Some(d) = &p.default {
+                s.push_str(&format!(" = {}", const_src(d)));
             }
             parts.push(s);
         }
@@ -437,6 +442,10 @@ pub enum ExprKind {
     },
     /// `expr?`
     Try(Box<Expr>),
+    /// `name: value` in a call's arguments. Calls are put in parameter
+    /// order after type checking (see `arrange_args`), so the interpreter
+    /// never sees one.
+    Named(String, Span, Box<Expr>),
 }
 
 #[derive(Debug, Clone)]
@@ -538,6 +547,7 @@ pub fn collect_idents(e: &Expr, out: &mut Vec<String>) {
         | ExprKind::Field(x, ..)
         | ExprKind::TupleIndex(x, ..)
         | ExprKind::Try(x)
+        | ExprKind::Named(_, _, x)
         | ExprKind::Widen(x, _) => collect_idents(x, out),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             collect_idents(a, out);
@@ -609,4 +619,136 @@ pub fn collect_block_idents(b: &Block, out: &mut Vec<String>) {
             _ => {}
         }
     }
+}
+
+/// Source text for a default value, which is a constant: `8080`, `"hi"`,
+/// `[]`, `None`, `Color::Red` and the like.
+pub fn const_src(e: &Expr) -> String {
+    let list = |xs: &[Expr]| xs.iter().map(const_src).collect::<Vec<_>>().join(", ");
+    match &e.kind {
+        ExprKind::Int(n) => n.to_string(),
+        ExprKind::Float(f) => {
+            let s = f.to_string();
+            if s.contains(['.', 'e', 'i', 'N']) {
+                s
+            } else {
+                format!("{s}.0")
+            }
+        }
+        ExprKind::Bool(b) => b.to_string(),
+        ExprKind::Unit => "()".into(),
+        ExprKind::Str(segs) => {
+            let mut out = String::from("\"");
+            for seg in segs {
+                if let StrSeg::Lit(t) = seg {
+                    for c in t.chars() {
+                        match c {
+                            '"' => out.push_str("\\\""),
+                            '\\' => out.push_str("\\\\"),
+                            '\n' => out.push_str("\\n"),
+                            '\t' => out.push_str("\\t"),
+                            '{' => out.push_str("{{"),
+                            '}' => out.push_str("}}"),
+                            c => out.push(c),
+                        }
+                    }
+                }
+            }
+            out.push('"');
+            out
+        }
+        ExprKind::Ident(n) => n.clone(),
+        ExprKind::Path(t, m) => format!("{t}::{m}"),
+        ExprKind::List(xs) => format!("[{}]", list(xs)),
+        ExprKind::Tuple(xs) => format!("({})", list(xs)),
+        ExprKind::Map(kvs) if kvs.is_empty() => "[:]".into(),
+        ExprKind::Map(kvs) => {
+            let parts: Vec<String> = kvs.iter().map(|(k, v)| format!("{}: {}", const_src(k), const_src(v))).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        ExprKind::Call(f, args) => format!("{}({})", const_src(f), list(args)),
+        ExprKind::Unary(UnOp::Neg, x) => format!("-{}", const_src(x)),
+        _ => "...".into(),
+    }
+}
+
+/// Where each parameter's value comes from in a call.
+#[derive(Debug, Clone)]
+pub enum ArgFrom {
+    /// The call's argument at this index (a `Named` one is unwrapped).
+    Given(usize),
+    /// The parameter's default value, copied from the declaration.
+    Default(Expr),
+}
+
+/// Why a call's arguments don't fit the parameters.
+#[derive(Debug, Clone)]
+pub enum ArgError {
+    TooMany { max: usize, given: usize, span: Span },
+    Missing(Vec<String>),
+    Unknown { name: String, span: Span, suggestion: Option<String> },
+    Twice { name: String, span: Span },
+    PositionalAfterNamed(Span),
+}
+
+/// Match a call's arguments to parameters. `slots` are the parameter names
+/// in order (`self` first for `Type::method(value, ...)`) and `defaults`
+/// their default values. Returns `None` when the arguments already line up
+/// one to one, so the call needs no rewriting.
+pub fn arrange_args(slots: &[(String, Option<Expr>)], args: &[Expr]) -> Result<Option<Vec<ArgFrom>>, ArgError> {
+    let named_any = args.iter().any(|a| matches!(a.kind, ExprKind::Named(..)));
+    if !named_any && args.len() == slots.len() {
+        return Ok(None);
+    }
+    let mut filled: Vec<Option<usize>> = vec![None; slots.len()];
+    let mut seen_named = false;
+    let mut positional = 0;
+    for (i, a) in args.iter().enumerate() {
+        match &a.kind {
+            ExprKind::Named(name, nspan, _) => {
+                seen_named = true;
+                let Some(k) = slots.iter().position(|(n, _)| n == name) else {
+                    let names = slots.iter().map(|(n, _)| n.as_str()).filter(|n| *n != "self");
+                    return Err(ArgError::Unknown {
+                        name: name.clone(),
+                        span: *nspan,
+                        suggestion: crate::diag::suggest(name, names),
+                    });
+                };
+                if filled[k].is_some() {
+                    return Err(ArgError::Twice { name: name.clone(), span: *nspan });
+                }
+                filled[k] = Some(i);
+            }
+            _ => {
+                if seen_named {
+                    return Err(ArgError::PositionalAfterNamed(a.span));
+                }
+                if positional >= slots.len() {
+                    return Err(ArgError::TooMany { max: slots.len(), given: args.len(), span: a.span });
+                }
+                filled[positional] = Some(i);
+                positional += 1;
+            }
+        }
+    }
+    let missing: Vec<String> = slots
+        .iter()
+        .zip(&filled)
+        .filter(|((_, d), f)| f.is_none() && d.is_none())
+        .map(|((n, _), _)| n.clone())
+        .collect();
+    if !missing.is_empty() {
+        return Err(ArgError::Missing(missing));
+    }
+    Ok(Some(
+        slots
+            .iter()
+            .zip(filled)
+            .map(|((_, d), f)| match f {
+                Some(i) => ArgFrom::Given(i),
+                None => ArgFrom::Default(d.clone().expect("checked above")),
+            })
+            .collect(),
+    ))
 }

@@ -1,0 +1,3 @@
+// expect: `x:` names an argument, which only works when calling a `fn`
+let double = |x: int| x * 2
+print(double(x: 4))

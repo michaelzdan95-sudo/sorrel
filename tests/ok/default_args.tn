@@ -1,0 +1,54 @@
+// Default values and named arguments.
+fn greet(name: str, greeting: str = "Hello", times: int = 1) {
+    for _ in 0..times {
+        print("{greeting}, {name}!")
+    }
+}
+greet("Ada")
+greet("Grace", "Hi")
+greet("Linus", times: 2)
+greet(times: 1, name: "Ken", greeting: "Yo")
+
+// An int default for a float parameter becomes a float.
+fn area(w: float, h: float = 1) -> float { w * h }
+print(area(3), area(2, h: 2.5))
+
+// Every call gets a fresh default, never a shared one.
+fn add_one(xs: List<int> = []) -> List<int> {
+    var ys = xs
+    ys.push(1)
+    ys
+}
+print(add_one(), add_one(), add_one([5]))
+
+enum Level { Low, High }
+fn alarm(level: Level = Level::Low, note: Option<str> = None) -> str {
+    let n = note.unwrap_or("-")
+    match level {
+        Low => "low {n}"
+        High => "HIGH {n}"
+    }
+}
+print(alarm(), alarm(High), alarm(note: Some("check")))
+
+struct Server { port: int }
+impl Server {
+    fn new(port: int = 8080) -> Server { Server { port } }
+    fn url(self, path: str = "/", secure: bool = false) -> str {
+        let scheme = if secure { "https" } else { "http" }
+        "{scheme}://localhost:{self.port}{path}"
+    }
+}
+let s = Server::new()
+print(s.url())
+print(s.url("/api", secure: true))
+print(Server::new(port: 3000).url())
+print(Server::url(s, path: "/x"))
+
+// Named arguments are evaluated in the order written.
+fn pair(a: int, b: int) -> (int, int) { (a, b) }
+fn bump(x: int) -> int {
+    print("evaluating {x}")
+    x
+}
+print(pair(b: bump(2), a: bump(1)))

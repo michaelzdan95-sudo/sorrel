@@ -1,0 +1,4 @@
+// expect: `connect` has no parameter named `prot`
+// expect: did you mean `port`?
+fn connect(host: str, port: int = 80) -> str { "{host}:{port}" }
+print(connect("example.com", prot: 8080))

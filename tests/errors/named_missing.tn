@@ -1,0 +1,4 @@
+// expect: `connect` needs a value for `host`
+// expect: the signature is `fn connect(host: str, port: int = 80) -> str`
+fn connect(host: str, port: int = 80) -> str { "{host}:{port}" }
+print(connect(port: 8080))

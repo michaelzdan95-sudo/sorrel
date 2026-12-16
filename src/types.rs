@@ -126,6 +126,8 @@ enum Arg {
 
 pub struct TypeChecker {
     diags: Vec<Diagnostic>,
+    /// See [`Widenings::args`].
+    arranged: HashMap<(usize, usize), Vec<ArgFrom>>,
     /// The type the expression about to be checked should have, when that
     /// type involves a trait (`List<Shape>`). Set by `expr_expect` and taken
     /// at once by `expr_inner`, so it only reaches that one expression; lists,
@@ -167,7 +169,19 @@ pub struct TypeChecker {
 /// earlier REPL entries; a variable's type comes from its current value.
 /// Where the interpreter must turn ints into floats: the span of each such
 /// expression, and the type its value should be converted to.
-pub type Widenings = HashMap<(usize, usize), TypeExpr>;
+#[derive(Default)]
+pub struct Widenings {
+    pub types: HashMap<(usize, usize), TypeExpr>,
+    /// Calls with named arguments or left-out defaults, by the call's span:
+    /// where each parameter's value comes from.
+    pub args: HashMap<(usize, usize), Vec<ArgFrom>>,
+}
+
+impl Widenings {
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty() && self.args.is_empty()
+    }
+}
 
 pub fn check_types(
     prog: &Block,
@@ -197,6 +211,7 @@ pub fn check_types(
         loops: Vec::new(),
         gen: HashMap::new(),
         types_at: HashMap::new(),
+        arranged: HashMap::new(),
     };
     let tn = |n: &str| TypeExpr::Name(n.into(), Vec::new(), Span::default());
     c.add_enum("Option", vec!["T".into()], vec![("Some".into(), vec![tn("T")]), ("None".into(), vec![])]);
@@ -233,10 +248,10 @@ pub fn check_types(
         c.stmt(s, Use::No);
     }
     c.diags.sort_by_key(|d| d.span.start);
-    let mut widenings = HashMap::new();
+    let mut widenings = Widenings { args: std::mem::take(&mut c.arranged), ..Default::default() };
     for (span, want, found) in std::mem::take(&mut c.widened) {
         if let Some(t) = c.float_shape(&want, &found) {
-            widenings.insert((span.start, span.end), t);
+            widenings.types.insert((span.start, span.end), t);
         }
     }
     (c.diags, widenings)
@@ -826,6 +841,19 @@ impl TypeChecker {
                 Some(t) => self.lower(t, &gen),
                 None => Ty::Any,
             };
+            if let Some(d) = &p.default {
+                let dt = self.expr_expect(d, &t);
+                if !self.coerce(&t, &dt) {
+                    let (ts, ds) = (self.show(&t), self.show(&dt));
+                    let diag = Diagnostic::error(
+                        format!("the default value of `{}` should be `{ts}`, but this is `{ds}`", p.name),
+                        d.span,
+                    )
+                    .label(format!("this is `{ds}`"));
+                    let diag = self.with_hint(diag, &t, &dt);
+                    self.err(diag);
+                }
+            }
             self.declare(&p.name, t, None);
         }
         let ret = decl.ret.as_ref().map(|t| self.lower(t, &gen));
@@ -1636,6 +1664,19 @@ impl TypeChecker {
                 Ty::Range
             }
             ExprKind::Try(x) => self.try_op(x, e.span),
+            ExprKind::Named(n, nspan, x) => {
+                self.err(
+                    Diagnostic::error(
+                        format!("`{n}:` names an argument, which only works when calling a `fn`"),
+                        *nspan,
+                    )
+                    .label("named argument")
+                    .help(
+                        "closures, built-in functions and enum variants take their arguments in order, without names",
+                    ),
+                );
+                self.expr(x, Use::Yes)
+            }
             // Only in REPL definitions that were already checked once.
             ExprKind::Widen(x, _) => self.expr(x, u),
         }
@@ -2126,29 +2167,36 @@ impl TypeChecker {
             params.push((p.name.clone(), t));
         }
         let ret = self.fn_ret(callee, &gen);
-        if params.len() != args.len() {
-            if report_arity {
-                self.err(
-                    Diagnostic::error(
-                        format!(
-                            "`{qual}` takes {} argument{} but {} {} given",
-                            params.len(),
-                            plural(params.len()),
-                            args.len(),
-                            was_were(args.len())
-                        ),
-                        span,
-                    )
-                    .label("wrong number of arguments")
-                    .help(format!("the signature is `{}`", decl.signature())),
-                );
+        let with_self = params.len() > decl.params.len();
+        let slots = crate::check::param_slots(&decl, with_self);
+        // `None` stands for a default value, checked with the declaration.
+        let ordered: Vec<Option<&Expr>> = match arrange_args(&slots, args) {
+            Err(e) => {
+                if report_arity {
+                    let d =
+                        crate::check::arg_error(&e, &format!("`{qual}`"), &decl.signature(), &slots, args.len(), span);
+                    self.err(d);
+                }
+                for a in args {
+                    self.expr(unnamed(a), Use::Yes);
+                }
+                return ret;
             }
-            for a in args {
-                self.expr(a, Use::Yes);
+            Ok(None) => args.iter().map(Some).collect(),
+            Ok(Some(order)) => {
+                let list = order
+                    .iter()
+                    .map(|f| match f {
+                        ArgFrom::Given(i) => Some(unnamed(&args[*i])),
+                        ArgFrom::Default(_) => None,
+                    })
+                    .collect();
+                self.arranged.insert((span.start, span.end), order);
+                list
             }
-            return ret;
-        }
-        for ((pname, pt), a) in params.iter().zip(args) {
+        };
+        for ((pname, pt), a) in params.iter().zip(ordered) {
+            let Some(a) = a else { continue };
             let at = self.expr_expect(a, pt);
             if !self.coerce(pt, &at) {
                 let (ps, ats) = (self.show(pt), self.show(&at));
@@ -3249,5 +3297,13 @@ impl TypeChecker {
                 Ty::Any
             }
         }
+    }
+}
+
+/// A call argument without its `name:`.
+fn unnamed(a: &Expr) -> &Expr {
+    match &a.kind {
+        ExprKind::Named(_, _, x) => x,
+        _ => a,
     }
 }

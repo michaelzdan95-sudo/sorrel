@@ -784,6 +784,7 @@ impl Checker {
         if let Some(t) = &f.ret {
             self.check_type(t, &f.generics);
         }
+        self.check_defaults(f);
         self.scopes.push(Vec::new());
         self.fn_base = self.scopes.len() - 1;
         self.loop_depth = 0;
@@ -947,7 +948,7 @@ impl Checker {
                 for a in args {
                     self.check_expr(a);
                 }
-                self.check_call_arity(callee, args.len(), e.span);
+                self.check_call_arity(callee, args, e.span);
             }
             ExprKind::Method { recv, name, args, .. } => {
                 self.check_expr(recv);
@@ -1034,6 +1035,7 @@ impl Checker {
                 }
             }
             ExprKind::Widen(x, _) => self.check_expr(x),
+            ExprKind::Named(_, _, x) => self.check_expr(x),
             ExprKind::Try(x) => {
                 self.check_expr(x);
                 if !self.in_fn && self.closure_bases.is_empty() {
@@ -1223,14 +1225,20 @@ impl Checker {
         }
     }
 
-    fn check_call_arity(&mut self, callee: &Expr, given: usize, span: Span) {
+    fn check_call_arity(&mut self, callee: &Expr, args: &[Expr], span: Span) {
+        let given = args.len();
+        let named = args.iter().find(|a| matches!(a.kind, ExprKind::Named(..)));
         let (expected, what, sig): (usize, String, Option<String>) = match &callee.kind {
             ExprKind::Ident(n) => {
                 if !matches!(self.resolve(n), Res::Global) {
                     return;
                 }
-                if let Some(f) = self.fns.get(n) {
-                    (f.params.len(), format!("`{n}`"), Some(f.signature()))
+                if let Some(f) = self.fns.get(n).cloned() {
+                    let slots = param_slots(&f, false);
+                    if let Err(e) = arrange_args(&slots, args) {
+                        self.err(arg_error(&e, &format!("`{n}`"), &f.signature(), &slots, given, span));
+                    }
+                    return;
                 } else if let Some(a) = self.variant_arity(None, n) {
                     (a, format!("`{n}`"), None)
                 } else {
@@ -1238,9 +1246,12 @@ impl Checker {
                 }
             }
             ExprKind::Path(t, m) => {
-                if let Some(f) = self.methods.get(t).and_then(|ms| ms.get(m)) {
-                    let extra = usize::from(f.self_kind != SelfKind::None);
-                    (f.params.len() + extra, format!("`{t}::{m}`"), Some(f.signature()))
+                if let Some(f) = self.methods.get(t).and_then(|ms| ms.get(m)).cloned() {
+                    let slots = param_slots(&f, f.self_kind != SelfKind::None);
+                    if let Err(e) = arrange_args(&slots, args) {
+                        self.err(arg_error(&e, &format!("`{t}::{m}`"), &f.signature(), &slots, given, span));
+                    }
+                    return;
                 } else if let Some(a) = self.variant_arity(Some(t), m) {
                     (a, format!("`{t}::{m}`"), None)
                 } else {
@@ -1249,6 +1260,10 @@ impl Checker {
             }
             _ => return,
         };
+        if named.is_some() {
+            // Reported by the type checker, which sees every kind of call.
+            return;
+        }
         if expected == given {
             return;
         }
@@ -1267,6 +1282,63 @@ impl Checker {
             d
         };
         self.err(d);
+    }
+
+    /// Default values must be constants, and must come after the
+    /// parameters without one.
+    fn check_defaults(&mut self, f: &FnDecl) {
+        let mut first_default: Option<&Param> = None;
+        for p in &f.params {
+            match (&p.default, first_default) {
+                (Some(d), _) => {
+                    if first_default.is_none() {
+                        first_default = Some(p);
+                    }
+                    self.check_expr(d);
+                    if !self.is_constant(d) {
+                        self.err(
+                            Diagnostic::error(format!("the default value of `{}` must be a constant", p.name), d.span)
+                                .label("not a constant")
+                                .help("use a value written out in full, like `8080`, `\"hello\"`, `[]` or `None`; to compute one, give the parameter an `Option` type and work it out inside the function"),
+                        );
+                    }
+                }
+                (None, Some(fd)) => {
+                    self.err(
+                        Diagnostic::error(
+                            format!("`{}` needs a default value, because `{}` before it has one", p.name, fd.name),
+                            p.span,
+                        )
+                        .label("no default value")
+                        .help("put the parameters that have default values last"),
+                    );
+                }
+                (None, None) => {}
+            }
+        }
+    }
+
+    fn is_constant(&self, e: &Expr) -> bool {
+        let is_variant = |n: &str| n == "None" || self.variant_owner.contains_key(n);
+        match &e.kind {
+            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Unit => true,
+            ExprKind::Str(segs) => segs.iter().all(|s| matches!(s, StrSeg::Lit(_))),
+            ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.iter().all(|x| self.is_constant(x)),
+            ExprKind::Map(kvs) => kvs.iter().all(|(k, v)| self.is_constant(k) && self.is_constant(v)),
+            ExprKind::Unary(UnOp::Neg, x) => self.is_constant(x),
+            ExprKind::Ident(n) => is_variant(n),
+            ExprKind::Path(t, _) => matches!(self.types.get(t), Some(TypeInfo::Enum(_))),
+            ExprKind::Call(f, args) => {
+                let callee_ok = match &f.kind {
+                    ExprKind::Ident(n) => n == "Some" || n == "Ok" || n == "Err" || is_variant(n),
+                    ExprKind::Path(t, _) => matches!(self.types.get(t), Some(TypeInfo::Enum(_))),
+                    _ => false,
+                };
+                callee_ok && args.iter().all(|a| self.is_constant(a))
+            }
+            ExprKind::StructLit { fields, .. } => fields.iter().all(|(_, x, _)| self.is_constant(x)),
+            _ => false,
+        }
     }
 
     // ---------------------------------------------------------------- patterns
@@ -1579,4 +1651,73 @@ fn replace_word(s: &str, word: &str, with: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The parameter names and default values a call is matched against.
+pub fn param_slots(f: &FnDecl, with_self: bool) -> Vec<(String, Option<Expr>)> {
+    let mut slots = Vec::new();
+    if with_self {
+        slots.push(("self".to_string(), None));
+    }
+    slots.extend(f.params.iter().map(|p| (p.name.clone(), p.default.clone())));
+    slots
+}
+
+/// The error for a call whose arguments don't fit, from [`arrange_args`].
+pub fn arg_error(
+    e: &ArgError,
+    what: &str,
+    sig: &str,
+    slots: &[(String, Option<Expr>)],
+    given: usize,
+    call: Span,
+) -> Diagnostic {
+    let sig_note = format!("the signature is `{sig}`");
+    match e {
+        ArgError::TooMany { max, span, .. } if slots.iter().any(|(_, d)| d.is_some()) => Diagnostic::error(
+            format!("{what} takes at most {max} argument{} but {given} {} given", plural(*max), was_were(given)),
+            *span,
+        )
+        .label("one too many from here")
+        .help(sig_note),
+        ArgError::TooMany { max, .. } => Diagnostic::error(
+            format!("{what} takes {max} argument{} but {given} {} given", plural(*max), was_were(given)),
+            call,
+        )
+        .label("wrong number of arguments")
+        .help(sig_note),
+        ArgError::Missing(names) => {
+            let required = slots.iter().filter(|(_, d)| d.is_none()).count();
+            let has_defaults = required < slots.len();
+            let list = names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            let msg = if has_defaults {
+                format!("{what} needs a value for {list}")
+            } else {
+                format!(
+                    "{what} takes {} argument{} but {given} {} given",
+                    slots.len(),
+                    plural(slots.len()),
+                    was_were(given)
+                )
+            };
+            Diagnostic::error(msg, call)
+                .label(if has_defaults { format!("missing {list}") } else { "wrong number of arguments".into() })
+                .help(sig_note)
+        }
+        ArgError::Unknown { name, span, suggestion } => {
+            let d = Diagnostic::error(format!("{what} has no parameter named `{name}`"), *span).label("unknown name");
+            match suggestion {
+                Some(s) => d.help(format!("did you mean `{s}`?")).note(sig_note),
+                None => d.help(sig_note),
+            }
+        }
+        ArgError::Twice { name, span } => Diagnostic::error(format!("`{name}` is given twice"), *span)
+            .label("already given earlier in this call")
+            .help(sig_note),
+        ArgError::PositionalAfterNamed(span) => {
+            Diagnostic::error("an argument without a name can't come after one with a name", *span)
+                .label("this has no name")
+                .help("put the arguments without names first, in order, then the named ones")
+        }
+    }
 }

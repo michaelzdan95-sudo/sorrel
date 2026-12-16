@@ -515,7 +515,15 @@ impl Parser {
                 _ => {
                     let (pname, psp) = self.expect_ident("a parameter name")?;
                     let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
-                    params.push(Param { name: pname, ty, mutable, span: pstart.to(psp) });
+                    let default = if self.eat(&Tok::Eq) {
+                        let old = std::mem::replace(&mut self.no_struct, false);
+                        let d = self.parse_expr();
+                        self.no_struct = old;
+                        Some(d?)
+                    } else {
+                        None
+                    };
+                    params.push(Param { name: pname, ty, mutable, span: pstart.to(psp), default });
                 }
             }
             if !self.eat(&Tok::Comma) {
@@ -964,7 +972,16 @@ impl Parser {
         let old = std::mem::replace(&mut self.no_struct, false);
         let mut args = Vec::new();
         while !self.eat(&Tok::RParen) {
-            args.push(self.parse_expr()?);
+            // `name: value` names the parameter the argument is for.
+            if let (Tok::Ident(n), Tok::Colon) = (self.peek().clone(), self.peek_at(1).clone()) {
+                let nspan = self.advance();
+                self.advance();
+                let value = self.parse_expr()?;
+                let span = nspan.to(value.span);
+                args.push(Expr { kind: ExprKind::Named(n, nspan, Box::new(value)), span });
+            } else {
+                args.push(self.parse_expr()?);
+            }
             if !self.eat(&Tok::Comma) {
                 if matches!(
                     self.peek(),
@@ -1329,7 +1346,7 @@ impl Parser {
                     let pat = self.parse_pattern_single(false)?;
                     let name = format!("(argument {})", params.len() + 1);
                     let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
-                    params.push(Param { name: name.clone(), ty, mutable: false, span: pat.span });
+                    params.push(Param { name: name.clone(), ty, mutable: false, span: pat.span, default: None });
                     destructure.push((pat, name));
                     if self.eat(&Tok::Comma) {
                         continue;
@@ -1340,7 +1357,11 @@ impl Parser {
                 let mutable = self.eat(&Tok::Var);
                 let (name, psp) = self.expect_ident("a parameter name")?;
                 let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
-                params.push(Param { name, ty, mutable, span: psp });
+                if self.at(&Tok::Eq) {
+                    return Err(Diagnostic::error("closure parameters can't have default values", self.span())
+                        .help("give default values to the parameters of a `fn` instead"));
+                }
+                params.push(Param { name, ty, mutable, span: psp, default: None });
                 if self.eat(&Tok::Comma) {
                     continue;
                 }

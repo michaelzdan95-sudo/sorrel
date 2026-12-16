@@ -39,7 +39,7 @@ pub fn rewrite(prog: &mut Block, named: &NamedVariants, structs: &HashSet<String
     if named.is_empty() {
         return Vec::new();
     }
-    let mut r = Rewriter { named, structs, diags: Vec::new(), widenings: Widenings::new() };
+    let mut r = Rewriter { named, structs, diags: Vec::new(), widenings: Widenings::default() };
     r.block(prog);
     r.diags
 }
@@ -85,7 +85,13 @@ impl Rewriter<'_> {
     }
 
     fn func(&mut self, f: &mut Rc<FnDecl>) {
-        self.block(&mut Rc::make_mut(f).body);
+        let f = Rc::make_mut(f);
+        for p in &mut f.params {
+            if let Some(d) = &mut p.default {
+                self.expr(d);
+            }
+        }
+        self.block(&mut f.body);
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
@@ -108,11 +114,64 @@ impl Rewriter<'_> {
     }
 
     fn expr(&mut self, e: &mut Expr) {
+        let key = (e.span.start, e.span.end);
+        if let Some(order) = self.widenings.args.remove(&key) {
+            self.arrange(e, order);
+        }
         self.expr_parts(e);
-        if let Some(t) = self.widenings.remove(&(e.span.start, e.span.end)) {
+        // `get`, not `remove`: a default value is copied into every call
+        // that leaves it out, so the same span can turn up more than once.
+        if let Some(t) = self.widenings.types.get(&key).cloned() {
             let span = e.span;
             let inner = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
             *e = Expr { kind: ExprKind::Widen(Box::new(inner), t), span };
+        }
+    }
+
+    /// Put a call's arguments in parameter order, filling in defaults.
+    /// Arguments still run in the order they're written: when naming them
+    /// changed the order, they're stored in hidden variables first, as in
+    /// `{ let (arg 1) = g(); let (arg 0) = f(); call((arg 0), (arg 1)) }`.
+    fn arrange(&mut self, e: &mut Expr, order: Vec<ArgFrom>) {
+        let span = e.span;
+        let (ExprKind::Call(_, args) | ExprKind::Method { args, .. }) = &mut e.kind else { return };
+        let mut given: Vec<Option<Expr>> = std::mem::take(args)
+            .into_iter()
+            .map(|a| match a.kind {
+                ExprKind::Named(_, _, x) => Some(*x),
+                _ => Some(a),
+            })
+            .collect();
+        let used: Vec<usize> =
+            order.iter().filter_map(|f| if let ArgFrom::Given(i) = f { Some(*i) } else { None }).collect();
+        let reordered = used.windows(2).any(|w| w[0] > w[1]);
+        let mut lets = Vec::new();
+        if reordered {
+            for (i, slot) in given.iter_mut().enumerate() {
+                let value = slot.take().expect("each argument is used once");
+                let name = format!("(arg {i})");
+                let vspan = value.span;
+                lets.push(Stmt::Let {
+                    pat: Pattern { kind: PatKind::Bind(name.clone(), false), span: vspan },
+                    mutable: false,
+                    ty: None,
+                    value,
+                    span: vspan,
+                });
+                *slot = Some(Expr { kind: ExprKind::Ident(name), span: vspan });
+            }
+        }
+        *args = order
+            .into_iter()
+            .map(|f| match f {
+                ArgFrom::Given(i) => given[i].take().expect("each argument is used once"),
+                ArgFrom::Default(d) => d,
+            })
+            .collect();
+        if reordered {
+            let call = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
+            lets.push(Stmt::Expr { expr: call, semi: false });
+            *e = Expr { kind: ExprKind::Block(Block { stmts: lets, span }), span };
         }
     }
 
@@ -149,6 +208,7 @@ impl Rewriter<'_> {
             | ExprKind::Field(x, ..)
             | ExprKind::TupleIndex(x, ..)
             | ExprKind::Try(x)
+            | ExprKind::Named(_, _, x)
             | ExprKind::Widen(x, _) => self.expr(x),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.expr(a);

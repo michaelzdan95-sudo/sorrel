@@ -662,6 +662,10 @@ impl Interp {
     pub fn eval(&mut self, e: &Expr) -> R<Value> {
         match &e.kind {
             ExprKind::Widen(x, t) => Ok(coerce(self.eval(x)?, t)),
+            // Calls are put in order before running; see `desugar::widen`.
+            ExprKind::Named(n, sp, _) => {
+                rt_err(format!("`{n}:` names an argument, which only works when calling a `fn`"), *sp)
+            }
             ExprKind::Int(n) => Ok(Value::Int(*n)),
             ExprKind::Float(f) => Ok(Value::Float(*f)),
             ExprKind::Bool(b) => Ok(Value::Bool(*b)),

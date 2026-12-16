@@ -1,0 +1,3 @@
+// expect: the default value of `when` must be a constant
+fn now() -> int { 0 }
+fn log(msg: str, when: int = now()) { print("{when} {msg}") }

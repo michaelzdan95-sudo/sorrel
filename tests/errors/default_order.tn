@@ -1,0 +1,2 @@
+// expect: `port` needs a default value, because `host` before it has one
+fn connect(host: str = "localhost", port: int) -> str { "{host}:{port}" }
