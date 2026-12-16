@@ -356,8 +356,23 @@ impl Interp {
             }
         }
         if let Some(main) = self.fns.get("main").cloned() {
-            if let Err(c) = self.call_user(&main, None, None, Vec::new(), main.span) {
-                return Err(into_error(c, main.span));
+            match self.call_user(&main, None, None, Vec::new(), main.span) {
+                // Like Rust: `main` returning `Err(e)` reports `e` and fails.
+                Ok((Value::Enum(e), _)) if &*e.enum_name == "Result" && &*e.variant == "Err" => {
+                    let shown = match e.payload.first() {
+                        Some(v) => self.display(v, main.span).map_err(|c| into_error(c, main.span))?,
+                        None => String::new(),
+                    };
+                    return Err(RtError {
+                        message: shown,
+                        span: main.span,
+                        help: Some("`main` returned this error".into()),
+                        trace: Vec::new(),
+                        exit: None,
+                    });
+                }
+                Ok(_) => {}
+                Err(c) => return Err(into_error(c, main.span)),
             }
         }
         Ok(())

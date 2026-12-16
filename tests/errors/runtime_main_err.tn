@@ -1,0 +1,7 @@
+fn main() -> Result<(), str> {
+    let n = "x".to_int()?
+    print(n)
+    Ok(())
+}
+// expect: runtime error: "x" is not a whole number
+// expect: `main` returned this error
