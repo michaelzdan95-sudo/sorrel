@@ -1,0 +1,6 @@
+enum Shape {
+    Circle { radius: float }
+}
+let b = Circle { radus: 1.0 }
+// expect: error: `Circle` has no field `radus`
+// expect: did you mean `radius`?

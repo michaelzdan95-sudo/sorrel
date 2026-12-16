@@ -1,0 +1,7 @@
+enum Shape {
+    Circle { radius: float }
+    Rect { w: float, h: float }
+}
+let a = Rect { w: 1.0 }
+// expect: error: missing field `h` in `Rect`
+// expect: a `Rect` needs: w, h

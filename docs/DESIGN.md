@@ -182,6 +182,15 @@ You can write `Circle(1.0)` instead of `Shape::Circle(1.0)` when the name is
 unambiguous. The checker asks for the full name only when two enums share a
 variant name.
 
+### Named fields in variants, without a new kind of value
+
+`Circle { radius: float }` works as in Rust. Underneath it's the same as
+`Circle(float)`: a small pass (`src/desugar.rs`) puts the fields of
+`Circle { radius: 2.0 }` and of the pattern `Circle { radius }` in order
+before checking. Only printing knows the names, so the value shows as
+`Circle { radius: 2.0 }`. Patterns must name every field or end with `..`,
+as in Rust, so adding a field later points you at every `match` to update.
+
 ### Functions can't see top-level variables
 
 As in Rust, functions only see their parameters, constants and other

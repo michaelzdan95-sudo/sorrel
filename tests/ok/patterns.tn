@@ -1,0 +1,34 @@
+// Struct patterns and enum variants with named fields.
+enum Shape {
+    Circle { radius: float }
+    Rect { w: float, h: float }
+    Dot
+}
+
+fn area(s: Shape) -> float {
+    match s {
+        Circle { radius } => 3.14 * radius * radius,
+        Rect { w, h: height } => w * height,
+        Dot => 0.0,
+    }
+}
+
+struct Point { x: int, y: int }
+
+fn quadrant(p: Point) -> str {
+    match p {
+        Point { x: 0, y: 0 } => "origin",
+        Point { x, y } if x > 0 and y > 0 => "first",
+        Point { x: 0, .. } | Point { y: 0, .. } => "axis",
+        _ => "other",
+    }
+}
+
+let shapes = [Circle { radius: 1.0 }, Rect { h: 2.0, w: 3.0 }, Dot]
+for s in shapes {
+    print(s, area(s))
+}
+print(quadrant(Point { x: 0, y: 0 }), quadrant(Point { x: 2, y: 3 }), quadrant(Point { x: 0, y: 5 }), quadrant(Point { x: -1, y: 4 }))
+let Point { x, y } = Point { x: 7, y: 8 }
+print(x * y, "{shapes[1]}", [Rect { w: 1.0, h: 1.0 }])
+if let Rect { w, .. } = shapes[1] { print("width {w}") }

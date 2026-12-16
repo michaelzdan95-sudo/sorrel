@@ -134,6 +134,8 @@ pub struct TypeChecker {
     structs: HashMap<String, StructInfo>,
     enums: HashMap<String, EnumInfo>,
     variant_owner: HashMap<String, Vec<String>>,
+    /// Field names of variants declared with named fields, by variant name.
+    variant_fields: HashMap<String, Vec<String>>,
     fns: HashMap<String, Rc<FnDecl>>,
     methods: HashMap<String, HashMap<String, Rc<FnDecl>>>,
     traits: HashMap<String, Rc<TraitDecl>>,
@@ -163,6 +165,7 @@ pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check:
         structs: HashMap::new(),
         enums: HashMap::new(),
         variant_owner: HashMap::new(),
+        variant_fields: HashMap::new(),
         fns: HashMap::new(),
         methods: HashMap::new(),
         traits: HashMap::new(),
@@ -243,6 +246,9 @@ impl TypeChecker {
                 Stmt::Enum(d) => {
                     let vs = d.variants.iter().map(|v| (v.name.clone(), v.fields.clone())).collect();
                     self.add_enum(&d.name, d.generics.clone(), vs);
+                    for v in d.variants.iter().filter(|v| !v.field_names.is_empty()) {
+                        self.variant_fields.insert(v.name.clone(), v.field_names.clone());
+                    }
                 }
                 Stmt::Impl(i) => {
                     let m = self.methods.entry(i.type_name.clone()).or_default();
@@ -1076,6 +1082,33 @@ impl TypeChecker {
             PatKind::Or(alts) => {
                 for a in alts {
                     self.pattern(a, t);
+                }
+            }
+            PatKind::Struct { name, fields, .. } => {
+                let Some(generics) = self.structs.get(name).map(|s| s.generics.clone()) else {
+                    // An unknown struct; the name check reports it.
+                    for (_, a) in fields {
+                        self.pattern(a, &Ty::Any);
+                    }
+                    return;
+                };
+                let gen = self.fresh_generics(&generics);
+                let targs: Vec<Ty> = generics.iter().map(|g| gen[g].clone()).collect();
+                let adt = Ty::Adt(name.as_str().into(), targs.clone());
+                let ok = self.unify(t, &adt);
+                if !ok {
+                    let ts = self.show(t);
+                    self.err(
+                        Diagnostic::error(
+                            format!("this pattern matches `{name}` values, but this value is `{ts}`"),
+                            p.span,
+                        )
+                        .label(format!("this pattern is for `{name}`")),
+                    );
+                }
+                for (f, a) in fields {
+                    let ft = if ok { self.struct_field_type(name, &targs, f).unwrap_or(Ty::Any) } else { Ty::Any };
+                    self.pattern(a, &ft);
                 }
             }
         }
@@ -1923,11 +1956,13 @@ impl TypeChecker {
             let at = self.expr_expect(a, &pt);
             if !self.coerce(&pt, &at) {
                 let (ps, ats) = (self.show(&pt), self.show(&at));
-                let d = Diagnostic::error(
-                    format!("`{variant}` expects value {} to be `{ps}`, but this is `{ats}`", i + 1),
-                    a.span,
-                )
-                .label(format!("this is `{ats}`"));
+                let what = match self.variant_fields.get(variant).and_then(|n| n.get(i)) {
+                    Some(name) => format!("field `{name}`"),
+                    None => format!("value {}", i + 1),
+                };
+                let d =
+                    Diagnostic::error(format!("`{variant}` expects {what} to be `{ps}`, but this is `{ats}`"), a.span)
+                        .label(format!("this is `{ats}`"));
                 let d = self.with_hint(d, &pt, &at);
                 self.err(d);
             }

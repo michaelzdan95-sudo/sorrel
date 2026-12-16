@@ -1,0 +1,6 @@
+Circle { radius: 1.0 } 3.14
+Rect { w: 3.0, h: 2.0 } 6.0
+Dot 0.0
+origin first axis other
+56 Rect { w: 3.0, h: 2.0 } [Rect { w: 1.0, h: 1.0 }]
+width 3.0

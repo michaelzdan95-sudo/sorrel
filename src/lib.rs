@@ -10,6 +10,7 @@
 pub mod ast;
 pub mod builtins;
 pub mod check;
+pub mod desugar;
 pub mod diag;
 pub mod fmt;
 pub mod interp;
@@ -97,6 +98,15 @@ pub fn run_source(
         }
     };
     let src = &*src;
+    let mut prog = prog;
+    let (mut named, mut structs) = Default::default();
+    desugar::collect(&prog.stmts, &mut named, &mut structs);
+    let diags = desugar::rewrite(&mut prog, &named, &structs);
+    if !diags.is_empty() {
+        let errors = report(&diags, src, color);
+        output::err(&format!("found {errors} problem{}; nothing was run\n", interp::plural(errors)));
+        return 1;
+    }
     let diags = check::check_program(&prog, &[], &[]);
     let errors = report(&diags, src, color);
     if errors > 0 {

@@ -195,13 +195,20 @@ fn repl() -> i32 {
         let base = history.len();
         history.push_str(&input);
         let src = Source::new("<repl>", history.clone());
-        let prog = match parser::parse_program(&input, base) {
+        let mut prog = match parser::parse_program(&input, base) {
             Ok(p) => p,
             Err(d) => {
                 report(&[d], &src, use_color());
                 continue;
             }
         };
+        let (mut named, mut structs) = Default::default();
+        tarn::desugar::collect(&items, &mut named, &mut structs);
+        tarn::desugar::collect(&prog.stmts, &mut named, &mut structs);
+        let diags = tarn::desugar::rewrite(&mut prog, &named, &structs);
+        if report(&diags, &src, use_color()) > 0 {
+            continue;
+        }
         if let Some(ast::Stmt::Use { span, .. }) = prog.stmts.iter().find(|s| matches!(s, ast::Stmt::Use { .. })) {
             let d = tarn::diag::Diagnostic::error("`use` doesn't work in the REPL yet", *span)
                 .help("run a file instead: `tarn main.tn`");

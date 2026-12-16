@@ -293,6 +293,10 @@ fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
     if prole == Role::Unary || matches!(prole, Role::GenericOpen | Role::PipeOpen) {
         return false;
     }
+    // `Point { x, .. }`: a `..` that ends a pattern keeps its space before `}`.
+    if p.text == ".." && t.text == "}" {
+        return true;
+    }
     if p.kind == Kind::Punct && matches!(p.text, "(" | "[" | "." | "::" | ".." | "..=") {
         return false;
     }
@@ -300,8 +304,12 @@ fn space_between(p: &Token, prole: Role, t: &Token, role: Role) -> bool {
     if matches!(role, Role::GenericOpen | Role::GenericClose | Role::PipeClose) {
         return false;
     }
-    if t.kind == Kind::Punct && matches!(t.text, "," | ";" | ":" | ")" | "]" | "?" | "." | "::" | ".." | "..=") {
+    if t.kind == Kind::Punct && matches!(t.text, "," | ";" | ":" | ")" | "]" | "?" | "." | "::") {
         return false;
+    }
+    // A range (`0..10`) hugs its ends; the rest pattern (`{ x, .. }`) doesn't.
+    if t.kind == Kind::Punct && matches!(t.text, ".." | "..=") {
+        return !ends_value(p, prole);
     }
     match (t.kind, t.text) {
         // `f(x)`, `xs[0]`, `fn(int)`, but `if (a)`, `= [1]`

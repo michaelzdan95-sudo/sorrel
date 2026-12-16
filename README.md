@@ -196,6 +196,18 @@ fn run(c: Command) -> str {
     }
 }
 
+// Variants can name their fields, and patterns can take structs apart
+enum Figure {
+    Circle { radius: float }
+    Rect { w: float, h: float }
+}
+let s = Rect { w: 2.0, h: 3.0 }
+let area = match s {
+    Circle { radius } => 3.14 * radius * radius
+    Rect { w, h } => w * h
+}
+let Point { x, .. } = Point::new(1.0, 2.0)
+
 // Errors are values; `?` passes them up
 fn parse_age(text: str) -> Result<int, str> {
     let n = text.to_int()?
@@ -335,10 +347,9 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. Named fields in enum variants and struct patterns.
-2. Traits for built-in types, and importing single items (`use a::{b, c}`).
-3. A language server for editor support (`tarn fmt` and `tarn check` are the start).
-4. A faster backend (bytecode VM, then native code).
+1. Traits for built-in types, and importing single items (`use a::{b, c}`).
+2. A language server for editor support (`tarn fmt` and `tarn check` are the start).
+3. A faster backend (bytecode VM, then native code).
 
 ## License
 

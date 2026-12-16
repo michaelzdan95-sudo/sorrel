@@ -561,11 +561,27 @@ impl Parser {
                         break;
                     }
                 }
-            } else if self.at(&Tok::LBrace) {
-                return Err(Diagnostic::error("variants with named fields aren't supported yet", self.span())
-                    .help(format!("list the types in parentheses instead: `{vname}(int, str)`")));
             }
-            variants.push(VariantDecl { name: vname, fields, span: vsp });
+            let mut field_names = Vec::new();
+            if fields.is_empty() && self.eat(&Tok::LBrace) {
+                self.skip_newlines();
+                while !self.eat(&Tok::RBrace) {
+                    let (fname, fsp) = self.expect_ident("a field name")?;
+                    if field_names.contains(&fname) {
+                        return Err(Diagnostic::error(format!("`{vname}` has two fields named `{fname}`"), fsp));
+                    }
+                    if !self.eat(&Tok::Colon) {
+                        return Err(self.unexpected("`:` and the field's type").help(format!("write `{fname}: int`")));
+                    }
+                    fields.push(self.parse_type()?);
+                    field_names.push(fname);
+                    if !self.eat(&Tok::Comma) && !self.at(&Tok::Newline) && !self.at(&Tok::RBrace) {
+                        return Err(self.unexpected("`,` or a new line"));
+                    }
+                    self.skip_newlines();
+                }
+            }
+            variants.push(VariantDecl { name: vname, fields, field_names, span: vsp });
             if !self.eat(&Tok::Comma) && !self.at(&Tok::Newline) && !self.at(&Tok::RBrace) {
                 return Err(self.unexpected("`,` or a new line"));
             }
@@ -1387,8 +1403,34 @@ impl Parser {
                         (None, n)
                     };
                     if self.at(&Tok::LBrace) && !self.no_struct {
-                        return Err(Diagnostic::error("struct patterns aren't supported yet", self.span())
-                            .help("bind the value to a name and read its fields with `.field`"));
+                        self.advance();
+                        let mut fields: Vec<(String, Pattern)> = Vec::new();
+                        let mut rest = false;
+                        self.skip_newlines();
+                        while !self.eat(&Tok::RBrace) {
+                            if self.eat(&Tok::DotDot) {
+                                rest = true;
+                                self.skip_newlines();
+                                self.expect(&Tok::RBrace, "`}` after `..`")?;
+                                break;
+                            }
+                            let (fname, fsp) = self.expect_ident("a field name")?;
+                            let pat = if self.eat(&Tok::Colon) {
+                                self.parse_pattern_inner(mutable)?
+                            } else {
+                                Pattern { kind: PatKind::Bind(fname.clone(), mutable), span: fsp }
+                            };
+                            if fields.iter().any(|(f, _)| *f == fname) {
+                                return Err(Diagnostic::error(format!("field `{fname}` appears twice"), fsp));
+                            }
+                            fields.push((fname, pat));
+                            if !self.eat(&Tok::Comma) && !self.at(&Tok::Newline) && !self.at(&Tok::RBrace) {
+                                return Err(self.unexpected("`,` or `}`"));
+                            }
+                            self.skip_newlines();
+                        }
+                        let kind = PatKind::Struct { enum_name, name: variant, fields, rest };
+                        return Ok(Pattern { kind, span: sp.to(self.prev_span()) });
                     }
                     let mut args = Vec::new();
                     let mut rest = false;

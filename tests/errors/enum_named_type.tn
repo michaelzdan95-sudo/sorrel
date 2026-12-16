@@ -1,0 +1,10 @@
+enum Shape {
+    Circle { radius: float }
+    Square { side: float }
+}
+let c = Circle { radius: "big" }
+match c {
+    Circle { radius } => print(radius),
+}
+// expect: error: `Circle` expects field `radius` to be `float`, but this is `str`
+// expect: add an arm: `Square { .. } => ...`

@@ -138,6 +138,22 @@ fn hash_value(v: &Value, h: &mut impl Hasher) {
     }
 }
 
+thread_local! {
+    /// Field names of enum variants declared with named fields, so
+    /// `Circle { radius: 2.0 }` prints that way (the value itself only
+    /// stores the payload in order).
+    static VARIANT_FIELDS: std::cell::RefCell<HashMap<(Rc<str>, Rc<str>), Rc<[String]>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+pub fn register_variant_fields(enum_name: &str, variant: &str, names: &[String]) {
+    VARIANT_FIELDS.with(|m| m.borrow_mut().insert((enum_name.into(), variant.into()), names.into()));
+}
+
+pub fn variant_fields(e: &EnumVal) -> Option<Rc<[String]>> {
+    VARIANT_FIELDS.with(|m| m.borrow().get(&(e.enum_name.clone(), e.variant.clone())).cloned())
+}
+
 #[derive(Debug)]
 pub enum FuncVal {
     User { decl: Rc<FnDecl>, owner: Option<Rc<str>> },
@@ -333,7 +349,18 @@ impl Value {
             }
             Value::Enum(e) => {
                 out.push_str(&e.variant);
-                if !e.payload.is_empty() {
+                if let Some(names) = variant_fields(e).filter(|n| n.len() == e.payload.len()) {
+                    out.push_str(" { ");
+                    for (i, (n, x)) in names.iter().zip(e.payload.iter()).enumerate() {
+                        if i > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(n);
+                        out.push_str(": ");
+                        x.write(out, true);
+                    }
+                    out.push_str(" }");
+                } else if !e.payload.is_empty() {
                     out.push('(');
                     for (i, x) in e.payload.iter().enumerate() {
                         if i > 0 {

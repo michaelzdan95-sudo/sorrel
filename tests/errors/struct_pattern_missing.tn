@@ -1,0 +1,7 @@
+struct Point { x: int, y: int }
+let p = Point { x: 1, y: 2 }
+match p {
+    Point { x } => print(x),
+}
+// expect: error: this pattern doesn't mention `y`
+// expect: write `..` at the end to ignore the other fields

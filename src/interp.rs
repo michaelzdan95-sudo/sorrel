@@ -175,6 +175,9 @@ impl Interp {
                     self.add_enum(&d.name, vs);
                     for v in &d.variants {
                         self.variant_types.insert((d.name.clone(), v.name.clone()), v.fields.clone());
+                        if !v.field_names.is_empty() {
+                            crate::value::register_variant_fields(&d.name, &v.name, &v.field_names);
+                        }
                     }
                 }
                 Stmt::Impl(i) => {
@@ -320,6 +323,19 @@ impl Interp {
             }
             Value::Enum(e) if !e.payload.is_empty() => {
                 out.push_str(&e.variant);
+                if let Some(names) = crate::value::variant_fields(e).filter(|n| n.len() == e.payload.len()) {
+                    out.push_str(" { ");
+                    for (i, (n, x)) in names.iter().zip(e.payload.iter()).enumerate() {
+                        if i > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(n);
+                        out.push_str(": ");
+                        self.write_value(x, out, true, span)?;
+                    }
+                    out.push_str(" }");
+                    return Ok(());
+                }
                 seq(self, out, &e.payload, '(', ')', false)
             }
             other => {
@@ -1044,6 +1060,20 @@ impl Interp {
                     );
                 }
                 for (p, x) in args.iter().zip(e.payload.iter()) {
+                    if !self.match_pattern(p, x, mutable)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            (PatKind::Struct { name, fields, .. }, Value::Struct(s)) => {
+                if name.as_str() != &*s.name {
+                    return Ok(false);
+                }
+                for (f, p) in fields {
+                    let Some((_, x)) = s.fields.iter().find(|(n, _)| &**n == f.as_str()) else {
+                        return rt_err(format!("`{name}` has no field `{f}`"), p.span);
+                    };
                     if !self.match_pattern(p, x, mutable)? {
                         return Ok(false);
                     }

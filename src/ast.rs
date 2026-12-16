@@ -146,6 +146,9 @@ pub struct StructDecl {
 pub struct VariantDecl {
     pub name: String,
     pub fields: Vec<TypeExpr>,
+    /// For `Circle { radius: float }`, the field names (`["radius"]`).
+    /// Empty for `Circle(float)`. See `src/desugar.rs`.
+    pub field_names: Vec<String>,
     pub span: Span,
 }
 
@@ -446,6 +449,14 @@ pub enum PatKind {
     },
     Tuple(Vec<Pattern>),
     Or(Vec<Pattern>),
+    /// `Point { x, y: 0, .. }`. Patterns for enum variants with named
+    /// fields are turned into `Variant` patterns before checking.
+    Struct {
+        enum_name: Option<String>,
+        name: String,
+        fields: Vec<(String, Pattern)>,
+        rest: bool,
+    },
 }
 
 impl Pattern {
@@ -454,6 +465,7 @@ impl Pattern {
         match &self.kind {
             PatKind::Wild | PatKind::Bind(..) => true,
             PatKind::Tuple(ps) => ps.iter().all(|p| p.irrefutable()),
+            PatKind::Struct { fields, .. } => fields.iter().all(|(_, p)| p.irrefutable()),
             PatKind::Or(ps) => ps.iter().any(|p| p.irrefutable()),
             _ => false,
         }
@@ -465,6 +477,11 @@ impl Pattern {
             PatKind::Variant { args, .. } | PatKind::Tuple(args) => {
                 for a in args {
                     a.bindings(out);
+                }
+            }
+            PatKind::Struct { fields, .. } => {
+                for (_, p) in fields {
+                    p.bindings(out);
                 }
             }
             PatKind::Or(alts) => {

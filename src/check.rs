@@ -47,6 +47,8 @@ struct Checker {
     diags: Vec<Diagnostic>,
     types: HashMap<String, TypeInfo>,
     variant_owner: HashMap<String, Vec<String>>,
+    /// Field names of variants declared with named fields, by variant name.
+    variant_fields: HashMap<String, Vec<String>>,
     fns: HashMap<String, Rc<FnDecl>>,
     consts: HashSet<String>,
     methods: HashMap<String, HashMap<String, Rc<FnDecl>>>,
@@ -73,6 +75,7 @@ pub fn check_program(prog: &Block, prelude: &[Stmt], prelude_vars: &[PreludeVar]
         diags: Vec::new(),
         types: HashMap::new(),
         variant_owner: HashMap::new(),
+        variant_fields: HashMap::new(),
         fns: HashMap::new(),
         consts: HashSet::new(),
         methods: HashMap::new(),
@@ -186,6 +189,9 @@ impl Checker {
                 Stmt::Enum(d) => {
                     let vs = d.variants.iter().map(|v| (v.name.clone(), v.fields.len())).collect();
                     self.add_enum(&d.name, vs);
+                    for v in d.variants.iter().filter(|v| !v.field_names.is_empty()) {
+                        self.variant_fields.insert(v.name.clone(), v.field_names.clone());
+                    }
                     (d.name.clone(), d.span)
                 }
                 Stmt::Const { name, span, .. } => {
@@ -1122,6 +1128,62 @@ impl Checker {
                     self.check_pattern(x);
                 }
             }
+            PatKind::Struct { enum_name, name, fields, rest } => {
+                let full = match enum_name {
+                    Some(en) => format!("{en}::{name}"),
+                    None => name.clone(),
+                };
+                match self.types.get(name).cloned() {
+                    Some(TypeInfo::Struct(decl)) if enum_name.is_none() => {
+                        let names: Vec<&str> = decl.fields.iter().map(|f| f.name.as_str()).collect();
+                        for (f, sub) in fields {
+                            if !names.contains(&f.as_str()) {
+                                let help = match suggest(f, names.iter().copied()) {
+                                    Some(s) => format!("did you mean `{s}`?"),
+                                    None => format!("`{name}` has these fields: {}", names.join(", ")),
+                                };
+                                self.err(
+                                    Diagnostic::error(format!("`{name}` has no field `{f}`"), sub.span).help(help),
+                                );
+                            }
+                        }
+                        let missing: Vec<String> = names
+                            .iter()
+                            .filter(|n| !fields.iter().any(|(f, _)| f == *n))
+                            .map(|n| format!("`{n}`"))
+                            .collect();
+                        if !missing.is_empty() && !*rest {
+                            let list = missing.join(", ");
+                            self.err(
+                                Diagnostic::error(format!("this pattern doesn't mention {list}"), p.span)
+                                    .help(format!("add {list}, or write `..` at the end to ignore the other fields")),
+                            );
+                        }
+                    }
+                    _ if self.variant_owner.contains_key(name) => {
+                        self.err(
+                            Diagnostic::error(format!("`{full}` holds its values in order, not by name"), p.span)
+                                .help(format!("match it as `{full}(...)`")),
+                        );
+                    }
+                    _ => {
+                        let mut d = Diagnostic::error(format!("can't find a struct named `{full}`"), p.span);
+                        let structs: Vec<String> = self
+                            .types
+                            .iter()
+                            .filter(|(_, t)| matches!(t, TypeInfo::Struct(_)))
+                            .map(|(n, _)| n.clone())
+                            .collect();
+                        if let Some(s) = suggest(name, structs.iter().map(String::as_str)) {
+                            d = d.help(format!("did you mean `{s}`?"));
+                        }
+                        self.err(d);
+                    }
+                }
+                for (_, x) in fields {
+                    self.check_pattern(x);
+                }
+            }
             _ => {}
         }
     }
@@ -1139,7 +1201,7 @@ impl Checker {
     fn cover(p: &Pattern, variants: &mut HashSet<String>, literal: &mut bool, bools: &mut [bool; 2]) -> bool {
         match &p.kind {
             PatKind::Wild | PatKind::Bind(..) => true,
-            PatKind::Tuple(_) => p.irrefutable(),
+            PatKind::Tuple(_) | PatKind::Struct { .. } => p.irrefutable(),
             PatKind::Variant { variant, args, .. } => {
                 if args.iter().all(|a| a.irrefutable()) {
                     variants.insert(variant.clone());
@@ -1191,18 +1253,19 @@ impl Checker {
                 return;
             }
             let names: Vec<String> = missing.iter().map(|(v, _)| format!("`{v}`")).collect();
-            let example =
-                missing
-                    .iter()
-                    .map(|(v, a)| {
-                        if *a == 0 {
-                            format!("{v} => ...")
-                        } else {
-                            format!("{v}({}) => ...", vec!["_"; *a].join(", "))
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
+            let example = missing
+                .iter()
+                .map(|(v, a)| {
+                    if *a == 0 {
+                        format!("{v} => ...")
+                    } else if self.variant_fields.contains_key(v) {
+                        format!("{v} {{ .. }} => ...")
+                    } else {
+                        format!("{v}({}) => ...", vec!["_"; *a].join(", "))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             self.err(
                 Diagnostic::error(format!("this `match` doesn't handle every `{en}`"), match_span)
                     .label(format!("missing {}", names.join(", ")))
