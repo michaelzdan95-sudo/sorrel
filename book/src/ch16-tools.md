@@ -1,7 +1,7 @@
 # Tools
 
-Sorrel comes as a single program, `sorrel`, that runs, checks, tests and
-formats your code. There's nothing else to install and no project file to
+Sorrel comes as a single program, `sorrel`, that runs, checks, tests,
+debugs and formats your code. There's nothing else to install and no project file to
 set up. This chapter goes through what each command does.
 
 | Command | What it does |
@@ -9,6 +9,7 @@ set up. This chapter goes through what each command does.
 | `sorrel file.sor [args]` | run a program |
 | `sorrel check file.sor` | look for mistakes without running |
 | `sorrel test file.sor [name]` | run the `#[test]` functions |
+| `sorrel debug file.sor` | run one line at a time and look at variables |
 | `sorrel fmt files...` | lay out code in the standard style |
 | `sorrel` | start the REPL |
 | `sorrel help` | list the commands |
@@ -125,6 +126,95 @@ Everyone using the same layout means nobody has to argue about it, and
 code from different people reads alike. All the examples in this book
 are laid out by `sorrel fmt`.
 
+## Debugging
+
+When a program does something you didn't expect, `sorrel debug` runs it one
+line at a time. Before each line it shows where it is and waits for a
+command, so you can look at your variables as they change. Take this
+program, saved as `totals.sor`:
+
+```sorrel
+// Add up a list of numbers.
+
+fn total(xs: List<int>) -> int {
+    var sum = 0
+    for x in xs {
+        sum += x
+    }
+    sum
+}
+
+let nums = [1, 2, 3]
+let t = total(nums)
+print("total {t}")
+```
+
+Here's a session that steps into `total`, stops at its last line, and looks
+at the variables there. The letters after `(debug)` are what you type:
+
+```console
+$ sorrel debug totals.sor
+Debugging: the program stops before each line. Type `h` for commands.
+
+totals.sor:11 (in the top level)
+  11 | let nums = [1, 2, 3]
+(debug) n
+
+totals.sor:12 (in the top level)
+  12 | let t = total(nums)
+(debug) s
+
+totals.sor:4 (in total)
+   4 |     var sum = 0
+(debug) b 8
+will stop at totals.sor:8
+(debug) c
+
+totals.sor:8 (in total)
+   8 |     sum
+(debug) p
+  xs = [1, 2, 3]
+  sum = 6
+(debug) p xs[0]
+  xs[0] = 1
+(debug) c
+total 6
+```
+
+| Command | What it does |
+|---|---|
+| `s` (step) | go to the next line, going into any function it calls |
+| `n` (next) | go to the next line in this function, running calls without stopping |
+| `o` (out) | run until this function returns |
+| `c` (continue) | run until the next breakpoint, or the end |
+| `b 12` | stop at line 12 from now on (`b geometry.sor:12` for another file) |
+| `d 12` | remove that breakpoint; `b` alone lists them |
+| `p` | show every variable in sight |
+| `p name` | show one variable; also `p point.x` and `p scores[0]` |
+| `l` (list) | show the code around the current line |
+| `q` (quit) | stop the program |
+
+Pressing Enter on an empty line repeats the last command, so you can keep
+pressing Enter to step through. Threads started with `spawn` run without
+stopping.
+
+## Editor support
+
+The Sorrel source comes with an extension for Visual Studio Code, in
+`editors/vscode`. It colors Sorrel code and underlines mistakes as you type,
+with the same messages as `sorrel check`. Format Document uses `sorrel fmt`.
+There are buttons to run, test and debug the file you're editing, and
+snippets for common code. Its README explains how to install it.
+
+The extension uses two options meant for editors, which other editors can use
+too:
+
+- `sorrel check --json file.sor` prints each problem as one line of JSON, with
+  its message, help, file, line and column. Add `--stdin` to check the text
+  on standard input (unsaved changes) as if it were `file.sor`.
+- `sorrel fmt --stdin` formats the code on standard input and prints the
+  result.
+
 ## The REPL
 
 `sorrel` with no arguments (or `sorrel repl`) starts an interactive session.
@@ -154,13 +244,24 @@ The playground is a web page that runs Sorrel in your browser, on a computer
 or a phone, with nothing to install. It has buttons to **Run**, **Check**
 and **Format** your code (Check becomes **Test** when the code has
 tests), a row of symbol keys for phone keyboards, and examples to start
-from. Your code is saved in the browser.
+from.
+
+- **Several files.** Tabs above the code hold your files; `use helper` in
+  `main.sor` loads the tab called `helper.sor`. Everything is saved in the
+  browser.
+- **Share links.** The **Link** button makes a link that opens your code
+  in the playground.
+- **Learn Sorrel.** Twelve short lessons, from your first `print` to traits.
+  Each ends with a task; the playground checks your program's output and
+  shows hints if you're stuck.
+- **A time limit.** A program that runs for more than 10 seconds is stopped,
+  so a loop that never ends can't freeze the page.
 
 The playground runs the same Sorrel as the `sorrel` command, compiled to
 WebAssembly, so programs behave the same. A few things a web page can't do
-aren't available there: `input()`, reading and writing files, and `use`
-(a program is a single file). Very deep recursion runs out of room sooner
-than on a computer.
+aren't available there: `input()`, the `fs::` and `http::` modules, and
+threads (`spawn` runs the work straight away). Very deep recursion runs out
+of room sooner than on a computer.
 
 To build the playground yourself from the Sorrel source, run `python3
 playground/build.py`; it writes `playground/dist/index.html`.
@@ -180,6 +281,9 @@ $ NO_COLOR=1 sorrel check report.sor
 - `sorrel file.sor` checks and runs a program; `sorrel check` only checks.
 - `sorrel test` runs tests; `sorrel fmt` lays out code, and `--check` reports
   without changing anything.
+- `sorrel debug` runs a program one line at a time; `p` shows variables and
+  `b` sets breakpoints.
+- The VS Code extension in `editors/vscode` shows mistakes as you type.
 - `sorrel` alone starts the REPL; `:help` lists its commands.
 - The playground runs Sorrel in a browser, on any device.
 

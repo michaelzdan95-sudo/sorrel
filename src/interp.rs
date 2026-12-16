@@ -171,6 +171,8 @@ pub struct Interp {
     /// The program's statements, where values back from another thread
     /// find their functions.
     pub program: Vec<Stmt>,
+    /// Set by `sorrel debug`: stops before statements and takes commands.
+    pub debugger: Option<Box<crate::debug::Debugger>>,
 }
 
 impl Default for Interp {
@@ -204,6 +206,7 @@ impl Interp {
             program_args: Vec::new(),
             origin: None,
             program: Vec::new(),
+            debugger: None,
         };
         it.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
         it.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
@@ -567,6 +570,16 @@ impl Interp {
     }
 
     #[inline]
+    /// The value in a slot of the running call's frame (for the debugger).
+    pub(crate) fn slot_value(&self, slot: u32) -> &Value {
+        self.stack.get(self.base + slot as usize).unwrap_or(&Value::Unit)
+    }
+
+    /// How many calls deep the program is (for the debugger).
+    pub(crate) fn call_depth(&self) -> usize {
+        self.depth
+    }
+
     fn slot_mut(&mut self, slot: u32) -> &mut Value {
         let i = self.base + slot as usize;
         &mut self.stack[i]
@@ -593,6 +606,11 @@ impl Interp {
     fn exec_stmts(&mut self, stmts: &[Stmt]) -> R<Value> {
         let mut last = Value::Unit;
         for s in stmts {
+            if self.debugger.is_some() {
+                if let Some(span) = crate::resolve::stmt_start(s) {
+                    self.debug_stop(span)?;
+                }
+            }
             last = self.exec_stmt(s)?;
         }
         Ok(last)

@@ -80,12 +80,14 @@ impl Diagnostic {
 
 /// The program's source text. Spans are byte offsets into one offset space:
 /// the main file comes first, then each module file (see `add_file`).
+#[derive(Clone)]
 pub struct Source {
     pub name: String,
     pub text: String,
     pub extra: Vec<SourceFile>,
 }
 
+#[derive(Clone)]
 pub struct SourceFile {
     pub name: String,
     pub text: String,
@@ -128,6 +130,17 @@ impl Source {
     pub fn line_of(&self, offset: usize, n: usize) -> &str {
         let (_, text, _) = self.file_at(offset);
         text.split('\n').nth(n - 1).unwrap_or("").trim_end_matches('\r')
+    }
+
+    /// Line `n` (from 1) of the file called `name`, if it has one.
+    pub fn try_line_of_file(&self, name: &str, n: usize) -> Option<&str> {
+        let text = if self.name == name { &self.text } else { &self.extra.iter().find(|f| f.name == name)?.text };
+        text.split('\n').nth(n.checked_sub(1)?).map(|l| l.trim_end_matches('\r'))
+    }
+
+    /// Line `n` of the file called `name`, or "" if there's no such line.
+    pub fn line_of_file(&self, name: &str, n: usize) -> &str {
+        self.try_line_of_file(name, n).unwrap_or("")
     }
 
     /// "line 3" for a one-file program, "geometry.sor:3" once there are modules.

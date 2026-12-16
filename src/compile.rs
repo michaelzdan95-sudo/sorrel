@@ -357,8 +357,9 @@ impl Comp<'_> {
     }
 
     fn block(&self, b: &Block) -> C {
+        let debugging = self.it.debugger.is_some();
         if let [Stmt::Expr { expr, semi: false }] = b.stmts.as_slice() {
-            if b.slots.0 == b.slots.1 {
+            if b.slots.0 == b.slots.1 && !debugging {
                 return self.expr(expr);
             }
         }
@@ -391,6 +392,19 @@ impl Comp<'_> {
     }
 
     fn stmt(&self, s: &Stmt) -> C {
+        if self.it.debugger.is_some() {
+            if let Some(span) = crate::resolve::stmt_start(s) {
+                let code = self.plain_stmt(s);
+                return Box::new(move |it| {
+                    it.debug_stop(span)?;
+                    code(it)
+                });
+            }
+        }
+        self.plain_stmt(s)
+    }
+
+    fn plain_stmt(&self, s: &Stmt) -> C {
         match s {
             Stmt::Expr { expr, semi: false } => self.expr(expr),
             Stmt::Expr { expr, semi: true } => {

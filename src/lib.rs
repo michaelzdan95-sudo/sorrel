@@ -10,6 +10,7 @@
 pub mod ast;
 pub mod builtins;
 pub mod check;
+pub mod debug;
 pub mod desugar;
 pub mod diag;
 pub mod fmt;
@@ -46,19 +47,89 @@ pub enum Mode {
     Check,
     /// Run the `#[test]` functions whose names contain the filter.
     Test(String),
+    /// Run one step at a time, taking debugger commands (`sorrel debug`).
+    Debug,
+}
+
+thread_local! {
+    static JSON_DIAGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Make [`report`] print each problem as one line of JSON on standard
+/// output, for editors (`sorrel check --json`).
+pub fn set_json_diagnostics(on: bool) {
+    JSON_DIAGS.with(|j| j.set(on));
 }
 
 /// Print diagnostics; returns how many were errors.
 pub fn report(diags: &[Diagnostic], src: &Source, color: bool) -> usize {
     let mut errors = 0;
+    let as_json = JSON_DIAGS.with(|j| j.get());
     for d in diags {
         if d.level != Level::Warning {
             errors += 1;
         }
-        output::err(&render(d, src, color));
-        output::err("\n");
+        if as_json {
+            output::out(&diagnostic_json(d, src));
+            output::out("\n");
+        } else {
+            output::err(&render(d, src, color));
+            output::err("\n");
+        }
     }
     errors
+}
+
+/// One diagnostic as a JSON object on one line. Lines and columns start at 1;
+/// columns count characters.
+pub fn diagnostic_json(d: &Diagnostic, src: &Source) -> String {
+    let mut o = String::from("{");
+    let field = |o: &mut String, key: &str, val: &str| {
+        if o.len() > 1 {
+            o.push(',');
+        }
+        json::write_str(key, o);
+        o.push(':');
+        json::write_str(val, o);
+    };
+    let place = |o: &mut String, prefix: &str, span: diag::Span| {
+        let (file, _, _) = src.file_at(span.start);
+        let (line, col) = src.line_col(span.start);
+        let end = span.end.max(span.start);
+        let (end_line, end_col) = src.line_col(end);
+        o.push_str(&format!(
+            ",\"{prefix}line\":{line},\"{prefix}col\":{col},\"{prefix}end_line\":{end_line},\"{prefix}end_col\":{end_col}"
+        ));
+        let mut key = String::new();
+        json::write_str(&format!("{prefix}file"), &mut key);
+        o.push(',');
+        o.push_str(&key);
+        o.push(':');
+        json::write_str(file, o);
+    };
+    let level = match d.level {
+        Level::Warning => "warning",
+        _ => "error",
+    };
+    field(&mut o, "severity", level);
+    field(&mut o, "message", &d.message);
+    field(&mut o, "label", &d.label);
+    field(&mut o, "help", d.help.as_deref().unwrap_or(""));
+    field(&mut o, "notes", &d.notes.join("\n"));
+    place(&mut o, "", d.span);
+    o.push_str(",\"related\":[");
+    for (i, (span, label)) in d.secondary.iter().enumerate() {
+        if i > 0 {
+            o.push(',');
+        }
+        let mut r = String::from("{");
+        field(&mut r, "label", label);
+        place(&mut r, "", *span);
+        r.push('}');
+        o.push_str(&r);
+    }
+    o.push_str("]}");
+    o
 }
 
 /// Run each `#[test]` function in `prog` (from every file it loads) whose
@@ -214,7 +285,9 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
     }
     match mode {
         Mode::Check => {
-            output::out(&format!("{}: no problems found\n", src.name));
+            if !JSON_DIAGS.with(|j| j.get()) {
+                output::out(&format!("{}: no problems found\n", src.name));
+            }
             return 0;
         }
         Mode::Test(filter) => {
@@ -222,10 +295,15 @@ pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[Stri
             resolve::program(&mut prog, &mut resolve::TopLevel::default());
             return run_tests(&prog, src, &filter, color, origin);
         }
-        Mode::Run => {}
+        Mode::Run | Mode::Debug => {}
     }
     desugar::widen(&mut prog, widenings);
     let mut it = interp::Interp::new();
+    if mode == Mode::Debug {
+        resolve::record_scopes(true);
+        it.debugger = Some(Box::new(debug::Debugger::new(src.clone())));
+        output::out("Debugging: the program stops before each line. Type `h` for commands.\n");
+    }
     resolve::program(&mut prog, &mut it.top);
     it.program_args = args.to_vec();
     it.origin = Some(origin);

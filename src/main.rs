@@ -22,9 +22,13 @@ usage:
   sorrel <file.sor> [args]   run a program; `args()` returns the words after the file name
   sorrel run <file.sor> [args]
   sorrel check <file.sor>    look for mistakes without running
+                          (`--json`: one JSON line per problem; `--stdin`: check text from stdin)
   sorrel test <file.sor> [name]
                           run the `#[test]` functions (only those whose name contains `name`)
-  sorrel fmt <files...>     lay out code in the standard style (`--check`: only report)
+  sorrel debug <file.sor> [args]
+                          run one line at a time and look at variables (`h` lists commands)
+  sorrel fmt <files...>     lay out code in the standard style (`--check`: only report;
+                          `--stdin`: format standard input and print it)
   sorrel repl               start an interactive session (also: just `sorrel`)
   sorrel help               show this message
 
@@ -49,6 +53,15 @@ fn real_main() -> i32 {
     match args.first().map(String::as_str) {
         None | Some("repl") => repl(),
         Some("run" | "check" | "test") if args.get(1).is_some_and(|p| old_extension(p)) => old_file_hint(&args[1]),
+        Some("check") if args[1..].iter().any(|a| a == "--json" || a == "--stdin") => check_for_editor(&args[1..]),
+        Some("debug") => match args.get(1) {
+            Some(path) if old_extension(path) => old_file_hint(path),
+            Some(path) => run_file(path, &args[2..], sorrel::Mode::Debug),
+            None => {
+                eprintln!("usage: sorrel debug <file.sor> [args]");
+                2
+            }
+        },
         Some(cmd @ ("run" | "check")) => match args.get(1) {
             Some(path) => {
                 let mode = if cmd == "check" { sorrel::Mode::Check } else { sorrel::Mode::Run };
@@ -97,9 +110,36 @@ fn use_color() -> bool {
     io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
+/// `sorrel fmt --stdin`: format the code on standard input and print it,
+/// for editors. Prints nothing and returns 1 if the code doesn't parse.
+fn fmt_stdin() -> i32 {
+    let mut text = String::new();
+    if let Err(e) = io::Read::read_to_string(&mut io::stdin(), &mut text) {
+        eprintln!("error: couldn't read standard input: {e}");
+        return 1;
+    }
+    if let Err(d) = parser::parse_program(&text, 0) {
+        report(&[d], &Source::new("<stdin>", text), false);
+        return 1;
+    }
+    match sorrel::fmt::format(&text) {
+        Some(f) => {
+            print!("{f}");
+            0
+        }
+        None => {
+            eprintln!("not formatted: the formatter would have changed what the code means");
+            1
+        }
+    }
+}
+
 /// `sorrel fmt [--check] files...`. Returns 1 if a file couldn't be formatted,
 /// or with `--check`, if one isn't formatted yet.
 fn fmt_files(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--stdin") {
+        return fmt_stdin();
+    }
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| *a != "--check").collect();
     if files.is_empty() {
@@ -144,6 +184,37 @@ fn fmt_files(args: &[String]) -> i32 {
         }
     }
     code
+}
+
+/// `sorrel check [--json] [--stdin] <file.sor>`, for editors: `--json`
+/// prints each problem as one line of JSON; `--stdin` checks the text given
+/// on standard input (an unsaved editor buffer) as if it were `file.sor`.
+fn check_for_editor(args: &[String]) -> i32 {
+    let json = args.iter().any(|a| a == "--json");
+    let stdin = args.iter().any(|a| a == "--stdin");
+    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+        eprintln!("usage: sorrel check [--json] [--stdin] <file.sor>");
+        return 2;
+    };
+    let text = if stdin {
+        let mut t = String::new();
+        if let Err(e) = io::Read::read_to_string(&mut io::stdin(), &mut t) {
+            eprintln!("error: couldn't read standard input: {e}");
+            return 1;
+        }
+        t
+    } else {
+        match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("error: couldn't read `{path}`: {e}");
+                return 1;
+            }
+        }
+    };
+    sorrel::set_json_diagnostics(json);
+    let mut src = Source::new(path.as_str(), text);
+    sorrel::run_source(&mut src, Some(std::path::Path::new(path)), &[], sorrel::Mode::Check, !json && use_color())
 }
 
 fn run_file(path: &str, program_args: &[String], mode: sorrel::Mode) -> i32 {

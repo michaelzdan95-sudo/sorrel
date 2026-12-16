@@ -88,6 +88,7 @@ cargo build --release
 ./target/release/sorrel check my_program.sor   # find mistakes without running
 ./target/release/sorrel fmt my_program.sor     # tidy the layout (4-space indents, spacing)
 ./target/release/sorrel test my_program.sor    # run its #[test] functions
+./target/release/sorrel debug my_program.sor   # step through it line by line
 ./target/release/sorrel                       # interactive REPL
 cargo test                                  # run Sorrel's own test suite
 ```
@@ -451,7 +452,12 @@ They combine: `"{price:>8.2}"`. Numbers are right-aligned by default, text left-
 | `src/value.rs`    | Runtime values (copy-on-write) |
 | `src/fmt.rs`      | `sorrel fmt`: lays out code, keeping your line breaks and comments |
 | `src/diag.rs`     | Error rendering and "did you mean" suggestions |
+| `src/debug.rs`    | `sorrel debug`: stepping, breakpoints and showing variables |
+| `src/stdlib.rs`   | The `fs::`, `time::` and `http::` modules |
+| `src/regex.rs`    | Regular expressions, matched in linear time |
+| `src/parallel.rs` | Threads: `spawn` and `par_map` |
 | `src/wasm.rs`     | WebAssembly entry points for the browser playground |
+| `editors/vscode/` | The VS Code extension: colors, problems as you type, formatting |
 | `playground/`     | The browser playground page and its build script |
 | `tests/`          | Example outputs, a catalog of mistakes with the errors they must produce, and valid programs the checks must accept |
 
@@ -487,7 +493,8 @@ on a shared machine vary by around 10% from run to run.
 
 ## Roadmap
 
-1. A language server for editor support (`sorrel fmt` and `sorrel check` are the start).
+1. A full language server: go to definition, hover types and autocomplete
+   (the VS Code extension already shows problems and formats code).
 2. Faster function calls (where Sorrel is slowest next to Python), then native code.
 3. More of the standard library: a `Date` type with time zones, and channels between threads.
 

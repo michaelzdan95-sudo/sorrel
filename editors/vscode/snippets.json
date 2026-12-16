@@ -1,0 +1,9 @@
+{
+  "Function": { "prefix": "fn", "body": ["fn ${1:name}(${2}) -> ${3:int} {", "\t$0", "}"] },
+  "Struct": { "prefix": "struct", "body": ["struct ${1:Name} {", "\t${2:field}: ${3:int},", "}"] },
+  "Enum": { "prefix": "enum", "body": ["enum ${1:Name} {", "\t${2:First}", "\t${3:Second}", "}"] },
+  "Impl": { "prefix": "impl", "body": ["impl ${1:Name} {", "\tfn ${2:method}(self) -> ${3:int} {", "\t\t$0", "\t}", "}"] },
+  "Match": { "prefix": "match", "body": ["match ${1:value} {", "\t${2:pattern} => ${3:result},", "\t_ => ${0:other},", "}"] },
+  "For loop": { "prefix": "for", "body": ["for ${1:item} in ${2:items} {", "\t$0", "}"] },
+  "Test": { "prefix": "test", "body": ["#[test]", "fn ${1:it_works}() {", "\tassert_eq(${2:1 + 1}, ${3:2})", "}"] }
+}

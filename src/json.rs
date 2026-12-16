@@ -199,7 +199,7 @@ fn write_obj(entries: &[(String, &Value)], pretty: bool, depth: usize, out: &mut
     Ok(())
 }
 
-fn write_str(s: &str, out: &mut String) {
+pub fn write_str(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {

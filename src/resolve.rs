@@ -10,17 +10,51 @@ use std::rc::Rc;
 
 use crate::ast::*;
 
+/// What the debugger needs at each statement: the function it's in and the
+/// variables in sight there, with their slots.
+pub struct DebugScope {
+    pub function: Rc<str>,
+    pub vars: Vec<(String, u32)>,
+}
+
+thread_local! {
+    /// Filled in while resolving when the debugger is on: statement start
+    /// offset to what's in sight there.
+    static SCOPES: std::cell::RefCell<Option<HashMap<usize, Rc<DebugScope>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Start (or stop) remembering, for each statement, the variables in sight.
+pub fn record_scopes(on: bool) {
+    SCOPES.with(|s| *s.borrow_mut() = on.then(HashMap::new));
+}
+
+/// What's in sight at the statement starting at `offset`, if recorded.
+pub fn scope_at(offset: usize) -> Option<Rc<DebugScope>> {
+    SCOPES.with(|s| s.borrow().as_ref().and_then(|m| m.get(&offset).cloned()))
+}
+
+/// Where a statement starts, for the debugger. `None` for declarations.
+pub fn stmt_start(s: &Stmt) -> Option<crate::diag::Span> {
+    match s {
+        Stmt::Let { span, .. } | Stmt::Const { span, .. } | Stmt::Assign { span, .. } => Some(*span),
+        Stmt::Expr { expr, .. } => Some(expr.span),
+        _ => None,
+    }
+}
+
 /// The variables of one function, or of the top level, while resolving.
 #[derive(Default)]
 struct FnScope {
     scopes: Vec<Vec<(String, u32)>>,
     next: u32,
     max: u32,
+    /// The function's name, for the debugger.
+    name: Rc<str>,
 }
 
 impl FnScope {
     fn new() -> FnScope {
-        FnScope { scopes: vec![Vec::new()], next: 0, max: 0 }
+        FnScope { scopes: vec![Vec::new()], next: 0, max: 0, name: "the top level".into() }
     }
 
     fn lookup(&self, name: &str) -> Option<u32> {
@@ -119,6 +153,7 @@ impl Resolver<'_> {
     fn func(&mut self, f: &mut Rc<FnDecl>) {
         let f = Rc::make_mut(f);
         let mut scope = FnScope::new();
+        scope.name = f.name.as_str().into();
         if f.self_kind != SelfKind::None {
             scope.declare("self");
         }
@@ -143,6 +178,20 @@ impl Resolver<'_> {
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
+        if let Some(span) = stmt_start(s) {
+            SCOPES.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    let cur = self.fns.last().expect("a function");
+                    // Later declarations hide earlier ones with the same name.
+                    let mut vars: Vec<(String, u32)> = Vec::new();
+                    for (n, slot) in cur.scopes.iter().flatten() {
+                        vars.retain(|(m, _)| m != n);
+                        vars.push((n.clone(), *slot));
+                    }
+                    m.insert(span.start, Rc::new(DebugScope { function: cur.name.clone(), vars }));
+                }
+            });
+        }
         match s {
             Stmt::Let { pat, value, .. } => {
                 // The value can't see the names it's about to be bound to.

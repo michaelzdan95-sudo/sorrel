@@ -1,0 +1,55 @@
+{
+  "name": "sorrel",
+  "displayName": "Sorrel",
+  "description": "Sorrel language support: colors, problems as you type, formatting, run and test.",
+  "version": "0.1.0",
+  "publisher": "sorrel-lang",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/michaelzdan95-sudo/sorrel" },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sorrel",
+        "aliases": ["Sorrel", "sorrel"],
+        "extensions": [".sor"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "sorrel", "scopeName": "source.sorrel", "path": "./syntaxes/sorrel.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "sorrel", "path": "./snippets.json" }
+    ],
+    "commands": [
+      { "command": "sorrel.run", "title": "Sorrel: Run This File", "icon": "$(play)" },
+      { "command": "sorrel.test", "title": "Sorrel: Run Tests in This File", "icon": "$(beaker)" },
+      { "command": "sorrel.debug", "title": "Sorrel: Debug This File (step through)", "icon": "$(debug)" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "sorrel.run", "when": "editorLangId == sorrel", "group": "navigation@1" },
+        { "command": "sorrel.test", "when": "editorLangId == sorrel", "group": "navigation@2" }
+      ]
+    },
+    "configuration": {
+      "title": "Sorrel",
+      "properties": {
+        "sorrel.path": {
+          "type": "string",
+          "default": "sorrel",
+          "description": "The `sorrel` program to use. Set a full path if it isn't on your PATH, such as /home/ada/sorrel/target/release/sorrel."
+        },
+        "sorrel.checkWhileTyping": {
+          "type": "boolean",
+          "default": true,
+          "description": "Look for problems as you type, not only when you save."
+        }
+      }
+    }
+  }
+}
