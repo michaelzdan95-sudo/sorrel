@@ -177,8 +177,17 @@ fn needs_more(s: &str) -> bool {
     in_str || depth > 0
 }
 
+const REPL_HELP: &str = "Type Tarn code and press Enter to run it. The value of an expression is
+shown; `let`, `fn`, `struct` and the like are remembered for later lines.
+A line that opens a `{`, `(` or `[` continues until it's closed.
+
+Commands:
+  :help    show this message
+  :reset   forget everything defined so far
+  :quit    leave (or press Ctrl-D)";
+
 fn repl() -> i32 {
-    println!("Tarn {VERSION}. Type code to run it; `:quit` or Ctrl-D to leave.");
+    println!("Tarn {VERSION}. Type code to run it; `:help` for help, `:quit` or Ctrl-D to leave.");
     let mut it = interp::Interp::new();
     let mut history = String::new();
     let mut items: Vec<ast::Stmt> = Vec::new();
@@ -198,6 +207,20 @@ fn repl() -> i32 {
         }
         if pending.is_empty() && matches!(line.trim(), ":quit" | ":q" | ":exit" | "exit" | "quit") {
             break;
+        }
+        if pending.is_empty() && line.trim().starts_with(':') {
+            match line.trim() {
+                ":help" | ":h" => println!("{REPL_HELP}"),
+                ":reset" => {
+                    it = interp::Interp::new();
+                    history.clear();
+                    items.clear();
+                    vars.clear();
+                    println!("Starting fresh: everything defined so far is forgotten.");
+                }
+                other => println!("unknown command `{other}`; type `:help` to see the commands"),
+            }
+            continue;
         }
         pending.push_str(&line);
         if needs_more(&pending) {
