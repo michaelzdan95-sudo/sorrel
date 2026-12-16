@@ -4,7 +4,8 @@
 //! - Every `tests/errors/NAME.tn` must fail, and its error output must
 //!   contain each `// expect: ...` line from the file.
 //! - Every `tests/ok/NAME.tn` must pass the checks and run without errors
-//!   (these guard against the checker rejecting correct programs).
+//!   (these guard against the checker rejecting correct programs), and
+//!   print `tests/ok/NAME.out` if that file exists.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,9 +87,13 @@ fn mistakes_get_helpful_errors() {
 fn valid_programs_pass() {
     let mut failures = Vec::new();
     for file in files("tests/ok") {
-        let (_, stderr, code) = tarn(&file);
+        let (stdout, stderr, code) = tarn(&file);
         if code != 0 {
             failures.push(format!("{} (exit {code})\n{stderr}", file.display()));
+        } else if let Ok(expected) = fs::read_to_string(file.with_extension("out")) {
+            if stdout != expected {
+                failures.push(format!("{}\n--- expected ---\n{expected}--- got ---\n{stdout}", file.display()));
+            }
         }
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));

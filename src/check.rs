@@ -17,6 +17,7 @@ const BUILTIN_TYPES: &[&str] = &["int", "float", "bool", "str", "any", "List", "
 enum TypeInfo {
     Struct(Rc<StructDecl>),
     Enum(Vec<(String, usize)>),
+    Trait(Rc<TraitDecl>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -185,6 +186,10 @@ impl Checker {
                     self.consts.insert(name.clone());
                     (name.clone(), *span)
                 }
+                Stmt::Trait(t) => {
+                    self.types.insert(t.name.clone(), TypeInfo::Trait(t.clone()));
+                    (t.name.clone(), t.span)
+                }
                 Stmt::Impl(i) => {
                     for m in &i.methods {
                         let key = (i.type_name.clone(), m.name.clone());
@@ -240,6 +245,27 @@ impl Checker {
                         }
                     }
                 }
+                Stmt::Impl(i) if i.trait_name.is_some() => self.check_trait_impl(i),
+                Stmt::Impl(i) if matches!(self.types.get(&i.type_name), Some(TypeInfo::Trait(_))) => {
+                    self.err(
+                        Diagnostic::error(format!("can't add methods to the trait `{}` with `impl`", i.type_name), i.type_span)
+                            .help(format!("put methods with a default body inside `trait {} {{ ... }}` itself", i.type_name)),
+                    );
+                }
+                Stmt::Trait(t) => {
+                    let mut seen = HashSet::new();
+                    for m in &t.methods {
+                        if !seen.insert(m.name.clone()) {
+                            self.err(Diagnostic::error(format!("trait `{}` has two methods named `{}`", t.name, m.name), m.span));
+                        }
+                        if m.self_kind == SelfKind::None {
+                            self.err(
+                                Diagnostic::error(format!("trait methods need `self`, but `{}` doesn't take it", m.name), m.span)
+                                    .help(format!("write `fn {}(self, ...)`", m.name)),
+                            );
+                        }
+                    }
+                }
                 Stmt::Impl(i) => {
                     if !self.types.contains_key(&i.type_name) || matches!(i.type_name.as_str(), "Option" | "Result") {
                         let mut d = Diagnostic::error(format!("can't add methods to `{}`", i.type_name), i.span)
@@ -255,6 +281,97 @@ impl Checker {
                     self.err(Diagnostic::error("`main` can't take parameters", f.span).help("read input with `input()` instead"));
                 }
                 _ => {}
+            }
+        }
+    }
+
+    fn check_trait_impl(&mut self, i: &ImplDecl) {
+        let (tname, tspan) = i.trait_name.clone().expect("trait impl");
+        let ty = &i.type_name;
+        let tr = match self.types.get(&tname).cloned() {
+            Some(TypeInfo::Trait(t)) => t,
+            Some(_) => {
+                self.err(Diagnostic::error(format!("`{tname}` isn't a trait"), tspan).help(format!("write `impl {tname} {{ ... }}` to add methods to it")));
+                return;
+            }
+            None => {
+                let mut d = Diagnostic::error(format!("can't find a trait named `{tname}`"), tspan).label("not found");
+                let names: Vec<String> =
+                    self.types.iter().filter(|(_, t)| matches!(t, TypeInfo::Trait(_))).map(|(n, _)| n.clone()).collect();
+                if let Some(s) = suggest(&tname, names.iter().map(|s| s.as_str())) {
+                    d = d.help(format!("did you mean `{s}`?"));
+                } else {
+                    d = d.help(format!("declare it first: `trait {tname} {{ fn name(self) -> ... }}`"));
+                }
+                self.err(d);
+                return;
+            }
+        };
+        match self.types.get(ty) {
+            Some(TypeInfo::Struct(_) | TypeInfo::Enum(_)) if !matches!(ty.as_str(), "Option" | "Result") => {}
+            _ => {
+                let mut d = Diagnostic::error(format!("can't implement `{tname}` for `{ty}`"), i.type_span);
+                d = if BUILTIN_TYPES.contains(&ty.as_str()) {
+                    d.label("a built-in type").help("traits can be implemented for your own structs and enums")
+                } else {
+                    d.label("there's no struct or enum with this name in your program")
+                };
+                self.err(d);
+                return;
+            }
+        }
+        for m in &i.methods {
+            match tr.methods.iter().find(|t| t.name == m.name) {
+                None => {
+                    let names: Vec<&str> = tr.methods.iter().map(|t| t.name.as_str()).collect();
+                    let mut d = Diagnostic::error(format!("`{}` isn't a method of the trait `{tname}`", m.name), m.span);
+                    d = match suggest(&m.name, names.iter().copied()) {
+                        Some(s) => d.help(format!("did you mean `{s}`?")),
+                        None => d.help(format!("move it to a separate `impl {ty} {{ ... }}` block")),
+                    };
+                    self.err(d);
+                }
+                Some(t) => {
+                    if t.self_kind != m.self_kind || t.params.len() != m.params.len() {
+                        self.err(
+                            Diagnostic::error(format!("`{}` doesn't match its signature in the trait `{tname}`", m.name), m.span)
+                                .label(format!("this is `{}`", m.signature()))
+                                .help(format!("the trait says `{}`", t.signature())),
+                        );
+                    }
+                }
+            }
+        }
+        let missing: Vec<&Rc<FnDecl>> =
+            tr.methods.iter().filter(|t| !t.has_body && !i.methods.iter().any(|m| m.name == t.name)).collect();
+        if !missing.is_empty() {
+            let names: Vec<String> = missing.iter().map(|m| format!("`{}`", m.name)).collect();
+            let sigs: Vec<String> = missing.iter().map(|m| format!("`{} {{ ... }}`", m.signature())).collect();
+            self.err(
+                Diagnostic::error(
+                    format!("`{ty}` is missing {} from the trait `{tname}`", names.join(", ")),
+                    i.type_span,
+                )
+                .label(format!("{} needed", if missing.len() == 1 { "a method is" } else { "methods are" }))
+                .help(format!("add {}", sigs.join(" and "))),
+            );
+        }
+    }
+
+    fn check_bounds(&mut self, f: &FnDecl) {
+        for (_, b, sp) in &f.bounds {
+            match self.types.get(b) {
+                Some(TypeInfo::Trait(_)) => {}
+                Some(_) => self.err(Diagnostic::error(format!("`{b}` isn't a trait"), *sp).help("only traits can be used as bounds: `<T: TraitName>`")),
+                None => {
+                    let mut d = Diagnostic::error(format!("can't find a trait named `{b}`"), *sp);
+                    let names: Vec<String> =
+                        self.types.iter().filter(|(_, t)| matches!(t, TypeInfo::Trait(_))).map(|(n, _)| n.clone()).collect();
+                    if let Some(s) = suggest(b, names.iter().map(|s| s.as_str())) {
+                        d = d.help(format!("did you mean `{s}`?"));
+                    }
+                    self.err(d);
+                }
             }
         }
     }
@@ -403,7 +520,12 @@ impl Checker {
 
     /// Is a method with this name known to change its receiver?
     fn is_mutating_name(&self, name: &str) -> bool {
-        let user: Vec<&Rc<FnDecl>> = self.methods.values().filter_map(|m| m.get(name)).collect();
+        let mut user: Vec<&Rc<FnDecl>> = self.methods.values().filter_map(|m| m.get(name)).collect();
+        for t in self.types.values() {
+            if let TypeInfo::Trait(t) = t {
+                user.extend(t.methods.iter().filter(|m| m.name == name));
+            }
+        }
         if user.iter().any(|f| f.self_kind != SelfKind::Var) {
             return false;
         }
@@ -420,13 +542,14 @@ impl Checker {
         };
         match self.types.get(&en)? {
             TypeInfo::Enum(vs) => vs.iter().find(|(v, _)| v == variant).map(|(_, a)| *a),
-            TypeInfo::Struct(_) => None,
+            TypeInfo::Struct(_) | TypeInfo::Trait(_) => None,
         }
     }
 
     // ---------------------------------------------------------------- statements
 
     fn check_fn(&mut self, f: &FnDecl) {
+        self.check_bounds(f);
         let saved_base = self.fn_base;
         let saved_loop = self.loop_depth;
         let saved_in = self.in_fn;
@@ -502,6 +625,11 @@ impl Checker {
             Stmt::Fn(f) => self.check_fn(f),
             Stmt::Impl(i) => {
                 for m in &i.methods {
+                    self.check_fn(m);
+                }
+            }
+            Stmt::Trait(t) => {
+                for m in &t.methods {
                     self.check_fn(m);
                 }
             }
@@ -728,6 +856,12 @@ impl Checker {
                 };
                 self.err(Diagnostic::error(format!("`{ty}` has no variant `{member}`"), span).help(help));
             }
+            Some(TypeInfo::Trait(_)) => {
+                self.err(
+                    Diagnostic::error(format!("`{ty}` is a trait, so `{ty}::{member}` doesn't exist"), span)
+                        .help(format!("call trait methods on a value: `value.{member}(...)`")),
+                );
+            }
             Some(TypeInfo::Struct(_)) => {
                 if self.methods.get(ty).is_some_and(|m| m.contains_key(member)) {
                     return;
@@ -781,6 +915,9 @@ impl Checker {
                             .help("every field needs a value when you create a struct"),
                     );
                 }
+            }
+            Some(TypeInfo::Trait(_)) => {
+                self.err(Diagnostic::error(format!("`{name}` is a trait, not a struct"), span));
             }
             Some(TypeInfo::Enum(_)) => {
                 self.err(Diagnostic::error(format!("`{name}` is an enum, not a struct"), span).help(format!("create a value with `{name}::Variant`")));

@@ -1,0 +1,8 @@
+// expect: error: list items must all have the same type, but this is `Square`
+// expect: both implement `Shape`: to keep them in one list, say it's a list of `Shape`
+trait Shape { fn area(self) -> float }
+struct Circle { r: float }
+struct Square { side: float }
+impl Shape for Circle { fn area(self) -> float { 3.14 * self.r * self.r } }
+impl Shape for Square { fn area(self) -> float { self.side * self.side } }
+let shapes = [Circle { r: 1 }, Square { side: 2 }]

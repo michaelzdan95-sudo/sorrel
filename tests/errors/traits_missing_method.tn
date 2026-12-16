@@ -1,0 +1,10 @@
+// expect: error: `Circle` is missing `name` from the trait `Shape`
+// expect: add `fn name(self) -> str { ... }`
+trait Shape {
+    fn area(self) -> float
+    fn name(self) -> str
+}
+struct Circle { r: float }
+impl Shape for Circle {
+    fn area(self) -> float { 3.14 * self.r * self.r }
+}

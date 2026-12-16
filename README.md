@@ -95,10 +95,13 @@ It knows the habits people bring from other languages:
 | `print(nmaes)`       | can't find `nmaes`; did you mean `names`?                    |
 | `"41" + 1`           | convert it first: `text.to_int()`                            |
 | `xs.iter().map(...)` | you don't need `.iter()`; call `.map()` on the list directly |
+| `total += 1.5` after `var total = 0` | `total` holds `int`s because it started as `0`. Start it as `0.0` |
+| `ws.first()` in `fn f(s: str) -> str` | this might be `None`: handle that with `match`, `if let`, or `.unwrap_or(default)` |
 
-A `match` that misses a case is caught before the program runs. So are calls
-with the wrong number of arguments, misspelled struct fields, and changes to
-values that were declared as unchangeable.
+A `match` that misses a case is caught before the program runs. So are type
+mismatches, calls with the wrong number of arguments, misspelled struct
+fields and methods, and changes to values that were declared as
+unchangeable.
 
 ### 2. No borrow checker, and still no surprises
 
@@ -208,6 +211,31 @@ match ages.get("bob") {
     Some(a) => print("bob is {a}")
     None => print("no age for bob")
 }
+
+// Traits: behavior shared by several types
+trait Shape {
+    fn area(self) -> float
+    fn describe(self) -> str { "a shape with area {self.area()}" }  // default
+}
+
+impl Shape for Point {
+    fn area(self) -> float { 0.0 }
+}
+
+// A trait can be used as a type: no `Box<dyn ...>` needed
+fn total_area(shapes: List<Shape>) -> float {
+    shapes.map(|s| s.area()).sum()
+}
+
+// Or as a bound on a type parameter, like in Rust
+fn larger<T: Shape>(a: T, b: T) -> T {
+    if a.area() >= b.area() { a } else { b }
+}
+
+// A `to_str` method controls how `print` and `"{x}"` show a value
+impl Point {
+    fn to_str(self) -> str { "({self.x}, {self.y})" }
+}
 ```
 
 See [`examples/`](examples/) for complete programs and
@@ -252,7 +280,7 @@ in `tests/ok/` must pass every check and run without errors.
 
 ## Roadmap
 
-1. Traits (shared behavior across types) and modules (multiple files).
+1. Modules (multiple files), and traits for built-in types.
 2. Named fields in enum variants and struct patterns.
 3. A formatter (`tarn fmt`) and a language server for editor support.
 4. A faster backend (bytecode VM, then native code).

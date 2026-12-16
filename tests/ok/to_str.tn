@@ -1,0 +1,7 @@
+struct Point { x: int, y: int }
+impl Point { fn to_str(self) -> str { "({self.x}, {self.y})" } }
+let p = Point { x: 1, y: 2 }
+print(p)
+print("at {p}")
+print([p, p], Some(p), ["home": p])
+print([p].join(" -> "), p.to_str().len())

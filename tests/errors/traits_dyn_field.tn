@@ -1,0 +1,7 @@
+// expect: error: a `Shape` could be any type that implements it, so it has no fields to use
+// expect: error: `Shape` has no method named `perimeter`
+trait Shape { fn area(self) -> float }
+fn show(s: Shape) {
+    print(s.side)
+    print(s.perimeter())
+}

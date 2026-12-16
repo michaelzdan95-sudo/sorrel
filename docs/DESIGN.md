@@ -111,6 +111,31 @@ values that came through unknown-typed code.
 An `int` is accepted where a `float` is expected and converted, so
 `area(2, 3)` works for `fn area(w: float, h: float)`.
 
+### Traits without `dyn`, `Box` or orphan rules
+
+Traits work like Rust's: a `trait` lists methods (optionally with default
+bodies), `impl Trait for Type` provides them, and `<T: Trait>` bounds a type
+parameter. The checker reports a missing method, a method that isn't in the
+trait, a signature that doesn't match, and a value whose type doesn't
+implement a needed trait, each with the code to add.
+
+The difference: a trait can be used directly as a type. `List<Shape>` holds
+any values whose types implement `Shape`. In Rust this needs
+`Vec<Box<dyn Shape>>`, which exposes how the values are stored; Tarn values
+already carry their type at runtime, so there's nothing to box. Through a
+trait type you can only call the trait's methods, so code stays honest about
+what it relies on.
+
+For now, traits can only be implemented for your own structs and enums, and
+traits can't have type parameters.
+
+### `to_str` instead of `Display`
+
+If a type has a `fn to_str(self) -> str` method, `print`, string
+interpolation, `.join()` and `.to_str()` use it, also for values inside
+lists, maps and options. Rust needs `impl fmt::Display` with a formatter
+argument; one method that returns text covers the common case.
+
 ### `and` / `or` / `not`
 
 These read like English and avoid the `&` vs `&&` and `|` vs `||` confusion.

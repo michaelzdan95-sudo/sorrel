@@ -92,6 +92,10 @@ pub enum SelfKind {
 pub struct FnDecl {
     pub name: String,
     pub generics: Vec<String>,
+    /// Trait bounds on type parameters: `<T: Shape>` gives `("T", "Shape")`.
+    pub bounds: Vec<(String, String, Span)>,
+    /// False for a trait method with no default body.
+    pub has_body: bool,
     pub self_kind: SelfKind,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
@@ -156,6 +160,16 @@ pub struct EnumDecl {
 #[derive(Debug, Clone)]
 pub struct ImplDecl {
     pub type_name: String,
+    /// `impl Trait for Type`
+    pub trait_name: Option<(String, Span)>,
+    pub type_span: Span,
+    pub methods: Vec<Rc<FnDecl>>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct TraitDecl {
+    pub name: String,
     pub methods: Vec<Rc<FnDecl>>,
     pub span: Span,
 }
@@ -176,6 +190,7 @@ pub enum Stmt {
     Struct(Rc<StructDecl>),
     Enum(Rc<EnumDecl>),
     Impl(Rc<ImplDecl>),
+    Trait(Rc<TraitDecl>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

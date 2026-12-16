@@ -1,0 +1,10 @@
+// expect: error: this list holds `Shape` values, but this is `Blob`
+// expect: `Blob` doesn't implement `Shape`: add `impl Shape for Blob { ... }`
+// expect: error: `largest` needs `T` to implement `Shape`, but `int` doesn't
+trait Shape { fn area(self) -> float }
+struct Square { side: float }
+struct Blob { size: int }
+impl Shape for Square { fn area(self) -> float { self.side * self.side } }
+fn largest<T: Shape>(a: T, b: T) -> T { if a.area() > b.area() { a } else { b } }
+let shapes: List<Shape> = [Square { side: 2 }, Blob { size: 1 }]
+largest(1, 2)

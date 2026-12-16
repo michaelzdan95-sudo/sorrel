@@ -219,8 +219,12 @@ impl Parser {
                 let value = self.parse_expr()?;
                 Ok(Stmt::Const { span: start.to(value.span), name, ty, value })
             }
-            Tok::Ident(w) if w == "trait" => Err(Diagnostic::error("traits aren't supported yet", start)
-                .help("Tarn is in early alpha; for now, use an enum to model a set of related types")),
+            Tok::Ident(w) if w == "trait" && matches!(self.peek_at(1), Tok::Ident(_)) => {
+                if !top {
+                    return Err(Diagnostic::error("traits must be declared at the top level", start).label("not allowed inside a block"));
+                }
+                self.parse_trait()
+            }
             Tok::Ident(w) if w == "pub" => Err(Diagnostic::error("`pub` isn't needed", start)
                 .label("remove this")
                 .help("everything in a Tarn file is visible everywhere in that file")),
@@ -279,10 +283,26 @@ impl Parser {
     }
 
     fn parse_generics(&mut self) -> PResult<Vec<String>> {
+        Ok(self.parse_generics_bounded()?.0)
+    }
+
+    /// `<T, U: Shape + Show>`: the names, and each `(name, trait)` bound.
+    #[allow(clippy::type_complexity)]
+    fn parse_generics_bounded(&mut self) -> PResult<(Vec<String>, Vec<(String, String, Span)>)> {
         let mut out = Vec::new();
+        let mut bounds = Vec::new();
         if self.eat(&Tok::Lt) {
             loop {
                 let (n, _) = self.expect_ident("a type parameter name")?;
+                if self.eat(&Tok::Colon) {
+                    loop {
+                        let (b, bsp) = self.expect_ident("a trait name")?;
+                        bounds.push((n.clone(), b, bsp));
+                        if !self.eat(&Tok::Plus) {
+                            break;
+                        }
+                    }
+                }
                 out.push(n);
                 if self.eat(&Tok::Comma) {
                     continue;
@@ -291,13 +311,26 @@ impl Parser {
                 break;
             }
         }
-        Ok(out)
+        Ok((out, bounds))
     }
 
     fn parse_fn(&mut self, in_impl: bool) -> PResult<FnDecl> {
+        self.parse_fn_in(in_impl, false)
+    }
+
+    /// Parse a function. In a trait, the body may be left out.
+    fn parse_fn_in(&mut self, in_impl: bool, in_trait: bool) -> PResult<FnDecl> {
         self.expect(&Tok::Fn, "`fn`")?;
-        let (name, name_span) = self.expect_ident("a function name")?;
-        let generics = self.parse_generics()?;
+        let (name, name_span) = match self.peek().clone() {
+            Tok::And | Tok::Or | Tok::Not | Tok::In | Tok::Match | Tok::Loop | Tok::While | Tok::For | Tok::If | Tok::Else => {
+                let sp = self.span();
+                let word = self.peek().describe();
+                return Err(Diagnostic::error(format!("{word} is a keyword, so it can't be a function name"), sp)
+                    .label("pick another name"));
+            }
+            _ => self.expect_ident("a function name")?,
+        };
+        let (generics, bounds) = self.parse_generics_bounded()?;
         self.expect(&Tok::LParen, "`(`")?;
         let mut params: Vec<Param> = Vec::new();
         let mut self_kind = SelfKind::None;
@@ -337,6 +370,11 @@ impl Parser {
             }
         }
         let ret = if self.eat(&Tok::Arrow) { Some(self.parse_type()?) } else { None };
+        if in_trait && matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::RBrace) {
+            let sp = self.prev_span();
+            let body = Block { stmts: Vec::new(), span: sp };
+            return Ok(FnDecl { name, generics, bounds, has_body: false, self_kind, params, ret, body, span: name_span });
+        }
         if !self.at(&Tok::LBrace) {
             let mut d = self.unexpected("`{` to start the function body");
             if self.at(&Tok::Colon) {
@@ -345,7 +383,7 @@ impl Parser {
             return Err(d);
         }
         let body = self.parse_block()?;
-        Ok(FnDecl { name, generics, self_kind, params, ret, body, span: name_span })
+        Ok(FnDecl { name, generics, bounds, has_body: true, self_kind, params, ret, body, span: name_span })
     }
 
     fn parse_type(&mut self) -> PResult<TypeExpr> {
@@ -474,21 +512,57 @@ impl Parser {
         Ok(Stmt::Enum(Rc::new(EnumDecl { name, generics, variants, span: nsp })))
     }
 
-    fn parse_impl(&mut self) -> PResult<Stmt> {
+    fn parse_trait(&mut self) -> PResult<Stmt> {
         let start = self.advance();
-        let impl_generics = self.parse_generics()?;
-        let (name, _) = self.expect_ident("a type name")?;
+        let (name, nsp) = self.expect_ident("a trait name")?;
+        Self::check_capitalized(&name, nsp, "trait")?;
+        if self.at(&Tok::Lt) {
+            return Err(Diagnostic::error("traits with type parameters aren't supported yet", self.span()));
+        }
+        self.expect(&Tok::LBrace, "`{`")?;
+        let old = self.impl_name.replace(name.clone());
+        let mut methods = Vec::new();
+        self.skip_terminators();
+        while !self.eat(&Tok::RBrace) {
+            if !self.at(&Tok::Fn) {
+                self.impl_name = old;
+                return Err(self.unexpected("`fn` (only functions go inside `trait`)"));
+            }
+            let f = self.parse_fn_in(true, true)?;
+            methods.push(Rc::new(f));
+            self.skip_terminators();
+        }
+        self.impl_name = old;
+        Ok(Stmt::Trait(Rc::new(TraitDecl { name, methods, span: start.to(nsp) })))
+    }
+
+    fn skip_type_args(&mut self) -> PResult<()> {
         if self.eat(&Tok::Lt) {
-            while !self.eat(&Tok::Gt) {
-                if self.at(&Tok::Eof) {
-                    return Err(self.unexpected("`>`"));
+            let mut depth = 1;
+            while depth > 0 {
+                match self.peek() {
+                    Tok::Eof => return Err(self.unexpected("`>`")),
+                    Tok::Lt => depth += 1,
+                    Tok::Gt => depth -= 1,
+                    _ => {}
                 }
                 self.advance();
             }
         }
-        if self.at(&Tok::For) {
-            return Err(Diagnostic::error("traits aren't supported yet", start.to(self.span()))
-                .help(format!("write the methods directly in `impl {name} {{ ... }}`")));
+        Ok(())
+    }
+
+    fn parse_impl(&mut self) -> PResult<Stmt> {
+        let start = self.advance();
+        let impl_generics = self.parse_generics()?;
+        let (mut name, mut name_span) = self.expect_ident("a type name")?;
+        self.skip_type_args()?;
+        let mut trait_name = None;
+        if self.eat(&Tok::For) {
+            let (ty, tsp) = self.expect_ident("the type to implement the trait for")?;
+            self.skip_type_args()?;
+            trait_name = Some((std::mem::replace(&mut name, ty), name_span));
+            name_span = tsp;
         }
         self.expect(&Tok::LBrace, "`{`")?;
         let old = self.impl_name.replace(name.clone());
@@ -508,7 +582,7 @@ impl Parser {
             self.skip_terminators();
         }
         self.impl_name = old;
-        Ok(Stmt::Impl(Rc::new(ImplDecl { type_name: name, methods, span: start })))
+        Ok(Stmt::Impl(Rc::new(ImplDecl { type_name: name, trait_name, type_span: name_span, methods, span: start })))
     }
 
     fn parse_block(&mut self) -> PResult<Block> {

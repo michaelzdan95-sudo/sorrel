@@ -163,17 +163,17 @@ fn want_bool(v: Value, method: &str, span: Span) -> R<bool> {
 
 // ---------------------------------------------------------------- functions
 
-pub fn call_fn(_it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<Value> {
+pub fn call_fn(it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<Value> {
     match name {
         "print" => {
-            let parts: Vec<String> = args.iter().map(|a| a.display()).collect();
+            let parts = args.iter().map(|a| it.display(a, span)).collect::<R<Vec<String>>>()?;
             let mut line = parts.join(" ");
             line.push('\n');
             crate::output::out(&line);
             Ok(Value::Unit)
         }
         "panic" => {
-            let parts: Vec<String> = args.iter().map(|a| a.display()).collect();
+            let parts = args.iter().map(|a| it.display(a, span)).collect::<R<Vec<String>>>()?;
             let msg = if parts.is_empty() { "the program panicked".to_string() } else { parts.join(" ") };
             rt_err(msg, span)
         }
@@ -241,7 +241,7 @@ pub fn call_fn(_it: &mut Interp, name: &str, args: Vec<Value>, span: Span) -> R<
 pub fn call_method(it: &mut Interp, recv: Value, name: &str, args: Vec<Value>, span: Span, name_span: Span) -> R<Value> {
     if name == "to_str" {
         want(name, &args, 0, span)?;
-        return Ok(Value::str(&recv.display()));
+        return Ok(Value::str(&it.display(&recv, span)?));
     }
     match &recv {
         Value::Int(n) => int_method(*n, &recv, name, args, span, name_span),
@@ -656,7 +656,7 @@ fn list_method(
         "join" => {
             want(name, &args, 1, span)?;
             let sep = str_arg(&args[0], "the separator", span)?;
-            let parts: Vec<String> = l.iter().map(|x| x.display()).collect();
+            let parts = l.iter().map(|x| it.display(x, span)).collect::<R<Vec<String>>>()?;
             Ok(Value::str(&parts.join(&sep)))
         }
         "enumerate" => {

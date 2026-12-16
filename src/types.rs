@@ -39,6 +39,9 @@ pub enum Ty {
     Any,
     /// The type of `return`, `break` and `panic(...)`: never produces a value.
     Never,
+    /// Any value whose type implements all these traits (sorted): a trait
+    /// used as a type, or a type parameter with bounds like `<T: Shape>`.
+    Dyn(Vec<Rc<str>>),
 }
 
 fn opt(t: Ty) -> Ty {
@@ -133,6 +136,9 @@ pub struct TypeChecker {
     variant_owner: HashMap<String, Vec<String>>,
     fns: HashMap<String, Rc<FnDecl>>,
     methods: HashMap<String, HashMap<String, Rc<FnDecl>>>,
+    traits: HashMap<String, Rc<TraitDecl>>,
+    /// The traits each type implements.
+    impls: HashMap<String, HashSet<String>>,
     consts: HashMap<String, Ty>,
     /// Inferred return types of functions without `-> T`, by qualified name.
     inferred: HashMap<String, Ty>,
@@ -159,6 +165,8 @@ pub fn check_types(prog: &Block, prelude: &[Stmt], prelude_vars: &[crate::check:
         variant_owner: HashMap::new(),
         fns: HashMap::new(),
         methods: HashMap::new(),
+        traits: HashMap::new(),
+        impls: HashMap::new(),
         consts: HashMap::new(),
         inferred: HashMap::new(),
         inferring: HashSet::new(),
@@ -215,6 +223,11 @@ impl TypeChecker {
 
     fn collect(&mut self, stmts: &[Stmt]) {
         for s in stmts {
+            if let Stmt::Trait(t) = s {
+                self.traits.insert(t.name.clone(), t.clone());
+            }
+        }
+        for s in stmts {
             match s {
                 Stmt::Fn(f) => {
                     self.fns.insert(f.name.clone(), f.clone());
@@ -232,9 +245,33 @@ impl TypeChecker {
                     for f in &i.methods {
                         m.insert(f.name.clone(), f.clone());
                     }
+                    if let Some((t, _)) = &i.trait_name {
+                        if let Some(tr) = self.traits.get(t) {
+                            for f in &tr.methods {
+                                if f.has_body && !m.contains_key(&f.name) {
+                                    m.insert(f.name.clone(), f.clone());
+                                }
+                            }
+                            self.impls.entry(i.type_name.clone()).or_default().insert(t.clone());
+                        }
+                    }
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn implements(&self, type_name: &str, tr: &str) -> bool {
+        self.impls.get(type_name).is_some_and(|s| s.contains(tr))
+    }
+
+    /// Can a value of type `t` be used where all of `traits` are needed?
+    fn satisfies(&self, t: &Ty, traits: &[Rc<str>]) -> bool {
+        match self.resolve(t) {
+            Ty::Adt(n, _) => traits.iter().all(|tr| self.implements(&n, tr)),
+            Ty::Dyn(have) => traits.iter().all(|tr| have.contains(tr)),
+            Ty::Var(_) | Ty::Any | Ty::Never => true,
+            _ => false,
         }
     }
 
@@ -397,6 +434,8 @@ impl TypeChecker {
             (Ty::Fn(p1, r1), Ty::Fn(p2, r2)) => {
                 p1.len() == p2.len() && p1.iter().zip(p2).all(|(x, y)| self.unify_in(x, y, false)) && self.unify_in(r1, r2, widen)
             }
+            (Ty::Dyn(x), Ty::Dyn(y)) => x == y || (widen && x.iter().all(|t| y.contains(t))),
+            (Ty::Dyn(x), Ty::Adt(n, _)) => widen && x.iter().all(|t| self.implements(n, t)),
             _ => false,
         }
     }
@@ -455,6 +494,7 @@ impl TypeChecker {
             }
             Ty::Var(_) | Ty::Any => "_".into(),
             Ty::Never => "!".into(),
+            Ty::Dyn(ts) => ts.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" + "),
         }
     }
 
@@ -503,7 +543,35 @@ impl TypeChecker {
     fn with_hint(&self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
         match self.convert_hint(expected, found) {
             Some(h) => d.help(h),
-            None => d,
+            None => self.trait_hint(d, expected, found),
+        }
+    }
+
+    /// When a trait is expected and the value's type doesn't implement it.
+    fn trait_hint(&self, d: Diagnostic, expected: &Ty, found: &Ty) -> Diagnostic {
+        let (Ty::Dyn(ts), f) = (self.resolve(expected), self.resolve(found)) else { return d };
+        match f {
+            Ty::Adt(n, _) if self.structs.contains_key(&*n) || self.enums.contains_key(&*n) => {
+                let missing: Vec<&Rc<str>> = ts.iter().filter(|t| !self.implements(&n, t)).collect();
+                match missing.first() {
+                    Some(t) => d.help(format!("`{n}` doesn't implement `{t}`: add `impl {t} for {n} {{ ... }}`")),
+                    None => d,
+                }
+            }
+            _ => d.help("only your own structs and enums can implement traits"),
+        }
+    }
+
+    /// Traits that both types implement (for a hint when they're mixed).
+    fn shared_traits(&self, a: &Ty, b: &Ty) -> Vec<String> {
+        match (self.resolve(a), self.resolve(b)) {
+            (Ty::Adt(x, _), Ty::Adt(y, _)) => {
+                let (Some(tx), Some(ty)) = (self.impls.get(&*x), self.impls.get(&*y)) else { return Vec::new() };
+                let mut v: Vec<String> = tx.intersection(ty).cloned().collect();
+                v.sort();
+                v
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -528,6 +596,7 @@ impl TypeChecker {
                     "Range" => Ty::Range,
                     "List" => list(arg(self, 0)),
                     "Map" => Ty::Map(Box::new(arg(self, 0)), Box::new(arg(self, 1))),
+                    name if self.traits.contains_key(name) => Ty::Dyn(vec![name.into()]),
                     name => {
                         let count = if let Some(s) = self.structs.get(name) {
                             s.generics.len()
@@ -590,6 +659,9 @@ impl TypeChecker {
 
     /// The `self` type inside methods of `owner`.
     fn self_type(&self, owner: &str) -> Ty {
+        if self.traits.contains_key(owner) {
+            return Ty::Dyn(vec![owner.into()]);
+        }
         let n = match (self.structs.get(owner), self.enums.get(owner)) {
             (Some(s), _) => s.generics.len(),
             (_, Some(e)) => e.generics.len(),
@@ -608,6 +680,7 @@ fn stmt_span(s: &Stmt) -> Span {
         Stmt::Struct(d) => d.span,
         Stmt::Enum(d) => d.span,
         Stmt::Impl(i) => i.span,
+        Stmt::Trait(t) => t.span,
     }
 }
 
@@ -628,7 +701,16 @@ impl TypeChecker {
     /// Check a function's body. Returns its return type: the declared one,
     /// or the one worked out from the body.
     fn check_fn(&mut self, decl: &Rc<FnDecl>, owner: Option<&str>) -> Ty {
-        let gen = Self::any_generics(&decl.generics);
+        let mut gen = Self::any_generics(&decl.generics);
+        for g in &decl.generics {
+            let mut bs: Vec<Rc<str>> =
+                decl.bounds.iter().filter(|(n, b, _)| n == g && self.traits.contains_key(b)).map(|(_, b, _)| b.as_str().into()).collect();
+            if !bs.is_empty() {
+                bs.sort();
+                bs.dedup();
+                gen.insert(g.clone(), Ty::Dyn(bs));
+            }
+        }
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
         let saved_loops = std::mem::take(&mut self.loops);
         let saved_gen = std::mem::replace(&mut self.gen, gen.clone());
@@ -752,6 +834,9 @@ impl TypeChecker {
         if let Some(r) = &callee.decl.ret {
             return self.lower(r, gen);
         }
+        if !callee.decl.has_body {
+            return Ty::Any;
+        }
         let key = callee.qual();
         if let Some(t) = self.inferred.get(&key) {
             return t.clone();
@@ -822,6 +907,12 @@ impl TypeChecker {
             Stmt::Impl(i) => {
                 for m in &i.methods {
                     self.check_fn(m, Some(&i.type_name));
+                }
+                Ty::Unit
+            }
+            Stmt::Trait(t) => {
+                for m in t.methods.iter().filter(|m| m.has_body) {
+                    self.check_fn(m, Some(&t.name));
                 }
                 Ty::Unit
             }
@@ -1000,6 +1091,23 @@ impl TypeChecker {
 
     /// Like `expr`, but a closure learns its parameter types from `expected`.
     fn expr_expect(&mut self, e: &Expr, expected: &Ty) -> Ty {
+        if let (ExprKind::List(xs), Ty::List(el)) = (&e.kind, self.resolve(expected)) {
+            if !xs.is_empty() && matches!(self.resolve(&el), Ty::Dyn(_)) {
+                for x in xs {
+                    let xt = self.expr_expect(x, &el);
+                    if !self.coerce(&el, &xt) {
+                        let (es, xs) = (self.show(&el), self.show(&xt));
+                        let d = Diagnostic::error(format!("this list holds `{es}` values, but this is `{xs}`"), x.span)
+                            .label(format!("this is `{xs}`"));
+                        let d = self.trait_hint(d, &el, &xt);
+                        self.err(d);
+                    }
+                }
+                let t = list((*el).clone());
+                self.types_at.insert((e.span.start, e.span.end), t.clone());
+                return t;
+            }
+        }
         if let ExprKind::Closure(c) = &e.kind {
             if let Ty::Fn(ps, _) = self.resolve(expected) {
                 if ps.len() == c.params.len() {
@@ -1040,11 +1148,18 @@ impl TypeChecker {
                         Some(j) => t = j,
                         None => {
                             let (ts, xs) = (self.show(&t), self.show(&xt));
+                            let shared = self.shared_traits(&t, &xt);
+                            let help = match shared.first() {
+                                Some(tr) => format!(
+                                    "both implement `{tr}`: to keep them in one list, say it's a list of `{tr}`: `let items: List<{tr}> = [...]`"
+                                ),
+                                None => "to keep different kinds of values in one list, make an enum with a variant for each kind".into(),
+                            };
                             self.err(
                                 Diagnostic::error(format!("list items must all have the same type, but this is `{xs}`"), x.span)
                                     .label(format!("this is `{xs}`"))
                                     .secondary(first.span, format!("the first item is `{ts}`"))
-                                    .help("to keep different kinds of values in one list, make an enum with a variant for each kind"),
+                                    .help(help),
                             );
                         }
                     }
@@ -1672,6 +1787,24 @@ impl TypeChecker {
                 self.err(d);
             }
         }
+        for (g, b, _) in &decl.bounds {
+            let Some(t) = gen.get(g).cloned() else { continue };
+            if !self.traits.contains_key(b) || self.satisfies(&t, &[b.as_str().into()]) {
+                continue;
+            }
+            let ts = self.show(&t);
+            let help = match self.resolve(&t) {
+                Ty::Adt(n, _) if self.structs.contains_key(&*n) || self.enums.contains_key(&*n) => {
+                    format!("add `impl {b} for {n} {{ ... }}` with the trait's methods")
+                }
+                _ => "only your own structs and enums can implement traits".to_string(),
+            };
+            self.err(
+                Diagnostic::error(format!("`{qual}` needs `{g}` to implement `{b}`, but `{ts}` doesn't"), span)
+                    .note(format!("the signature is `{}`", decl.signature()))
+                    .help(help),
+            );
+        }
         ret
     }
 
@@ -1763,6 +1896,7 @@ impl TypeChecker {
             Ty::Adt(n, targs) if !matches!(&**n, "Option" | "Result") => {
                 return self.user_method(n, targs, &rt, name, args, span, name_span);
             }
+            Ty::Dyn(ts) => return self.dyn_method(ts, &rt, name, args, span, name_span),
             Ty::Var(_) | Ty::Any | Ty::Never => {
                 for a in args {
                     self.expr(a, Use::Yes);
@@ -1790,6 +1924,33 @@ impl TypeChecker {
                 Ty::Any
             }
         }
+    }
+
+    /// A method call on a value known only by its traits.
+    fn dyn_method(&mut self, traits: &[Rc<str>], rt: &Ty, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
+        for t in traits {
+            let decl = self.traits.get(&**t).and_then(|tr| tr.methods.iter().find(|m| m.name == name).cloned());
+            if let Some(decl) = decl {
+                return self.call_user(&Callee { decl, owner: Some(t.to_string()) }, Some(rt), args, span, true);
+            }
+        }
+        if name == "to_str" {
+            self.args(name, args, Vec::new(), span);
+            return Ty::Str;
+        }
+        let names: Vec<String> =
+            traits.iter().filter_map(|t| self.traits.get(&**t)).flat_map(|tr| tr.methods.iter().map(|m| m.name.clone())).collect();
+        let shown = self.show(rt);
+        let help = match suggest(name, names.iter().map(|s| s.as_str())) {
+            Some(s) => format!("did you mean `.{s}()`?"),
+            None if names.is_empty() => format!("`{shown}` has no methods"),
+            None => format!("a `{shown}` value can only use the methods of its trait: {}", names.join(", ")),
+        };
+        self.err(Diagnostic::error(format!("`{shown}` has no method named `{name}`"), name_span).help(help));
+        for a in args {
+            self.expr(a, Use::Yes);
+        }
+        Ty::Any
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2250,6 +2411,14 @@ impl TypeChecker {
                 Ty::Any
             }
             Ty::Var(_) | Ty::Any | Ty::Never => Ty::Any,
+            Ty::Dyn(_) => {
+                let shown = self.show(&t);
+                self.err(
+                    Diagnostic::error(format!("a `{shown}` could be any type that implements it, so it has no fields to use"), fsp)
+                        .help(format!("add a method to the trait that gives the value, like `fn {name}(self) -> ...`")),
+                );
+                Ty::Any
+            }
             other => {
                 let tn = self.runtime_name(&other);
                 let is_method = builtins::methods_for_type(&tn).contains(&name)

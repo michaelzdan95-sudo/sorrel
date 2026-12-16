@@ -1,0 +1,9 @@
+// expect: error: `area` doesn't match its signature in the trait `Shape`
+// expect: the trait says `fn area(self) -> float`
+// expect: error: `perimeter` isn't a method of the trait `Shape`
+trait Shape { fn area(self) -> float }
+struct Square { side: float }
+impl Shape for Square {
+    fn area(self, scale: float) -> float { self.side * scale }
+    fn perimeter(self) -> float { 4 * self.side }
+}

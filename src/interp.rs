@@ -92,8 +92,14 @@ pub struct Interp {
     consts: HashMap<String, Value>,
     /// Declared payload types of user enum variants, by (enum, variant).
     variant_types: HashMap<(String, String), Vec<TypeExpr>>,
+    traits: HashMap<String, Rc<TraitDecl>>,
+    /// The types that implement each trait.
+    trait_impls: HashMap<String, Vec<String>>,
     frames: Vec<Frame>,
     depth: usize,
+    /// Does any type define its own `to_str`? (If not, printing takes a
+    /// faster path.)
+    custom_to_str: bool,
 }
 
 impl Default for Interp {
@@ -112,8 +118,11 @@ impl Interp {
             methods: HashMap::new(),
             consts: HashMap::new(),
             variant_types: HashMap::new(),
+            traits: HashMap::new(),
+            trait_impls: HashMap::new(),
             frames: vec![Frame { scopes: vec![Vec::new()] }],
             depth: 0,
+            custom_to_str: false,
         };
         it.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
         it.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
@@ -131,6 +140,11 @@ impl Interp {
     }
 
     fn register_items(&mut self, stmts: &[Stmt]) {
+        for s in stmts {
+            if let Stmt::Trait(t) = s {
+                self.traits.insert(t.name.clone(), t.clone());
+            }
+        }
         for s in stmts {
             match s {
                 Stmt::Fn(f) => {
@@ -151,8 +165,110 @@ impl Interp {
                     for f in &i.methods {
                         m.insert(f.name.clone(), f.clone());
                     }
+                    if m.contains_key("to_str") {
+                        self.custom_to_str = true;
+                    }
+                    if let Some((t, _)) = &i.trait_name {
+                        // Default methods the impl didn't write.
+                        if let Some(tr) = self.traits.get(t) {
+                            for f in &tr.methods {
+                                if f.has_body && !m.contains_key(&f.name) {
+                                    m.insert(f.name.clone(), f.clone());
+                                }
+                            }
+                        }
+                        self.trait_impls.entry(t.clone()).or_default().push(i.type_name.clone());
+                    }
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// The text for a value, as `print` and `"{x}"` show it. Types with their
+    /// own `fn to_str(self) -> str` method are shown with it, also inside
+    /// lists and other values.
+    pub fn display(&mut self, v: &Value, span: Span) -> R<String> {
+        if !self.custom_to_str {
+            return Ok(v.display());
+        }
+        let mut s = String::new();
+        self.write_value(v, &mut s, false, span)?;
+        Ok(s)
+    }
+
+    fn custom_text(&mut self, v: &Value, span: Span) -> R<Option<String>> {
+        let tname: Rc<str> = match v {
+            Value::Struct(s) => s.name.clone(),
+            Value::Enum(e) => e.enum_name.clone(),
+            _ => return Ok(None),
+        };
+        let Some(decl) = self.methods.get(&*tname).and_then(|m| m.get("to_str")).cloned() else { return Ok(None) };
+        if decl.self_kind == SelfKind::None || !decl.params.is_empty() {
+            return Ok(None);
+        }
+        match self.call_user(&decl, Some(tname.clone()), Some(v.clone()), Vec::new(), span)?.0 {
+            Value::Str(s) => Ok(Some(s.to_string())),
+            other => rt_err(format!("`{tname}::to_str` should return `str`, but it returned {} `{}`", other.type_name(), other.short()), decl.span),
+        }
+    }
+
+    fn write_value(&mut self, v: &Value, out: &mut String, quoted: bool, span: Span) -> R<()> {
+        if let Some(text) = self.custom_text(v, span)? {
+            out.push_str(&text);
+            return Ok(());
+        }
+        let seq = |it: &mut Self, out: &mut String, items: &[Value], open: char, close: char, tuple: bool| -> R<()> {
+            out.push(open);
+            for (i, x) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                it.write_value(x, out, true, span)?;
+            }
+            if tuple && items.len() == 1 {
+                out.push(',');
+            }
+            out.push(close);
+            Ok(())
+        };
+        match v {
+            Value::List(items) => seq(self, out, items, '[', ']', false),
+            Value::Tuple(items) => seq(self, out, items, '(', ')', true),
+            Value::Map(m) if !m.is_empty() => {
+                out.push('[');
+                for (i, (k, x)) in m.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    self.write_value(k, out, true, span)?;
+                    out.push_str(": ");
+                    self.write_value(x, out, true, span)?;
+                }
+                out.push(']');
+                Ok(())
+            }
+            Value::Struct(s) if !s.fields.is_empty() => {
+                out.push_str(&s.name);
+                out.push_str(" { ");
+                for (i, (k, x)) in s.fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(k);
+                    out.push_str(": ");
+                    self.write_value(x, out, true, span)?;
+                }
+                out.push_str(" }");
+                Ok(())
+            }
+            Value::Enum(e) if !e.payload.is_empty() => {
+                out.push_str(&e.variant);
+                seq(self, out, &e.payload, '(', ')', false)
+            }
+            other => {
+                other.write(out, quoted);
+                Ok(())
             }
         }
     }
@@ -275,7 +391,7 @@ impl Interp {
                 self.exec_assign(target, *op, value, *span)?;
                 Ok(Value::Unit)
             }
-            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) => Ok(Value::Unit),
+            Stmt::Fn(_) | Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) => Ok(Value::Unit),
         }
     }
 
@@ -433,7 +549,12 @@ impl Interp {
                         StrSeg::Lit(l) => s.push_str(l),
                         StrSeg::Expr(x) => {
                             let v = self.eval(x)?;
-                            v.write(&mut s, false);
+                            if self.custom_to_str {
+                                let t = self.display(&v, x.span)?;
+                                s.push_str(&t);
+                            } else {
+                                v.write(&mut s, false);
+                            }
                         }
                     }
                 }
@@ -1255,7 +1376,7 @@ impl Interp {
                 }
             };
             if name == "to_str" {
-                return Ok(Value::str(&recv.display()));
+                return Ok(Value::str(&self.display(&recv, span)?));
             }
             return rt_err_help(format!("`{t}` has no method named `{name}`"), name_span, help);
         }
@@ -1324,7 +1445,16 @@ impl Interp {
                     _ => false,
                 },
                 name => {
-                    if self.structs.contains_key(name) {
+                    if let Some(types) = self.trait_impls.get(name) {
+                        let tn = match v {
+                            Value::Struct(s) => s.name.to_string(),
+                            Value::Enum(e) => e.enum_name.to_string(),
+                            _ => return false,
+                        };
+                        types.contains(&tn)
+                    } else if self.traits.contains_key(name) {
+                        false
+                    } else if self.structs.contains_key(name) {
                         matches!(v, Value::Struct(s) if &*s.name == name)
                     } else if self.enums.contains_key(name) {
                         matches!(v, Value::Enum(e) if &*e.enum_name == name)
