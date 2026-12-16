@@ -7,7 +7,8 @@ it's split into files, each about one thing. In Sorrel, each file is a
 Rust's module system is powerful, and it's also one of the things new Rust
 programmers find most confusing: `mod` declarations, `pub` on every
 item, `crate::` and `super::` paths. Sorrel keeps one idea: **`use` loads a
-file.**
+file.** `pub` is there when you want it, to keep a module's helpers to
+itself, but small programs never need it.
 
 ## Using another file
 
@@ -49,7 +50,8 @@ Total: $16.49
 `use money` finds `money.sor` and brings in everything it defines: the
 `Money` struct and its methods, and the `dollars` and `total` functions.
 There's no `pub` to add and no `mod` line elsewhere: one `use` line in the
-file that needs it.
+file that needs it. (Later in this chapter you'll see how to keep some
+things private when you want to.)
 
 A module file can only *define* things: functions, structs, enums,
 traits, `impl` blocks and constants. Code that does something, like a
@@ -223,6 +225,86 @@ found 1 problem; nothing was run
 Use whichever form reads better. Plain `use money` is shorter; the list
 says more.
 
+## Keeping things private
+
+As a module grows, it collects helpers that only make sense inside it. A
+module can say what it shares by writing `pub` in front of those items,
+just like Rust. **Once a module uses `pub` anywhere, everything without
+`pub` is private to it**; a module with no `pub` at all shares
+everything, which is why the modules above didn't need it.
+
+Here's a bank module that keeps its rule-checking helper private:
+
+```sorrel,file=bank.sor
+pub struct Account {
+    owner: str
+    balance: int
+}
+
+impl Account {
+    fn new(owner: str) -> Account {
+        Account { owner, balance: 0 }
+    }
+
+    fn deposit(var self, amount: int) {
+        self.balance += checked(amount)
+    }
+}
+
+pub const FEE: int = 2
+
+fn checked(amount: int) -> int {
+    if amount <= 0 {
+        panic("deposits must be positive")
+    }
+    amount
+}
+```
+
+```sorrel
+use bank
+
+var a = Account::new("Ada")
+a.deposit(50)
+print("{a.owner} has {a.balance - FEE} after the fee")
+```
+
+```output
+Ada has 48 after the fee
+```
+
+`Account` and `FEE` are shared, so the program can use them. Calling the
+private helper directly is refused, and the message says how to share it
+if you meant to:
+
+```sorrel,error
+use bank
+
+print(checked(5))
+```
+
+```output
+error: `checked` is private to `bank`
+ --> main.sor:3:7
+  |
+3 | print(checked(5))
+  |       ^^^^^^^ only code in that module can use it
+  |
+  = help: `bank` marks what it shares with `pub`; to share `checked`, write `pub` before its definition there
+
+found 1 problem; nothing was run
+```
+
+`pub` goes on top-level items: `fn`, `struct`, `enum`, `trait` and
+`const`. A shared type's methods and fields come with it, so there's no
+`pub` to write on each one. (Sorrel accepts `pub fn` inside `impl` and
+`pub` on fields, so code written with Rust habits still works.) A private
+enum's variants are private too.
+
+One thing stays the same as before: all the files of a program still
+share one set of names, so two modules can't both have a private helper
+called `checked`. Give helpers names that say what they're for.
+
 ## Organizing a program
 
 Some suggestions for splitting up a program:
@@ -239,7 +321,9 @@ Some suggestions for splitting up a program:
 
 - `use name` loads `name.sor` from the program's folder, and `use a::b`
   loads `a/b.sor`. All its definitions become available.
-- Module files contain only definitions. There's no `mod` and no `pub`.
+- Module files contain only definitions. There's no `mod`.
+- A module that marks items with `pub` shares only those; the rest is
+  private to it. A module with no `pub` shares everything.
 - Names from modules are used directly, and must not clash; a clash is
   reported with both places.
 - `use module::{a, b}` lists the names a file takes, and Sorrel checks the

@@ -301,7 +301,7 @@ microsecond counts.
 | `Vec<Box<dyn Shape>>` | `List<Shape>` | a trait is a type |
 | `impl Fn(i32) -> i32`, `Box<dyn Fn>` | `fn(int) -> int` | one function type for functions and closures |
 | `Fn`, `FnMut`, `FnOnce`, `move` | nothing | closures capture copies and can't change them |
-| `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.sor` | paths start at the program's folder; everything is visible |
+| `mod`, `pub`, `crate::`, `super::` | `use a::b` loads `a/b.sor` | paths start at the program's folder; everything is visible unless the module marks what it shares with `pub` |
 | `std::env::args().skip(1)` | `args()` | |
 | `"héllo"[1..3]` (a byte range) | `"héllo"[1..3]` is `"él"` | strings are indexed by character |
 | `x as f64` | `x.to_float()`, or nothing | an `int` is converted to `float` automatically where one is expected |

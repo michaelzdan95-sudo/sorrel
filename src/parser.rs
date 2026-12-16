@@ -22,6 +22,11 @@ type PResult<T> = Result<T, Diagnostic>;
 /// Parse a whole program. `base` is the byte offset of `src` inside the
 /// file being reported on (non-zero in the REPL, where input accumulates).
 pub fn parse_program(src: &str, base: usize) -> PResult<Block> {
+    parse_module(src, base).map(|(b, _)| b)
+}
+
+/// Parse a file, also returning the names of the items marked `pub`.
+pub fn parse_module(src: &str, base: usize) -> PResult<(Block, Vec<String>)> {
     let toks = lex(src, base)?;
     let mut p = Parser::new(toks);
     let mut stmts = Vec::new();
@@ -32,7 +37,7 @@ pub fn parse_program(src: &str, base: usize) -> PResult<Block> {
         p.end_stmt(&mut stmts)?;
     }
     add_type_generics_to_methods(&mut stmts);
-    Ok(Block { stmts, span: Span::new(base, base + src.len()), slots: (0, 0) })
+    Ok((Block { stmts, span: Span::new(base, base + src.len()), slots: (0, 0) }, p.public))
 }
 
 /// Methods can use their type's generic parameters (`T` in `struct Stack<T>`).
@@ -88,11 +93,13 @@ struct Parser {
     /// not a struct literal (same rule as Rust).
     no_struct: bool,
     impl_name: Option<String>,
+    /// Names of the top-level items marked `pub`.
+    public: Vec<String>,
 }
 
 impl Parser {
     fn new(toks: Vec<(Tok, Span)>) -> Parser {
-        Parser { toks, pos: 0, no_struct: false, impl_name: None }
+        Parser { toks, pos: 0, no_struct: false, impl_name: None, public: Vec::new() }
     }
 
     fn peek(&self) -> &Tok {
@@ -218,6 +225,9 @@ impl Parser {
             Tok::TestAttr => {
                 self.advance();
                 self.skip_newlines();
+                if matches!(self.peek(), Tok::Ident(w) if w == "pub") && matches!(self.peek_at(1), Tok::Fn) {
+                    self.advance(); // tests are only run from their own file, so `pub` changes nothing
+                }
                 if !top || !self.at(&Tok::Fn) {
                     return Err(Diagnostic::error("`#[test]` must come right before a top-level `fn`", start)
                         .label("not followed by a function")
@@ -263,9 +273,34 @@ impl Parser {
                 Err(Diagnostic::error(format!("Sorrel declares functions with `fn`, not `{w}`"), start)
                     .label("change this to `fn`"))
             }
-            Tok::Ident(w) if w == "pub" => Err(Diagnostic::error("`pub` isn't needed", start)
-                .label("remove this")
-                .help("everything a file defines is already visible, in that file and in any file that `use`s it")),
+            Tok::Ident(w) if w == "pub" => {
+                let item = matches!(self.peek_at(1), Tok::Fn | Tok::Struct | Tok::Enum | Tok::Const | Tok::TestAttr)
+                    || matches!(self.peek_at(1), Tok::Ident(t) if t == "trait");
+                if !item {
+                    let what = match self.peek_at(1) {
+                        Tok::Impl => "`impl` blocks don't take `pub`: their methods are visible wherever the type is",
+                        Tok::Let | Tok::Var => "`pub` only goes on top-level items; for a value other files can use, write `pub const`",
+                        Tok::Ident(t) if t == "use" => "Sorrel has no `pub use`; files that need a module's items can `use` it themselves",
+                        _ => "`pub` goes before `fn`, `struct`, `enum`, `trait` or `const`",
+                    };
+                    return Err(Diagnostic::error("`pub` can't go here", start).label("remove this").help(what));
+                }
+                if !top {
+                    return Err(Diagnostic::error("`pub` only goes on top-level items", start).label("remove this"));
+                }
+                self.advance();
+                let stmt = self.parse_stmt(true)?;
+                let name = match &stmt {
+                    Stmt::Fn(f) => f.name.clone(),
+                    Stmt::Struct(d) => d.name.clone(),
+                    Stmt::Enum(d) => d.name.clone(),
+                    Stmt::Trait(t) => t.name.clone(),
+                    Stmt::Const { name, .. } => name.clone(),
+                    _ => String::new(),
+                };
+                self.public.push(name);
+                Ok(stmt)
+            }
             Tok::Ident(w) if w == "mod" && matches!(self.peek_at(1), Tok::Ident(_)) => {
                 let name = match self.peek_at(1) {
                     Tok::Ident(n) => n.clone(),
@@ -667,6 +702,10 @@ impl Parser {
         let mut fields = Vec::new();
         self.skip_newlines();
         while !self.eat(&Tok::RBrace) {
+            // Fields are visible wherever their struct is; `pub x: int` is accepted for Rust habits.
+            if matches!(self.peek(), Tok::Ident(w) if w == "pub") && matches!(self.peek_at(1), Tok::Ident(_)) {
+                self.advance();
+            }
             let (fname, fsp) = self.expect_ident("a field name")?;
             let ty = if self.eat(&Tok::Colon) { Some(self.parse_type()?) } else { None };
             let default = if self.eat(&Tok::Eq) { Some(self.parse_expr()?) } else { None };
@@ -785,6 +824,10 @@ impl Parser {
         let mut methods = Vec::new();
         self.skip_terminators();
         while !self.eat(&Tok::RBrace) {
+            // Methods are visible wherever their type is; `pub fn` is accepted for Rust habits.
+            if matches!(self.peek(), Tok::Ident(w) if w == "pub") && matches!(self.peek_at(1), Tok::Fn) {
+                self.advance();
+            }
             if !self.at(&Tok::Fn) {
                 return Err(self.unexpected("`fn` (only functions go inside `impl`)"));
             }

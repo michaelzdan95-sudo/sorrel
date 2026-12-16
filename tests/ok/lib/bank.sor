@@ -1,0 +1,27 @@
+pub struct Account {
+    pub owner: str
+    balance: int
+}
+
+impl Account {
+    pub fn new(owner: str) -> Account {
+        Account { owner, balance: 0 }
+    }
+    fn deposit(var self, amount: int) {
+        self.balance += checked(amount)
+    }
+}
+
+pub const FEE: int = 2
+const SECRET: int = 42
+
+enum Kind { Gold, Plain }
+
+fn checked(amount: int) -> int {
+    if amount < 0 { panic("negative deposit") }
+    amount
+}
+
+pub fn summary(a: Account) -> str {
+    "{a.owner}: {a.balance}"
+}

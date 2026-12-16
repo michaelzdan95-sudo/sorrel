@@ -10,6 +10,10 @@
 //! wrote it use only `Point` and `area` from it. Everything still lives in
 //! one program, so a name can't be defined twice; the list says where names
 //! come from, and the checker holds the file to it (see [`ImportRule`]).
+//!
+//! A module that marks some items `pub` keeps the rest to itself: other
+//! files can use only the `pub` ones. A module with no `pub` at all shares
+//! everything, so small programs never need to think about it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +36,9 @@ pub struct ImportRule {
     pub allowed: Vec<String>,
     /// The `use` statement, to point at in errors.
     pub use_span: Span,
+    /// A privacy rule instead: `file` is the module itself, `defined` holds
+    /// its private names, and code outside the module may not use them.
+    pub private: bool,
 }
 
 /// Load every module the program uses, and put their definitions in front
@@ -44,8 +51,16 @@ pub fn load(prog: Block, src: &mut Source, main: Option<&Path>) -> Result<(Block
         seen.insert(m.canonicalize().unwrap_or_else(|_| m.to_path_buf()));
     }
     let main_len = src.text.len();
-    let mut loader =
-        Loader { root, src, seen, defined: HashMap::new(), items: Vec::new(), rules: Vec::new(), diags: Vec::new() };
+    let mut loader = Loader {
+        root,
+        src,
+        seen,
+        defined: HashMap::new(),
+        private: HashMap::new(),
+        items: Vec::new(),
+        rules: Vec::new(),
+        diags: Vec::new(),
+    };
     loader.uses(&prog, (0, main_len));
     if !loader.diags.is_empty() {
         return Err(loader.diags);
@@ -61,6 +76,8 @@ struct Loader<'a> {
     seen: HashSet<PathBuf>,
     /// What each loaded file defines, by canonical path.
     defined: HashMap<PathBuf, HashMap<String, String>>,
+    /// The names each loaded file keeps private, by canonical path.
+    private: HashMap<PathBuf, HashMap<String, String>>,
     items: Vec<Stmt>,
     rules: Vec<ImportRule>,
     diags: Vec<Diagnostic>,
@@ -84,8 +101,11 @@ impl Loader<'_> {
             let (Some(items), false) = (items, wholesale.contains(path.as_slice())) else { continue };
             let defined = self.defined.get(&key).cloned().unwrap_or_default();
             let module = path.join("::");
+            let private = self.private.get(&key).cloned().unwrap_or_default();
             for (name, nspan) in items {
-                if defined.get(name) != Some(name) {
+                if private.contains_key(name) {
+                    self.diags.push(private_item(&module, name, *nspan));
+                } else if defined.get(name) != Some(name) {
                     self.diags.push(not_defined(&module, name, *nspan, &defined));
                 }
             }
@@ -93,7 +113,14 @@ impl Loader<'_> {
             // Two lists for the same module add up.
             match rules.iter_mut().find(|r| r.module == module) {
                 Some(r) => r.allowed.extend(names),
-                None => rules.push(ImportRule { file, module, defined, allowed: names.collect(), use_span: *span }),
+                None => rules.push(ImportRule {
+                    file,
+                    module,
+                    defined,
+                    allowed: names.collect(),
+                    use_span: *span,
+                    private: false,
+                }),
             }
         }
         self.rules.extend(rules);
@@ -127,7 +154,7 @@ impl Loader<'_> {
         };
         let name = file.strip_prefix(root).unwrap_or(&file).display().to_string();
         let base = self.src.add_file(name.clone(), text.clone());
-        let block = match crate::parser::parse_program(&text, base) {
+        let (block, public) = match crate::parser::parse_module(&text, base) {
             Ok(b) => b,
             Err(d) => {
                 self.diags.push(d);
@@ -136,7 +163,23 @@ impl Loader<'_> {
         };
         // Recorded before loading the module's own `use`s, so a module that
         // uses this one back can still name its items.
-        self.defined.insert(key.clone(), definitions(&block.stmts));
+        let defined = definitions(&block.stmts);
+        if !public.is_empty() {
+            let private: HashMap<String, String> =
+                defined.iter().filter(|(_, owner)| !public.contains(owner)).map(|(n, o)| (n.clone(), o.clone())).collect();
+            if !private.is_empty() {
+                self.rules.push(ImportRule {
+                    file: (base, base + text.len()),
+                    module: path.join("::"),
+                    defined: private.clone(),
+                    allowed: Vec::new(),
+                    use_span: span,
+                    private: true,
+                });
+            }
+            self.private.insert(key.clone(), private);
+        }
+        self.defined.insert(key.clone(), defined);
         // A module's own `use`s are loaded first, so its definitions come
         // after the ones it depends on.
         self.uses(&block, (base, base + text.len()));
@@ -180,6 +223,12 @@ fn definitions(stmts: &[Stmt]) -> HashMap<String, String> {
         out.insert(name.clone(), name.clone());
     }
     out
+}
+
+fn private_item(module: &str, name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(format!("`{name}` is private to `{module}`"), span)
+        .label("not marked `pub`")
+        .help(format!("to share it, write `pub` before its definition in `{module}`; otherwise leave it out of this list"))
 }
 
 fn not_defined(module: &str, name: &str, span: Span, defined: &HashMap<String, String>) -> Diagnostic {
@@ -230,7 +279,7 @@ fn missing(root: &Path, path: &[String], span: Span) -> Diagnostic {
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
             let p = e.path();
-            if matches!(p.extension().and_then(|x| x.to_str()), Some("sor" | "sorrel")) {
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("sor")) {
                 if let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
                     names.push(stem.to_string());
                 }

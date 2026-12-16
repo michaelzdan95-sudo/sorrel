@@ -1,0 +1,3 @@
+// expect: `checked` is private to `lib::bank`
+// expect: write `pub` before its definition
+use lib::bank::{Account, checked}

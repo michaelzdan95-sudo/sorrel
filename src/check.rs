@@ -558,8 +558,27 @@ impl Checker {
     /// the module defining `name`, and `name` isn't on the list, say so.
     fn check_import(&mut self, name: &str, span: Span) {
         let at = span.start;
+        if let Some((i, rule)) = self.imports.iter().enumerate().find(|(_, r)| {
+            r.private && !(at >= r.file.0 && at < r.file.1) && r.defined.contains_key(name)
+        }) {
+            let owner = rule.defined[name].clone();
+            if self.reported_imports.insert((i, owner.clone())) {
+                let what = if owner == name { format!("`{name}`") } else { format!("`{name}` (part of `{owner}`)") };
+                let d = Diagnostic::error(format!("{what} is private to `{}`", rule.module), span)
+                    .label("only code in that module can use it")
+                    .help(format!(
+                        "`{}` marks what it shares with `pub`; to share `{owner}`, write `pub` before its definition there",
+                        rule.module
+                    ));
+                self.err(d);
+            }
+            return;
+        }
         let Some((i, rule)) = self.imports.iter().enumerate().find(|(_, r)| {
-            at >= r.file.0 && at < r.file.1 && r.defined.get(name).is_some_and(|owner| !r.allowed.contains(owner))
+            !r.private
+                && at >= r.file.0
+                && at < r.file.1
+                && r.defined.get(name).is_some_and(|owner| !r.allowed.contains(owner))
         }) else {
             return;
         };

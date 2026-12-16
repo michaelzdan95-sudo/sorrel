@@ -165,13 +165,21 @@ Interpolated strings take Rust's format specs after a `:` (`"{x:.2}"`,
 doesn't make sense for the value, like decimals on a list, is caught before
 the program runs.
 
-### `use` loads a whole file; no `mod` or `pub`
+### `use` loads a whole file; no `mod`, optional `pub`
 
 Rust needs `mod geometry;` in a parent file, `pub` on every item and a
 `use` for each name, and beginners hit all three at once. In Sorrel,
 `use geometry` loads `geometry.sor` and brings in everything it defines.
 Paths start from the folder of the file you ran (like `crate::`), so the
 same `use` line means the same file wherever it's written.
+
+`pub` is optional. A module with no `pub` shares everything, so small
+programs never meet it. A module that marks some items `pub` shares only
+those, which is what Rust learners expect, and is how a growing module
+keeps its helpers to itself. Methods and fields follow their type, so
+there's no `pub` on every one of them, and `pub fn` in an `impl` is
+accepted for Rust habits. Privacy is checked by the checker and doesn't
+change how a program runs.
 
 Bringing in everything risks name clashes; those are reported as
 "defined more than once", pointing at both files, so they can't silently

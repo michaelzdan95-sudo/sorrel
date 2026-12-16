@@ -328,7 +328,8 @@ impl Point {
 ### Splitting a program into files
 
 `use` loads another file and brings in everything it defines. There's no
-`mod` or `pub` to keep in sync:
+`mod` to keep in sync, and `pub` is optional: a module that marks some
+items `pub` keeps the rest private.
 
 ```rust
 // main.sor

@@ -1,0 +1,7 @@
+// expect: `checked` is private to `lib::bank`
+// expect: `SECRET` is private to `lib::bank`
+// expect: `Kind` is private to `lib::bank`
+use lib::bank
+print(checked(5))
+print(SECRET)
+let k = Kind::Gold

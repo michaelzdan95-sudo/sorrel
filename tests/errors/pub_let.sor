@@ -1,0 +1,3 @@
+// expect: `pub` can't go here
+// expect: write `pub const`
+pub let y = 2

@@ -42,7 +42,7 @@ these:
 | `let mut x` | `var x` |
 | `&x`, `&mut x`, `&self`, `&mut self` | just `x`; `self` or `var self` (Chapter 4) |
 | `&&`, `\|\|`, `!x` | `and`, `or`, `not x` |
-| `pub` | nothing: everything in a module can be used |
+| `pub` | marks what a module shares; a module without any `pub` shares everything |
 | `mod name;` | `use name` |
 | `use name::*` | `use name` |
 | `println!(...)`, `format!(...)` | `print(...)`, `"...{x}..."` |

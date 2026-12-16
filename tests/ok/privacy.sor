@@ -1,0 +1,4 @@
+use lib::bank
+var a = Account::new("Ada")
+a.deposit(10)
+print(summary(a), FEE)
