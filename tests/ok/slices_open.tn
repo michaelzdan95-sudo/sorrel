@@ -1,0 +1,5 @@
+let p = [2, 3, 5, 7, 11]
+print(p[2..], p[..2], p[..], p[..=1], p[5..])
+print("hello"[1..], "hello"[..=2])
+let i = 3
+print(p[i - 1..], p[..i + 1])

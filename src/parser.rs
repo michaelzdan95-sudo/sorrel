@@ -752,6 +752,30 @@ impl Parser {
         Ok(lhs)
     }
 
+    /// What goes in `xs[...]`: an expression, or a slice whose start or end
+    /// may be left out (`xs[2..]`, `xs[..3]`, `xs[..]`).
+    fn parse_index(&mut self) -> PResult<Expr> {
+        let open_start = self.at(&Tok::DotDot) || self.at(&Tok::DotDotEq);
+        let start = if open_start {
+            Expr { kind: ExprKind::Int(0), span: self.span() }
+        } else {
+            let lhs = self.parse_or()?;
+            if !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+                return Ok(lhs);
+            }
+            lhs
+        };
+        let inclusive = self.at(&Tok::DotDotEq);
+        let dots = self.advance();
+        let end = if !inclusive && self.at(&Tok::RBracket) {
+            Expr { kind: ExprKind::Int(OPEN_END), span: dots }
+        } else {
+            self.parse_or()?
+        };
+        let span = start.span.to(end.span).to(dots);
+        Ok(Expr { kind: ExprKind::Range { start: Box::new(start), end: Box::new(end), inclusive }, span })
+    }
+
     fn parse_expr_no_struct(&mut self) -> PResult<Expr> {
         let old = std::mem::replace(&mut self.no_struct, true);
         let r = self.parse_expr();
@@ -931,7 +955,7 @@ impl Parser {
                 Tok::LBracket => {
                     self.advance();
                     let old = std::mem::replace(&mut self.no_struct, false);
-                    let idx = self.parse_expr()?;
+                    let idx = self.parse_index()?;
                     self.no_struct = old;
                     let end = self.expect(&Tok::RBracket, "`]`")?;
                     let span = e.span.to(end);

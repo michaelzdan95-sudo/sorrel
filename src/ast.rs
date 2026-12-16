@@ -4,6 +4,9 @@ use crate::diag::Span;
 use std::fmt;
 use std::rc::Rc;
 
+/// The end of a slice written without one, `xs[2..]`: "up to the end".
+pub const OPEN_END: i64 = i64::MAX;
+
 #[derive(Debug, Clone)]
 pub enum TypeExpr {
     /// `int`, `Point`, `List<int>`, `Result<int, str>`, ...

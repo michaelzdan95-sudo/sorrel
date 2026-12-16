@@ -1773,8 +1773,9 @@ pub fn check_index(n: i64, len: usize, what: &str, span: Span) -> R<usize> {
 }
 
 fn check_slice(a: i64, b: i64, len: usize, span: Span) -> R<(usize, usize)> {
+    let (b, shown) = if b == OPEN_END { (len as i64, format!("{a}..")) } else { (b, format!("{a}..{b}")) };
     if a < 0 || b < a || b as usize > len {
-        return rt_err(format!("range {a}..{b} is out of bounds for a length of {len}"), span);
+        return rt_err(format!("range {shown} is out of bounds for a length of {len}"), span);
     }
     Ok((a as usize, b as usize))
 }
