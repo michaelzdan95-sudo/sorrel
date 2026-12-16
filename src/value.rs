@@ -197,6 +197,8 @@ fn hash_value(v: &Value, h: &mut impl Hasher) {
         }
         Value::Range(a, b) => (8u8, a, b).hash(h),
         Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => 9u8.hash(h),
+        // Shared values are equal when they're the same one.
+        Value::Shared(c) => (10u8, Rc::as_ptr(c) as usize).hash(h),
     }
 }
 
@@ -279,9 +281,17 @@ pub enum Value {
     /// An enum variant used as a function, like `Some` in `xs.map(Some)`.
     /// (enum, variant, number of values it holds); boxed to keep `Value` small.
     VariantCtor(Rc<(Rc<str>, Rc<str>, usize)>),
+    /// `Shared::new(v)`: one value that every copy of the handle sees and
+    /// changes, like Rust's `Rc<RefCell<T>>`.
+    Shared(Rc<std::cell::RefCell<Value>>),
 }
 
 impl Value {
+    /// A new shared value.
+    pub fn shared(v: Value) -> Value {
+        Value::Shared(Rc::new(std::cell::RefCell::new(v)))
+    }
+
     pub fn str(s: &str) -> Value {
         Value::Str(Rc::from(s))
     }
@@ -357,6 +367,7 @@ impl Value {
             Value::Enum(e) => e.enum_name.to_string(),
             Value::Range(..) => "Range".into(),
             Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => "function".into(),
+            Value::Shared(_) => "Shared".into(),
         }
     }
 
@@ -509,6 +520,26 @@ impl Value {
             Value::VariantCtor(c) => {
                 let _ = write!(out, "<fn {}>", c.1);
             }
+            Value::Shared(c) => {
+                thread_local! {
+                    /// The shared values being written, so one that contains
+                    /// itself prints as `Shared(...)` instead of forever.
+                    static WRITING: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+                }
+                let id = Rc::as_ptr(c) as usize;
+                if WRITING.with(|w| w.borrow().contains(&id)) {
+                    out.push_str("Shared(...)");
+                    return;
+                }
+                WRITING.with(|w| w.borrow_mut().push(id));
+                out.push_str("Shared(");
+                match c.try_borrow() {
+                    Ok(v) => v.write(out, true),
+                    Err(_) => out.push_str("..."),
+                }
+                out.push(')');
+                WRITING.with(|w| w.borrow_mut().pop());
+            }
         }
     }
 }
@@ -557,6 +588,7 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
                 && x.payload.iter().zip(y.payload.iter()).all(|(p, q)| values_equal(p, q))
         }
         (Range(a, b), Range(c, d)) => a == c && b == d,
+        (Shared(x), Shared(y)) => Rc::ptr_eq(x, y),
         _ => false,
     }
 }

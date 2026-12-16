@@ -47,7 +47,8 @@ immutable by default) and drops the ceremony around it:
 | `#[derive(Debug, Clone, PartialEq, Eq, Hash)]` | nothing: every value prints, copies, compares and works as a map key |
 | strum's `#[derive(EnumIter)]` | `Color::all()` |
 | `Box<Tree>` in a recursive enum | `Tree` |
-| `&`, `&mut`, lifetimes, `.clone()`, `Rc<RefCell<T>>` | nothing: values are copied, cheaply |
+| `&`, `&mut`, lifetimes, `.clone()` | nothing: values are copied, cheaply |
+| `Rc<RefCell<T>>`, `.borrow_mut()` | `Shared::new(value)`; fields and methods reach through it |
 | a `Cargo.toml` for a 20-line script | `sorrel script.sor` |
 
 ```rust
@@ -485,7 +486,7 @@ on a shared machine vary by around 10% from run to run.
 
 1. A language server for editor support (`sorrel fmt` and `sorrel check` are the start).
 2. Faster function calls (where Sorrel is slowest next to Python), then native code.
-3. Shared values and parallel code, then a standard library for files, web requests, dates and regular expressions.
+3. Parallel code, then a standard library for files, web requests, dates and regular expressions.
 
 ## License
 

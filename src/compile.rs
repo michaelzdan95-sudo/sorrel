@@ -136,8 +136,7 @@ fn set_index(it: &mut Interp, slot: u32, k: Value, v: Value, span: Span) -> R<()
         }
         // Anything else, including the errors.
         _ => {
-            *it.place_mut(&Place { root: slot, segs: vec![Seg::Index(k)] }, span, true)? = v;
-            Ok(())
+            it.place_put(&Place { root: Root::Slot(slot), segs: vec![Seg::Index(k)] }, span, true, v)
         }
     }
 }
@@ -1052,7 +1051,7 @@ impl Comp<'_> {
                     }
                     let recv = it.slot(slot).clone();
                     let argv = eval_all(it, &cargs)?;
-                    it.method_rest(Some(Place { root: slot, segs: Vec::new() }), recv, &name, argv, spans)
+                    it.method_rest(Some(Place::slot(slot)), recv, &name, argv, spans)
                 });
                 let Some(q) = quick else { return generic };
                 let a0 = args.first().map(|a| self.expr(a));
@@ -1066,7 +1065,7 @@ impl Comp<'_> {
                                 return Ok(Value::Unit);
                             }
                             let recv = it.slot(slot).clone();
-                            let place = Some(Place { root: slot, segs: Vec::new() });
+                            let place = Some(Place::slot(slot));
                             return it.method_rest(place, recv, &name, vec![v], spans);
                         }
                     } else if q == Quick::Len {
@@ -1084,7 +1083,7 @@ impl Comp<'_> {
                         return match quick_read(q, &recv, arg) {
                             Ok(v) => Ok(v),
                             Err(arg) => {
-                                let place = Some(Place { root: slot, segs: Vec::new() });
+                                let place = Some(Place::slot(slot));
                                 it.method_rest(place, recv, &name, arg.into_iter().collect(), spans)
                             }
                         };
@@ -1138,7 +1137,7 @@ impl Comp<'_> {
                 return Ok(found.unwrap_or(dv));
             }
             // Not a map: the ordinary way.
-            let place = place.map(|root| Place { root, segs: Vec::new() });
+            let place = place.map(Place::slot);
             let got = it.method_rest(place, rv, "get", vec![kv], get_spans)?;
             let dv = d(it)?;
             it.method_rest(None, got, "unwrap_or", vec![dv], spans)

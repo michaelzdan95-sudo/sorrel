@@ -1,0 +1,83 @@
+struct Account {
+    owner: str
+    balance: int
+}
+
+impl Account {
+    fn deposit(var self, n: int) {
+        self.balance += n
+    }
+}
+
+let acct = Shared::new(Account { owner: "Ada", balance: 0 })
+let alias = acct
+alias.deposit(10)
+acct.balance += 5
+print(acct.balance, alias.value().balance, acct.owner)
+
+let count = Shared::new(0)
+let bump = || count.update(|n| n + 1)
+bump()
+bump()
+print(count.value(), count)
+
+let log = Shared::new([1])
+log.push(2)
+let log2 = log
+log2.push(3)
+print(log, log.len(), log[0])
+print(acct.same(alias), acct == alias, Shared::new(1) == Shared::new(1))
+
+struct Node {
+    name: str
+    next: Option<Shared<Node>>
+}
+let a = Shared::new(Node { name: "a", next: None })
+let b = Shared::new(Node { name: "b", next: Some(a) })
+a.next = Some(b)
+print(a.name, b.next.unwrap().name)
+print(a)
+
+// Through fields, lists and functions.
+struct Cfg {
+    name: str
+    hits: Shared<int>
+}
+let parsed = Cfg::from_json(r#"{"name": "a", "hits": 3}"#)
+print(parsed)
+let cfg = Shared::new(Cfg { name: "x", hits: Shared::new(1) })
+print(cfg.to_json())
+fn add_one(c: Shared<int>) {
+    c.update(|n| n + 1)
+}
+let h = Shared::new(0)
+add_one(h)
+add_one(h)
+print(h.value())
+let m = Shared::new(["a": 1])
+m["b"] = 2
+m.insert("c", 3)
+print(m, m["b"], m.get("c"), m.get("z").unwrap_or(0))
+let t = Shared::new((1, "x"))
+print(t.0)
+let ps = [Shared::new(1), Shared::new(2)]
+let q = ps[0]
+q.set(10)
+print(ps)
+cfg.hits.set(7)
+print(cfg.hits)
+
+// A method that takes `self` and changes a shared field doesn't need `var self`.
+struct Counter {
+    count: Shared<int>
+}
+impl Counter {
+    fn hit(self) {
+        self.count.update(|n| n + 1)
+    }
+}
+let k = Counter { count: Shared::new(0) }
+let k2 = k
+k.hit()
+k2.hit()
+print(k.count.value())

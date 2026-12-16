@@ -156,6 +156,8 @@ pub struct TypeChecker {
     impls: HashMap<String, HashSet<String>>,
     /// The trait's type arguments in each `impl Trait<..> for Type`.
     impl_args: HashMap<(String, String), Vec<TypeExpr>>,
+    /// See `Widenings::shared`.
+    shared_derefs: HashSet<(usize, usize)>,
     consts: HashMap<String, Ty>,
     /// Inferred return types of functions without `-> T`, by qualified name.
     inferred: HashMap<String, Ty>,
@@ -176,6 +178,10 @@ pub struct TypeChecker {
 #[derive(Default)]
 pub struct Widenings {
     pub types: HashMap<(usize, usize), TypeExpr>,
+    /// Expressions whose shared value is looked or reached inside, by span:
+    /// a change made through one of them changes the shared value, not the
+    /// variable, so the variable needn't be `var` (see check.rs).
+    pub shared: HashSet<(usize, usize)>,
     /// Calls with named arguments or left-out defaults, by the call's span:
     /// where each parameter's value comes from.
     pub args: HashMap<(usize, usize), Vec<ArgFrom>>,
@@ -208,6 +214,7 @@ pub fn check_types(
         traits: HashMap::new(),
         impls: HashMap::new(),
         impl_args: HashMap::new(),
+        shared_derefs: HashSet::new(),
         consts: HashMap::new(),
         inferred: HashMap::new(),
         inferring: HashSet::new(),
@@ -253,7 +260,11 @@ pub fn check_types(
         c.stmt(s, Use::No);
     }
     c.diags.sort_by_key(|d| d.span.start);
-    let mut widenings = Widenings { args: std::mem::take(&mut c.arranged), ..Default::default() };
+    let mut widenings = Widenings {
+        args: std::mem::take(&mut c.arranged),
+        shared: std::mem::take(&mut c.shared_derefs),
+        ..Default::default()
+    };
     for (span, want, found) in std::mem::take(&mut c.widened) {
         if let Some(t) = c.float_shape(&want, &found) {
             widenings.types.insert((span.start, span.end), t);
@@ -427,6 +438,10 @@ impl TypeChecker {
                 None => Ty::Any,
             },
             Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => Ty::Any,
+            Value::Shared(c) => {
+                let inner = c.borrow().clone();
+                Ty::Adt("Shared".into(), vec![self.value_type(&inner)])
+            }
         }
     }
 
@@ -786,6 +801,7 @@ impl TypeChecker {
                     "Range" => Ty::Range,
                     "List" => list(arg(self, 0)),
                     "Map" => Ty::Map(Box::new(arg(self, 0)), Box::new(arg(self, 1))),
+                    "Shared" => Ty::Adt("Shared".into(), vec![arg(self, 0)]),
                     name if self.traits.contains_key(name) => {
                         let a: Vec<Ty> = args.iter().map(|a| self.lower(a, gen)).collect();
                         self.make_dyn(vec![(name.into(), a)])
@@ -1636,6 +1652,7 @@ impl TypeChecker {
             ExprKind::Field(inner, name, fsp) => self.field(inner, name, *fsp),
             ExprKind::TupleIndex(inner, i, sp) => {
                 let t = self.expr(inner, Use::Yes);
+                let t = self.through_shared(t, inner);
                 match self.resolve(&t) {
                     Ty::Tuple(ts) => match ts.get(*i) {
                         Some(x) => x.clone(),
@@ -2067,13 +2084,17 @@ impl TypeChecker {
                 Ty::Any
             }
             other => {
-                let mut d = Diagnostic::error(format!("can't loop over a `{}` value", self.show(&other)), span);
-                if let Ty::Adt(n, _) = &other {
-                    if &**n == "Option" {
-                        d = d.help("an `Option` holds at most one value: use `if let Some(x) = ...` instead");
+                let d = Diagnostic::error(format!("can't loop over a `{}` value", self.show(&other)), span);
+                let help = match &other {
+                    Ty::Adt(n, _) if &**n == "Option" => {
+                        "an `Option` holds at most one value: use `if let Some(x) = ...` instead"
                     }
-                }
-                self.err(d.help("you can loop over lists, maps, ranges and strings"));
+                    Ty::Adt(n, _) if &**n == "Shared" => {
+                        "loop over a copy of what's inside: `for x in shared.value()`"
+                    }
+                    _ => "you can loop over lists, maps, ranges and strings",
+                };
+                self.err(d.help(help));
                 Ty::Any
             }
         }
@@ -2531,6 +2552,48 @@ impl TypeChecker {
 
     fn method(&mut self, recv: &Expr, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
         let rt = self.expr(recv, Use::Yes);
+        if let Ty::Adt(n, targs) = self.resolve(&rt) {
+            if &*n == "Shared" {
+                let inner = targs.first().cloned().unwrap_or(Ty::Any);
+                if let Some(t) = self.shared_method(&inner, &rt, name, args, span) {
+                    return t;
+                }
+                self.shared_derefs.insert((recv.span.start, recv.span.end));
+                return self.method_on(inner, name, args, span, name_span);
+            }
+        }
+        self.method_on(rt, name, args, span, name_span)
+    }
+
+    /// `Shared`'s own methods. `None` for any other name: those are the
+    /// methods of the value inside.
+    fn shared_method(&mut self, inner: &Ty, rt: &Ty, name: &str, args: &[Expr], span: Span) -> Option<Ty> {
+        Some(match name {
+            "value" => {
+                self.args(name, args, Vec::new(), span);
+                inner.clone()
+            }
+            "set" => {
+                self.args(name, args, vec![Arg::Val(inner.clone())], span);
+                Ty::Unit
+            }
+            "update" => {
+                self.args(name, args, vec![Arg::Func(vec![inner.clone()], inner.clone())], span);
+                Ty::Unit
+            }
+            "same" => {
+                self.args(name, args, vec![Arg::Val(rt.clone())], span);
+                Ty::Bool
+            }
+            "to_str" => {
+                self.args(name, args, Vec::new(), span);
+                Ty::Str
+            }
+            _ => return None,
+        })
+    }
+
+    fn method_on(&mut self, rt: Ty, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
         let r = self.resolve(&rt);
         // Any value can be written as JSON, unless its type has its own method.
         if matches!(name, "to_json" | "to_json_pretty") {
@@ -3208,8 +3271,23 @@ impl TypeChecker {
         })
     }
 
+    /// The value inside a shared value (or the type itself if it isn't
+    /// one), noting that `e` was looked inside.
+    fn through_shared(&mut self, t: Ty, e: &Expr) -> Ty {
+        let mut t = t;
+        while let Ty::Adt(n, args) = self.resolve(&t) {
+            if &*n != "Shared" {
+                break;
+            }
+            self.shared_derefs.insert((e.span.start, e.span.end));
+            t = args.first().cloned().unwrap_or(Ty::Any);
+        }
+        t
+    }
+
     fn field(&mut self, inner: &Expr, name: &str, fsp: Span) -> Ty {
         let t = self.expr(inner, Use::Yes);
+        let t = self.through_shared(t, inner);
         match self.resolve(&t) {
             Ty::Adt(n, targs) if self.structs.contains_key(&*n) => {
                 if let Some(ft) = self.struct_field_type(&n, &targs, name) {
@@ -3297,6 +3375,7 @@ impl TypeChecker {
 
     fn index(&mut self, inner: &Expr, idx: &Expr, span: Span) -> Ty {
         let t = self.expr(inner, Use::Yes);
+        let t = self.through_shared(t, inner);
         let it = self.expr(idx, Use::Yes);
         let ri = self.resolve(&it);
         let bad_index = |c: &mut Self, what: &str| {
@@ -3391,6 +3470,20 @@ impl TypeChecker {
         let unknown = |t: &Ty| matches!(t, Ty::Var(_) | Ty::Any | Ty::Never);
         let (sa, sb) = (self.show(&ra), self.show(&rb));
         let sym = op.symbol();
+        let shared = |t: &Ty| matches!(t, Ty::Adt(n, _) if &**n == "Shared");
+        if (shared(&ra) || shared(&rb)) && !(matches!(op, BinOp::Eq | BinOp::Ne) && shared(&ra) && shared(&rb)) {
+            let side = if shared(&ra) { &sa } else { &sb };
+            self.err(
+                Diagnostic::error(format!("can't use `{sym}` on a `{side}`"), span)
+                    .label(format!("`{sa}` {sym} `{sb}`"))
+                    .help("get the value out of the shared value first, with `.value()`"),
+            );
+            return if matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
+                Ty::Bool
+            } else {
+                Ty::Any
+            };
+        }
         match op {
             BinOp::Eq | BinOp::Ne => {
                 if !unknown(&ra) && !unknown(&rb) && !self.comparable(&ra, &rb) {
@@ -3488,6 +3581,33 @@ impl TypeChecker {
     /// `Config::from_json(text)` and `Color::all()`: built in for every
     /// struct and enum that doesn't define its own.
     fn type_function(&mut self, t: &str, m: &str, args: &[Expr], span: Span) -> Option<Ty> {
+        if t == "Shared" {
+            if m != "new" {
+                self.err(
+                    Diagnostic::error(format!("`Shared::{m}` doesn't exist"), span)
+                        .help("make a shared value with `Shared::new(value)`"),
+                );
+                for a in args {
+                    self.expr(a, Use::Yes);
+                }
+                return Some(Ty::Any);
+            }
+            if args.len() != 1 {
+                self.err(
+                    Diagnostic::error(
+                        format!("`Shared::new` takes 1 argument but {} {} given", args.len(), was_were(args.len())),
+                        span,
+                    )
+                    .help("pass the value to share: `Shared::new(value)`"),
+                );
+                for a in args {
+                    self.expr(a, Use::Yes);
+                }
+                return Some(Ty::Adt("Shared".into(), vec![Ty::Any]));
+            }
+            let v = self.expr(&args[0], Use::Yes);
+            return Some(Ty::Adt("Shared".into(), vec![v]));
+        }
         let user_enum = self.enums.contains_key(t) && !matches!(t, "Option" | "Result");
         let generics = match (self.structs.get(t), self.enums.get(t)) {
             (Some(s), _) => s.generics.clone(),

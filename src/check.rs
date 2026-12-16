@@ -15,7 +15,7 @@ use crate::modules::ImportRule;
 /// Built-in types that traits can be implemented for.
 const PRIM_TRAIT_TYPES: &[&str] = &["int", "float", "str", "bool"];
 
-const BUILTIN_TYPES: &[&str] = &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range"];
+const BUILTIN_TYPES: &[&str] = &["int", "float", "bool", "str", "any", "List", "Map", "Option", "Result", "Range", "Shared"];
 
 #[derive(Clone)]
 enum TypeInfo {
@@ -70,6 +70,13 @@ struct Checker {
     /// already been reported (by rule and name).
     imports: Vec<ImportRule>,
     reported_imports: HashSet<(usize, String)>,
+    /// While checking a change to part of a variable (`a.b = c`,
+    /// `a.push(x)`): the spans of the expressions the change goes through.
+    /// A change that goes through a shared value is allowed even when the
+    /// variable can't change, which only the type checker knows, so errors
+    /// about it wait in `deferred` until then.
+    spine: Option<Vec<(usize, usize)>>,
+    deferred: Vec<(Diagnostic, Vec<(usize, usize)>)>,
 }
 
 /// A pattern that matches anything, for filling in payloads in `rows_cover`.
@@ -155,6 +162,8 @@ pub fn check_program(
         reported_types: HashSet::new(),
         imports: imports.to_vec(),
         reported_imports: HashSet::new(),
+        spine: None,
+        deferred: Vec::new(),
     };
     c.add_enum("Option", vec![("Some".into(), 1), ("None".into(), 0)]);
     c.add_enum("Result", vec![("Ok".into(), 1), ("Err".into(), 1)]);
@@ -171,6 +180,11 @@ pub fn check_program(
         c.check_stmt(s);
     }
     let (diags, widenings) = crate::types::check_types(prog, prelude, prelude_vars);
+    for (d, spine) in std::mem::take(&mut c.deferred) {
+        if !spine.iter().any(|s| widenings.shared.contains(s)) {
+            c.diags.push(d);
+        }
+    }
     c.diags.extend(diags);
     c.diags.sort_by_key(|d| d.span.start);
     (c.diags, widenings)
@@ -218,6 +232,14 @@ fn type_hint(name: &str) -> Option<&'static str> {
         "result" => "use `Result<T, E>`",
         _ => return None,
     })
+}
+
+/// The spans of a place and the places it's part of: `a.b[0]`, `a.b`, `a`.
+fn place_spine(e: &Expr, out: &mut Vec<(usize, usize)>) {
+    out.push((e.span.start, e.span.end));
+    if let ExprKind::Field(inner, ..) | ExprKind::TupleIndex(inner, ..) | ExprKind::Index(inner, _) = &e.kind {
+        place_spine(inner, out);
+    }
 }
 
 fn place_root(e: &Expr) -> Option<(&str, Span)> {
@@ -806,6 +828,15 @@ impl Checker {
         self.err(d);
     }
 
+    /// Report a change that isn't allowed, or keep it for later while
+    /// checking a change that might go through a shared value.
+    fn mutation_err(&mut self, d: Diagnostic) {
+        match &self.spine {
+            Some(spine) => self.deferred.push((d, spine.clone())),
+            None => self.err(d),
+        }
+    }
+
     fn immutable_error(&mut self, root: &str, action: &str, span: Span, kind: LocalKind, decl: Span) {
         let d = match kind {
             LocalKind::SelfParam => Diagnostic::error(format!("can't {action} `self` in a method that takes `self`"), span)
@@ -831,11 +862,11 @@ impl Checker {
                 d
             }
         };
-        self.err(d);
+        self.mutation_err(d);
     }
 
     fn captured_error(&mut self, root: &str, action: &str, span: Span) {
-        self.err(
+        self.mutation_err(
             Diagnostic::error(format!("can't {action} `{root}` inside a closure"), span)
                 .label("this would change a variable from outside the closure")
                 .help("closures get their own copy of outside variables, so the change wouldn't be seen. Return the new value from the closure instead, or use a `for` loop"),
@@ -989,6 +1020,15 @@ impl Checker {
     fn check_assign_target(&mut self, target: &Expr) {
         self.check_place_subexprs(target);
         let Some((root, root_span)) = place_root(target) else { return };
+        let mut spine = Vec::new();
+        place_spine(target, &mut spine);
+        spine.remove(0); // assigning to a shared value itself replaces it
+        let old = self.spine.replace(spine);
+        self.assign_target_root(target, root, root_span);
+        self.spine = old;
+    }
+
+    fn assign_target_root(&mut self, target: &Expr, root: &str, root_span: Span) {
         match self.resolve(root) {
             Res::Local { mutable: true, captured: false, .. } => {}
             Res::Local { captured: true, .. } => self.captured_error(root, "change", target.span),
@@ -1078,6 +1118,9 @@ impl Checker {
                 }
                 if self.is_mutating_name(name) {
                     if let Some((root, _)) = place_root(recv) {
+                        let mut spine = Vec::new();
+                        place_spine(recv, &mut spine);
+                        let old = self.spine.replace(spine);
                         let action = format!("call `.{name}()` on");
                         match self.resolve(root) {
                             Res::Local { captured: true, .. } => self.captured_error(root, &action, recv.span),
@@ -1086,6 +1129,7 @@ impl Checker {
                             }
                             _ => {}
                         }
+                        self.spine = old;
                     }
                 }
             }
@@ -1201,6 +1245,9 @@ impl Checker {
     }
 
     fn check_path(&mut self, ty: &str, member: &str, span: Span) {
+        if ty == "Shared" {
+            return; // `Shared::new`, checked in types.rs
+        }
         self.check_import(ty, span);
         // Built in for every struct and enum: `Config::from_json(text)`,
         // and `Color::all()` for enums (checked in types.rs).

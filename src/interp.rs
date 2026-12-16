@@ -106,8 +106,28 @@ enum Seg {
 /// A location that can be assigned to: `root.field[index].0`, where
 /// `root` is a local variable's slot.
 struct Place {
-    root: u32,
+    root: Root,
     segs: Vec<Seg>,
+}
+
+/// Where a place starts: a variable, or the inside of a shared value.
+#[derive(Clone)]
+enum Root {
+    Slot(u32),
+    Shared(Rc<std::cell::RefCell<Value>>),
+}
+
+impl Place {
+    fn slot(slot: u32) -> Place {
+        Place { root: Root::Slot(slot), segs: Vec::new() }
+    }
+}
+
+/// How walking a place ended.
+enum Walked<'a> {
+    At(&'a mut Value),
+    /// A shared value partway along: carry on inside it, from this segment.
+    Shared(Rc<std::cell::RefCell<Value>>, usize),
 }
 
 pub struct Interp {
@@ -463,10 +483,16 @@ impl Interp {
         let mut last = Value::Unit;
         for s in &prog.stmts {
             let code = compile::stmt(self, s);
+            // If the entry fails, the variables go back to how they were: a
+            // method that changes a variable has it moved out while it runs.
+            let saved = self.stack.clone();
             match code(self) {
                 Ok(v) => last = v,
                 Err(Ctrl::Return(v)) => return Ok(v),
-                Err(c) => return Err(into_error(c, prog.span)),
+                Err(c) => {
+                    self.stack = saved;
+                    return Err(into_error(c, prog.span));
+                }
             }
         }
         Ok(last)
@@ -618,15 +644,14 @@ impl Interp {
             }
             None => v,
         };
-        *self.place_mut(&place, target.span, true)? = new;
-        Ok(())
+        self.place_put(&place, target.span, true, new)
     }
 
     // ---------------------------------------------------------------- places
 
     fn try_place(&mut self, e: &Expr) -> R<Option<Place>> {
         match &e.kind {
-            ExprKind::Local(slot, _) => Ok(Some(Place { root: *slot, segs: Vec::new() })),
+            ExprKind::Local(slot, _) => Ok(Some(Place::slot(*slot))),
             ExprKind::Field(inner, f, _) => Ok(self.try_place(inner)?.map(|mut p| {
                 p.segs.push(Seg::Field(f.clone()));
                 p
@@ -648,7 +673,10 @@ impl Interp {
     }
 
     fn read_place(&self, p: &Place, span: Span) -> R<Value> {
-        let mut cur = self.slot(p.root).clone();
+        let mut cur = match &p.root {
+            Root::Slot(s) => self.slot(*s).clone(),
+            Root::Shared(c) => c.borrow().clone(),
+        };
         for seg in &p.segs {
             cur = match seg {
                 Seg::Field(f) => self.get_field(&cur, f, span)?,
@@ -659,52 +687,69 @@ impl Interp {
         Ok(cur)
     }
 
-    fn place_mut(&mut self, p: &Place, span: Span, insert: bool) -> R<&mut Value> {
-        let mut cur: &mut Value = self.slot_mut(p.root);
-        let n = p.segs.len();
-        for (i, seg) in p.segs.iter().enumerate() {
-            let last = i + 1 == n;
-            cur = match (seg, cur) {
-                (Seg::Field(f), Value::Struct(s)) => {
-                    let s = Rc::make_mut(s);
-                    let sname = s.name.clone();
-                    match s.fields.iter_mut().find(|(n, _)| &**n == f.as_str()) {
-                        Some((_, v)) => v,
-                        None => return rt_err(format!("`{sname}` has no field `{f}`"), span),
+    /// Put `v` at a place and return what was there. With `take`, a place
+    /// inside a shared value keeps a copy (others may look at it while the
+    /// caller works on the value), and other places are left holding `()`.
+    fn place_swap(&mut self, p: &Place, span: Span, insert: bool, v: Value) -> R<Value> {
+        let mut root = p.root.clone();
+        let mut from = 0;
+        loop {
+            let redirect = {
+                let mut guard;
+                let cur: &mut Value = match &root {
+                    Root::Slot(s) => self.slot_mut(*s),
+                    Root::Shared(c) => {
+                        guard = c.borrow_mut();
+                        &mut guard
                     }
-                }
-                (Seg::Index(Value::Int(idx)), Value::List(l)) => {
-                    let len = l.len();
-                    let at = check_index(*idx, len, "list", span)?;
-                    &mut Rc::make_mut(l)[at]
-                }
-                (Seg::Index(k), Value::Map(m)) => {
-                    if !(insert && last) && m.position(k).is_none() {
-                        return missing_key(k, span);
+                };
+                match walk_place(cur, &p.segs, from, span, insert)? {
+                    Walked::At(at) => {
+                        return Ok(std::mem::replace(at, v));
                     }
-                    Rc::make_mut(m).entry(k, Value::Unit)
-                }
-                (Seg::Tuple(idx), Value::Tuple(t)) => {
-                    let t = Rc::make_mut(t);
-                    let len = t.len();
-                    match t.get_mut(*idx) {
-                        Some(v) => v,
-                        None => return rt_err(format!("this tuple has {len} items, so `.{idx}` doesn't exist"), span),
-                    }
-                }
-                (Seg::Index(Value::Int(_)), Value::Str(_)) => {
-                    return rt_err_help(
-                        "can't change one character of a string",
-                        span,
-                        "build a new string instead, e.g. with `.replace()` or interpolation",
-                    )
-                }
-                (_, other) => {
-                    return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span)
+                    Walked::Shared(c, i) => (c, i),
                 }
             };
+            root = Root::Shared(redirect.0);
+            from = redirect.1;
         }
-        Ok(cur)
+    }
+
+    /// Take the value at a place, for a method that changes it: put it back
+    /// with `place_put`. With `copy_if_shared`, a place inside a shared
+    /// value keeps a copy, because the method might run code that looks at
+    /// the shared value while it works.
+    fn place_take(&mut self, p: &Place, span: Span, copy_if_shared: bool) -> R<Value> {
+        if copy_if_shared && (matches!(p.root, Root::Shared(_)) || self.place_crosses_shared(p, span)?) {
+            return self.read_place(p, span);
+        }
+        self.place_swap(p, span, false, Value::Unit)
+    }
+
+    fn place_put(&mut self, p: &Place, span: Span, insert: bool, v: Value) -> R<()> {
+        self.place_swap(p, span, insert, v).map(|_| ())
+    }
+
+    /// Does the path to a place go through a shared value?
+    fn place_crosses_shared(&self, p: &Place, span: Span) -> R<bool> {
+        if p.segs.is_empty() {
+            return Ok(false);
+        }
+        let mut cur = match &p.root {
+            Root::Slot(s) => self.slot(*s).clone(),
+            Root::Shared(_) => return Ok(true),
+        };
+        for seg in &p.segs {
+            if matches!(cur, Value::Shared(_)) {
+                return Ok(true);
+            }
+            cur = match seg {
+                Seg::Field(f) => self.get_field(&cur, f, span)?,
+                Seg::Index(i) => self.index(&cur, i, span)?,
+                Seg::Tuple(i) => tuple_index(&cur, *i, span)?,
+            };
+        }
+        Ok(false)
     }
 
     // ---------------------------------------------------------------- expressions
@@ -1495,6 +1540,10 @@ impl Interp {
 
     fn get_field(&self, v: &Value, name: &str, span: Span) -> R<Value> {
         match v {
+            Value::Shared(c) => {
+                let inner = c.borrow().clone();
+                self.get_field(&inner, name, span)
+            }
             Value::Struct(s) => {
                 if let Some((_, x)) = s.fields.iter().find(|(n, _)| same_name(n, name)) {
                     return Ok(x.clone());
@@ -1522,6 +1571,10 @@ impl Interp {
 
     fn index(&self, v: &Value, i: &Value, span: Span) -> R<Value> {
         match (v, i) {
+            (Value::Shared(c), _) => {
+                let inner = c.borrow().clone();
+                self.index(&inner, i, span)
+            }
             (Value::List(l), Value::Int(n)) => Ok(l[check_index(*n, l.len(), "list", span)?].clone()),
             (Value::List(l), Value::Range(a, b)) => {
                 let (a, b) = check_slice(*a, *b, l.len(), span)?;
@@ -1942,7 +1995,7 @@ impl Interp {
                     return self.call_method_quick(&t, &decl, recv, args, span);
                 }
             }
-            (Some(Place { root: slot, segs: Vec::new() }), self.slot(slot).clone())
+            (Some(Place::slot(slot)), self.slot(slot).clone())
         } else if !placeable {
             let recv = self.eval(recv_e)?;
             if let Some((t, decl)) = self.user_method(&recv, name) {
@@ -1979,6 +2032,9 @@ impl Interp {
         spans: MethodSpans,
     ) -> R<Value> {
         let MethodSpans { recv: recv_span, call: span, name: name_span } = spans;
+        if let Value::Shared(c) = &recv {
+            return self.shared_method(c.clone(), name, argv, spans);
+        }
         // Trait methods implemented for a built-in type: `impl Describe for int`.
         let prim = match &recv {
             _ if !self.prim_methods => None,
@@ -2030,10 +2086,10 @@ impl Interp {
                             drop(recv);
                             // Move the value out while the method runs so it isn't shared
                             // (and therefore isn't copied when changed).
-                            let taken = std::mem::replace(self.place_mut(&p, recv_span, false)?, Value::Unit);
+                            let taken = self.place_take(&p, recv_span, true)?;
                             let (v, new_self) = self.call_user(&decl, Some(t.clone()), Some(taken), argv, span)?;
                             if let Some(ns) = new_self {
-                                *self.place_mut(&p, recv_span, false)? = ns;
+                                self.place_put(&p, recv_span, false, ns)?;
                             }
                             Ok(v)
                         }
@@ -2070,9 +2126,11 @@ impl Interp {
             return match place {
                 Some(p) => {
                     drop(recv);
-                    let mut taken = std::mem::replace(self.place_mut(&p, recv_span, false)?, Value::Unit);
+                    // Methods that take a function might look at a shared value while they run.
+                    let calls_back = argv.iter().any(|a| matches!(a, Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(_)));
+                    let mut taken = self.place_take(&p, recv_span, calls_back)?;
                     let r = builtins::call_method_mut(self, &mut taken, name, argv, span, name_span);
-                    *self.place_mut(&p, recv_span, false)? = taken;
+                    self.place_put(&p, recv_span, false, taken)?;
                     r
                 }
                 None => {
@@ -2082,6 +2140,49 @@ impl Interp {
             };
         }
         builtins::call_method(self, recv, name, argv, span, name_span)
+    }
+
+    /// A method on a shared value: its own (`value`, `set`, `update`,
+    /// `same`), or else a method of the value inside, which can change it.
+    fn shared_method(
+        &mut self,
+        c: Rc<std::cell::RefCell<Value>>,
+        name: &str,
+        mut argv: Vec<Value>,
+        spans: MethodSpans,
+    ) -> R<Value> {
+        let span = spans.call;
+        let one = |argv: &mut Vec<Value>, what: &str| -> R<Value> {
+            if argv.len() != 1 {
+                return rt_err(format!("`.{name}()` takes {what}"), span);
+            }
+            Ok(argv.pop().unwrap_or(Value::Unit))
+        };
+        match name {
+            "value" if argv.is_empty() => Ok(c.borrow().clone()),
+            "set" => {
+                let v = one(&mut argv, "the new value")?;
+                *c.borrow_mut() = v;
+                Ok(Value::Unit)
+            }
+            "update" => {
+                let f = one(&mut argv, "a function that gets the value and returns the new one")?;
+                let old = c.borrow().clone();
+                let new = self.call_value(f, vec![old], span)?;
+                *c.borrow_mut() = new;
+                Ok(Value::Unit)
+            }
+            "same" => match one(&mut argv, "another shared value")? {
+                Value::Shared(d) => Ok(Value::Bool(Rc::ptr_eq(&c, &d))),
+                other => rt_err(format!("`.same()` compares two shared values, but this is {}", other.type_name()), span),
+            },
+            "to_str" if argv.is_empty() => Ok(Value::str(&Value::Shared(c).display())),
+            _ => {
+                let inner = c.borrow().clone();
+                let place = Place { root: Root::Shared(c), segs: Vec::new() };
+                self.method_rest(Some(place), inner, name, argv, spans)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- types
@@ -2365,8 +2466,64 @@ fn variant_value(enum_name: &str, variant: &str, arity: usize) -> Value {
     }
 }
 
+/// Walk a place's segments from `from`, stopping at a shared value (which
+/// the caller has to borrow) or at the end.
+fn walk_place<'a>(mut cur: &'a mut Value, segs: &[Seg], from: usize, span: Span, insert: bool) -> R<Walked<'a>> {
+    let n = segs.len();
+    for (i, seg) in segs.iter().enumerate().skip(from) {
+        let last = i + 1 == n;
+        if let Value::Shared(c) = cur {
+            return Ok(Walked::Shared(c.clone(), i));
+        }
+        cur = match (seg, cur) {
+        (Seg::Field(f), Value::Struct(s)) => {
+            let s = Rc::make_mut(s);
+            let sname = s.name.clone();
+            match s.fields.iter_mut().find(|(n, _)| &**n == f.as_str()) {
+                Some((_, v)) => v,
+                None => return rt_err(format!("`{sname}` has no field `{f}`"), span),
+            }
+        }
+        (Seg::Index(Value::Int(idx)), Value::List(l)) => {
+            let len = l.len();
+            let at = check_index(*idx, len, "list", span)?;
+            &mut Rc::make_mut(l)[at]
+        }
+        (Seg::Index(k), Value::Map(m)) => {
+            if !(insert && last) && m.position(k).is_none() {
+                return missing_key(k, span);
+            }
+            Rc::make_mut(m).entry(k, Value::Unit)
+        }
+        (Seg::Tuple(idx), Value::Tuple(t)) => {
+            let t = Rc::make_mut(t);
+            let len = t.len();
+            match t.get_mut(*idx) {
+                Some(v) => v,
+                None => return rt_err(format!("this tuple has {len} items, so `.{idx}` doesn't exist"), span),
+            }
+        }
+        (Seg::Index(Value::Int(_)), Value::Str(_)) => {
+            return rt_err_help(
+                "can't change one character of a string",
+                span,
+                "build a new string instead, e.g. with `.replace()` or interpolation",
+            )
+        }
+        (_, other) => {
+            return rt_err(format!("can't change part of a `{}` value this way", other.type_name()), span)
+        }
+        };
+    }
+    Ok(Walked::At(cur))
+}
+
 fn tuple_index(v: &Value, i: usize, span: Span) -> R<Value> {
     match v {
+        Value::Shared(c) => {
+            let inner = c.borrow().clone();
+            tuple_index(&inner, i, span)
+        }
         Value::Tuple(items) => match items.get(i) {
             Some(x) => Ok(x.clone()),
             None => rt_err(
@@ -2429,6 +2586,11 @@ impl Interp {
             return Ok(None);
         }
         match m {
+            "new" if t == "Shared" => {
+                let [arg] = args else { return rt_err("`Shared::new` takes the value to share", span) };
+                let v = self.eval(arg)?;
+                Ok(Some(Value::shared(v)))
+            }
             "from_json" if self.structs.contains_key(t) || self.enum_decls.contains_key(t) => {
                 let [arg] = args else { return rt_err("`from_json` takes the JSON text", span) };
                 let text = match self.eval(arg)? {
@@ -2520,6 +2682,13 @@ impl Interp {
                         Ok(Value::Map(Rc::new(MapVal::from_entries(out))))
                     }
                     ("Map", _) => Err(wrong("an object")),
+                    ("Shared", _) => {
+                        let inner = match targs.first() {
+                            Some(t) => self.decode(j, t, gen, path)?,
+                            None => self.natural(j),
+                        };
+                        Ok(Value::shared(inner))
+                    }
                     ("Option", Json::Null) => Ok(Value::variant("Option", "None", Vec::new())),
                     ("Option", _) => {
                         let inner = match targs.first() {

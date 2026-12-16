@@ -1,0 +1,14 @@
+// expect: can't use `+` on a `Shared<int>`
+// expect: with `.value()`
+// expect: `for x in shared.value()`
+// expect: `.set()` expects `int`, but this is `str`
+// expect: `Shared::make` doesn't exist
+// expect: can't change `c` because it was declared with `let`
+let c = Shared::new(1)
+let d = c + 1
+for x in Shared::new([1, 2]) {
+    print(x)
+}
+c.set("no")
+print(Shared::make(1))
+c = Shared::new(2)

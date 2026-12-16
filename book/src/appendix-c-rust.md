@@ -241,7 +241,9 @@ print(scores)
 ```
 
 There are no references, so there are no lifetimes, no `&` versus `&mut`,
-no `.clone()` to make the compiler happy, and no `Rc<RefCell<...>>`.
+no `.clone()` to make the compiler happy, and no `Rc<RefCell<...>>` for
+ordinary data. When you do want one value shared by several parts of a
+program, `Shared::new(value)` gives you that without `borrow_mut()`.
 [Chapter 4](ch04-values.md) explains how this stays fast.
 
 ### And the rest
@@ -333,7 +335,7 @@ of it not yet:
   Python, which is many times slower than compiled Rust: fine for scripts,
   tools and learning; not for a game engine.
 - **Concurrency**: threads, `async`, channels.
-- **Sharing and memory control**: references, `Rc`, `RefCell`, `Box`,
+- **Memory control**: references, `Rc`, `RefCell` (`Shared` covers what they're usually for), `Box`,
   lifetimes, `unsafe`.
 - **Macros** of any kind.
 - **Operator overloading** (`impl Add for Point`).

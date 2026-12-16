@@ -144,6 +144,19 @@ give parts of the list. `+` joins two lists.
 `map[k] = v` adds or replaces. A `for` loop over a map gives `(key,
 value)` pairs.
 
+## `Shared<T>`
+
+`Shared::new(value)` makes a value that every copy of the handle shares
+([Chapter 4](ch04-values.md)). Fields, indexes and the methods of the
+value inside work directly on it, and can change it without `var`.
+
+| Method | Gives |
+|---|---|
+| `value()` | a copy of the value inside |
+| `set(v)` | *changes*: replaces the value inside |
+| `update(f)` | *changes*: replaces the value inside with `f(value)` |
+| `same(other)` | whether the two handles share one value (also what `==` means) |
+
 ## Ranges
 
 `a..b` counts from `a` up to but not including `b`; `a..=b` includes `b`.

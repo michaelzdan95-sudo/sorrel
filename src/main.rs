@@ -271,6 +271,7 @@ fn repl() -> i32 {
         // The checker reads earlier entries' items before slots are given out.
         let unresolved = prog.stmts.clone();
         sorrel::resolve::program(&mut prog, &mut it.top);
+        let mut failed = false;
         match it.repl_eval(&prog) {
             Ok(v) => {
                 if !matches!(v, value::Value::Unit) {
@@ -280,10 +281,13 @@ fn repl() -> i32 {
             Err(e) if e.exit.is_some() => return e.exit.unwrap_or(0),
             Err(e) => {
                 report(&[runtime_diag(e, &src)], &src, use_color());
+                failed = true;
             }
         }
         for s in &unresolved {
             match s {
+                // A variable from an entry that failed may never have been set.
+                ast::Stmt::Let { .. } if failed => {}
                 ast::Stmt::Let { pat, mutable, .. } => {
                     let mut binds = Vec::new();
                     pat.bindings(&mut binds);

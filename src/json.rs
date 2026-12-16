@@ -131,6 +131,21 @@ fn write_value(v: &Value, pretty: bool, depth: usize, out: &mut String) -> Resul
                 out.push('}');
             }
         },
+        Value::Shared(c) => {
+            thread_local! {
+                /// The shared values being written, to catch one that contains itself.
+                static WRITING: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+            let id = std::rc::Rc::as_ptr(c) as usize;
+            if WRITING.with(|w| w.borrow().contains(&id)) {
+                return Err("this value contains itself (through `Shared`), so it can't be written as JSON".into());
+            }
+            let inner = c.borrow().clone();
+            WRITING.with(|w| w.borrow_mut().push(id));
+            let r = write_value(&inner, pretty, depth, out);
+            WRITING.with(|w| w.borrow_mut().pop());
+            r?;
+        }
         Value::Func(_) | Value::Builtin(_) | Value::VariantCtor(..) => {
             return Err("a function can't be written as JSON".into())
         }

@@ -303,10 +303,130 @@ error: `List` has no method named `clone`
 found 1 problem; nothing was run
 ```
 
-What you give up is the ability to have two parts of a program share one
-changing value. When you'd reach for that, keep the value in one place and
-pass the parts that need it what they need, returning updated values. The
-to-do list project in Chapter 13 is written this way.
+Most of the time, keeping a value in one place and passing the parts that
+need it what they need, returning updated values, is the clearest way to
+write a program. The to-do list project in Chapter 13 is written this way.
+For the times when two parts of a program really do need to share one
+changing value, there's `Shared`, coming up next.
+
+## Sharing a value on purpose: `Shared`
+
+Some things are naturally shared: a counter that several buttons add to,
+a bank account two people can pay into, the nodes of a graph that point at
+each other. In Rust you'd reach for `Rc<RefCell<T>>` and `.borrow_mut()`.
+In Sorrel you write `Shared::new(value)`, and every copy of it is a handle
+to the same value:
+
+```sorrel
+struct Account {
+    owner: str
+    balance: int
+}
+
+impl Account {
+    fn deposit(var self, amount: int) {
+        self.balance += amount
+    }
+}
+
+let ada = Shared::new(Account { owner: "Ada", balance: 0 })
+let joint = ada
+
+joint.deposit(50)
+ada.balance += 10
+print(ada.balance, joint.balance)
+```
+
+```output
+60 60
+```
+
+`joint` is another handle to the same account, so a deposit through either
+one is seen by both. Notice what you *don't* write:
+
+- **No `borrow()` or `borrow_mut()`.** Fields, indexes and methods reach
+  straight through to the value inside: `ada.balance`, `joint.deposit(50)`.
+- **No `var`.** Changing a shared value doesn't change the variable, which
+  still holds the same handle, so `let` is fine. Replacing the handle
+  itself (`ada = Shared::new(...)`) still needs `var`.
+- **No runtime borrow panics.** Rust's `RefCell` stops the program if a
+  value is borrowed twice in the wrong way; Sorrel has nothing like that
+  to go wrong.
+
+A shared value has a few methods of its own:
+
+| Method | What it does |
+|---|---|
+| `s.value()` | a copy of the value inside, as an ordinary value |
+| `s.set(v)` | replace the value inside |
+| `s.update(\|x\| ...)` | replace the value inside with what the function returns |
+| `s.same(other)` | whether two handles share the same value |
+
+Closures capture copies of outside variables, so they can't change them,
+but a copy of a handle is still a handle. That makes `Shared` the way to
+give a closure something it can change:
+
+```sorrel
+let clicks = Shared::new(0)
+let on_click = || clicks.update(|n| n + 1)
+
+on_click()
+on_click()
+on_click()
+print("clicked {clicks.value()} times")
+```
+
+```output
+clicked 3 times
+```
+
+Because two handles can point at one value, a shared value can even
+contain itself, which is how linked structures like graphs are built.
+Printing one shows `Shared(...)` where it would go round in a circle:
+
+```sorrel
+struct Person {
+    name: str
+    friend: Option<Shared<Person>>
+}
+
+let ada = Shared::new(Person { name: "Ada", friend: None })
+let grace = Shared::new(Person { name: "Grace", friend: Some(ada) })
+ada.friend = Some(grace)
+
+print(ada.friend.unwrap().name, grace.friend.unwrap().name)
+print(ada)
+```
+
+```output
+Grace Ada
+Shared(Person { name: "Ada", friend: Some(Shared(Person { name: "Grace", friend: Some(Shared(...)) })) })
+```
+
+Two shared values are `==` when they're handles to the same value. To
+compare what's inside, compare `a.value() == b.value()`. Anything else that
+needs the plain value, like arithmetic or a `for` loop, asks for
+`.value()`, and Sorrel says so:
+
+```sorrel,error
+let total = Shared::new(10)
+print(total + 5)
+```
+
+```output
+error: can't use `+` on a `Shared<int>`
+ --> main.sor:2:7
+  |
+2 | print(total + 5)
+  |       ^^^^^^^^^ `Shared<int>` + `int`
+  |
+  = help: get the value out of the shared value first, with `.value()`
+
+found 1 problem; nothing was run
+```
+
+Use `Shared` when sharing is the point. Everywhere else, plain values keep
+programs easier to follow, because nothing can change behind your back.
 
 ## Summary
 
@@ -317,3 +437,5 @@ to-do list project in Chapter 13 is written this way.
 - Copies are made only when something changes (copy-on-write), so passing
   values around is cheap.
 - No references, borrowing, moves, lifetimes or `.clone()`.
+- `Shared::new(value)` makes a value that every copy of the handle shares;
+  fields and methods reach through it, and changing it doesn't need `var`.
