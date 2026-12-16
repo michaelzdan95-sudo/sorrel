@@ -37,9 +37,21 @@ button{border:1px solid var(--line);background:var(--key);color:var(--ink);paddi
 button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 button.run{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;padding:0 22px}
 button[hidden]{display:none}
-textarea{display:block;width:100%;height:clamp(280px,48vh,620px);resize:vertical;border:0;margin:0;padding:14px;
-  background:var(--panel);color:var(--ink);font:15px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto}
+/* On phones the code panel's title gives way so the four buttons fit on one row. */
+@media(max-width:480px){.bar button{padding:0 11px}button.run{padding:0 16px}
+  .bar h2.code{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.bar h2.code+button{margin-left:auto}}
+.edwrap{position:relative;background:var(--panel)}
+textarea{position:relative;display:block;width:100%;height:clamp(280px,48vh,620px);resize:vertical;border:0;margin:0;padding:14px;
+  background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--ink);
+  font:15px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto}
+textarea::selection{background:light-dark(#b9dcd6,#2b5560)}
 textarea:focus{outline:none}
+/* The colored copy of the code, drawn under the (transparent) textarea. */
+#hl{position:absolute;inset:0;margin:0;padding:14px;min-height:0;max-height:none;overflow:hidden;pointer-events:none;
+  background:none;color:var(--ink);font:15px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow-wrap:normal}
+#hl .k{color:light-dark(#a3274f,#ff8fb0);font-weight:600}#hl .s{color:light-dark(#2f7a3d,#9ad48a)}
+#hl .n{color:light-dark(#b35300,#ffb36b)}#hl .c{color:var(--muted);font-style:italic}
+#hl .t{color:light-dark(#0b6f80,#6fd3e0)}#hl .f{color:light-dark(#3b4fb5,#a9b6ff)}#hl .p{color:light-dark(#a3274f,#ff8fb0)}
 .keys{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;border-top:1px solid var(--line);background:var(--panel)}
 .keys button{flex:none;min-width:44px;padding:0 10px;font:600 16px "JetBrains Mono",ui-monospace,monospace}
 .status{font-size:14px;color:var(--muted);margin:0;padding:0 4px}
@@ -72,13 +84,17 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
 <main>
   <section aria-label="Code">
     <div class="bar">
-      <h2>Code</h2>
+      <h2 class="code">Code</h2>
       <button id="copy" type="button">Copy</button>
+      <button id="format" type="button">Format</button>
       <button id="check" type="button">Check</button>
       <button id="stop" type="button" hidden>Stop</button>
       <button id="run" class="run" type="button">Run</button>
     </div>
-    <textarea id="ed" aria-label="Tarn code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="edwrap">
+      <pre id="hl" aria-hidden="true"></pre>
+      <textarea id="ed" aria-label="Tarn code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    </div>
     <div class="keys" id="keys" aria-label="Symbol keys"></div>
   </section>
   <section aria-label="Output">
@@ -88,7 +104,7 @@ pre .e{color:var(--err);font-weight:600}pre .h{color:var(--help)}pre .n{color:va
     </div>
     <pre id="out"><span class="i">Press Run to see what your program prints.</span></pre>
   </section>
-  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code> and <code>read_file()</code> don't work in the browser, and recursion is limited to 350 nested calls.</p>
+  <p class="foot">Tarn __VERSION__, running in your browser as WebAssembly. Your code stays on this device and is saved here as you type. <code>input()</code>, files and <code>use</code> don't work in the browser, and recursion is limited to 350 nested calls.</p>
 </main>
 <script type="application/json" id="examples-data">__EXAMPLES_JSON__</script>
 <script type="application/octet-stream" id="wasm">__WASM_BASE64__</script>
@@ -106,11 +122,72 @@ try { saved = localStorage.getItem(KEY); } catch (e) {}
 ed.value = saved ?? examples[0].code;
 sel.value = saved == null ? '0' : '';
 const save = () => { try { localStorage.setItem(KEY, ed.value); } catch (e) {} };
+
+// ---- syntax coloring: a <pre> under the transparent textarea shows the code in color
+const hlEl = $('hl');
+const KW = new Set('fn let var const if else while for in loop break continue return match struct enum impl trait use and or not true false self'.split(' '));
+const escH = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const span = (c, t) => t ? `<span class="${c}">${escH(t)}</span>` : '';
+function hlString(s, i) {
+  let o = '', lit = '"', j = i + 1;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '\\') { lit += s.slice(j, j + 2); j += 2; continue; }
+    if (c === '"') { lit += '"'; j++; break; }
+    if (c === '{') {
+      o += span('s', lit); lit = '';
+      let k = j + 1, d = 0;
+      while (k < s.length) {
+        if (s[k] === '"') { k = hlString(s, k)[1]; continue; }
+        if (s[k] === '{') d++;
+        else if (s[k] === '}') { if (d === 0) break; d--; }
+        else if (s[k] === '\n') break;
+        k++;
+      }
+      o += span('p', '{') + hlCode(s.slice(j + 1, k));
+      if (s[k] === '}') { o += span('p', '}'); k++; }
+      j = k;
+      continue;
+    }
+    lit += c; j++;
+  }
+  return [o + span('s', lit), j];
+}
+function hlCode(s) {
+  let o = '', i = 0;
+  while (i < s.length) {
+    const c = s[i], rest = s.slice(i);
+    let m;
+    if (rest.startsWith('//')) { const j = s.indexOf('\n', i); const e = j < 0 ? s.length : j; o += span('c', s.slice(i, e)); i = e; }
+    else if (rest.startsWith('/*')) { const j = s.indexOf('*/', i + 2); const e = j < 0 ? s.length : j + 2; o += span('c', s.slice(i, e)); i = e; }
+    else if (c === '"') { const [h, e] = hlString(s, i); o += h; i = e; }
+    else if ((m = /^\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?/.exec(rest)) && !/[A-Za-z0-9_.]$/.test(s.slice(0, i))) { o += span('n', m[0]); i += m[0].length; }
+    else if ((m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest))) {
+      const w = m[0];
+      const cls = KW.has(w) ? 'k' : /^[A-Z]/.test(w) ? 't' : /^\s*\(/.test(s.slice(i + w.length)) ? 'f' : '';
+      o += cls ? span(cls, w) : escH(w); i += w.length;
+    }
+    else { o += escH(c); i++; }
+  }
+  return o;
+}
+let hlQueued = false;
+function paint() {
+  hlQueued = false;
+  // A trailing newline needs something after it to take up a line.
+  hlEl.innerHTML = hlCode(ed.value) + '\n ';
+  hlEl.scrollTop = ed.scrollTop; hlEl.scrollLeft = ed.scrollLeft;
+}
+const repaint = () => { if (!hlQueued) { hlQueued = true; requestAnimationFrame(paint); } };
+ed.addEventListener('input', repaint);
+ed.addEventListener('scroll', () => { hlEl.scrollTop = ed.scrollTop; hlEl.scrollLeft = ed.scrollLeft; });
+paint();
 let undoText = null;
 sel.addEventListener('change', () => {
   if (sel.value === '') return;
   undoText = ed.value;
   ed.value = examples[+sel.value].code;
+  repaint();
   save();
   setStatus(`Loaded “${examples[+sel.value].name}”`, true);
 });
@@ -121,7 +198,7 @@ function setStatus(text, offerUndo) {
   if (offerUndo && undoText != null) {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = 'Undo';
-    b.addEventListener('click', () => { ed.value = undoText; undoText = null; sel.value = ''; save(); setStatus('Restored your code'); });
+    b.addEventListener('click', () => { ed.value = undoText; undoText = null; sel.value = ''; save(); repaint(); setStatus('Restored your code'); });
     status.append(b);
   }
 }
@@ -175,12 +252,12 @@ const wasmBytes = Uint8Array.from(atob($('wasm').textContent.trim()), c => c.cha
 const workerSrc = `
 let mod;
 onmessage = async (e) => {
-  const { bytes, code, check } = e.data;
+  const { bytes, code, check, fmt } = e.data;
   try { if (!mod) mod = await WebAssembly.compile(bytes); }
   catch (err) { postMessage({ t: 'crash', msg: 'Could not load Tarn: ' + err }); return; }
   const dec = new TextDecoder();
   let buf = ['', ''], last = performance.now(), inst;
-  const flush = () => { if (buf[0] || buf[1]) postMessage({ t: 'out', out: buf[0], err: buf[1] }); buf = ['', '']; last = performance.now(); };
+  const flush = () => { if (fmt) return; if (buf[0] || buf[1]) postMessage({ t: 'out', out: buf[0], err: buf[1] }); buf = ['', '']; last = performance.now(); };
   inst = await WebAssembly.instantiate(mod, { env: { tarn_emit: (s, p, l) => {
     buf[s] += dec.decode(new Uint8Array(inst.exports.memory.buffer, p, l));
     if (performance.now() - last > 50) flush();
@@ -189,6 +266,11 @@ onmessage = async (e) => {
   const p = x.tarn_alloc(src.length);
   new Uint8Array(x.memory.buffer, p, src.length).set(src);
   let code_;
+  if (fmt) {
+    try { code_ = x.tarn_fmt(p, src.length); } catch (err) { code_ = 1; buf[1] += String(err); }
+    postMessage({ t: 'fmt', code: code_, text: buf[0], err: buf[1] });
+    return;
+  }
   try { code_ = x.tarn_run(p, src.length, check ? 1 : 0); }
   catch (err) { flush(); postMessage({ t: 'crash', msg: String(err) }); return; }
   flush();
@@ -221,7 +303,7 @@ function add(s, t) {
   if (segs.length && segs[segs.length - 1][0] === s) segs[segs.length - 1][1] += t; else segs.push([s, t]);
   if (size > LIMIT) { stop('Stopped: the program printed too much output'); }
 }
-function busy(on) { $('run').hidden = on; $('stop').hidden = !on; $('check').disabled = on; }
+function busy(on) { $('run').hidden = on; $('stop').hidden = !on; $('check').disabled = on; $('format').disabled = on; }
 function stop(msg) {
   if (worker) { worker.terminate(); worker = null; fresh = true; }
   busy(false);
@@ -232,7 +314,7 @@ function stop(msg) {
 function run(check) {
   const fixed = ed.value.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
   let note = '';
-  if (fixed !== ed.value) { ed.value = fixed; save(); note = ' (curly quotes were straightened)'; }
+  if (fixed !== ed.value) { ed.value = fixed; save(); repaint(); note = ' (curly quotes were straightened)'; }
   if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
   segs = []; size = 0; out.innerHTML = '';
   busy(true);
@@ -242,8 +324,24 @@ function run(check) {
   fresh = false;
   worker.note = note;
 }
+function format() {
+  if (!worker) { worker = new Worker(workerUrl); fresh = true; worker.onmessage = onMsg; }
+  busy(true);
+  setStatus('Formatting…');
+  worker.postMessage({ bytes: fresh ? wasmBytes : null, code: ed.value, fmt: true });
+  fresh = false;
+}
 function onMsg(e) {
   const m = e.data;
+  if (m.t === 'fmt') {
+    busy(false);
+    if (m.code !== 0) { segs = [[1, m.err]]; size = m.err.length; render(); setStatus('Couldn’t format: see Output'); return; }
+    if (m.text === ed.value) { setStatus('Already formatted'); return; }
+    undoText = ed.value;
+    ed.value = m.text; sel.value = ''; save(); repaint();
+    setStatus('Formatted', true);
+    return;
+  }
   if (m.t === 'out') { add(0, m.out); add(1, m.err); render(); return; }
   busy(false);
   const ms = Math.round(performance.now() - started);
@@ -261,6 +359,7 @@ function onMsg(e) {
 }
 $('run').addEventListener('click', () => run(false));
 $('check').addEventListener('click', () => run(true));
+$('format').addEventListener('click', format);
 $('stop').addEventListener('click', () => stop('Stopped'));
 }
 </script>

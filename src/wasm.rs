@@ -23,3 +23,29 @@ pub unsafe extern "C" fn tarn_run(ptr: *mut u8, len: usize, check_only: u32) -> 
     let mut src = Source::new("main.tn", text);
     crate::run_source(&mut src, None, &[], check_only != 0, false)
 }
+
+/// Format the code (like `tarn fmt`): the result is written to output
+/// stream 0. Returns 1, with the reason on stream 1, if it can't be formatted.
+///
+/// # Safety
+/// `ptr` must come from `tarn_alloc(len)`, with `len` bytes written to it.
+#[no_mangle]
+pub unsafe extern "C" fn tarn_fmt(ptr: *mut u8, len: usize) -> i32 {
+    let bytes = Vec::from_raw_parts(ptr, len, len);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if let Err(d) = crate::parser::parse_program(&text, 0) {
+        crate::report(&[d], &Source::new("main.tn", text), false);
+        crate::output::err("the code wasn't formatted, because of the error above\n");
+        return 1;
+    }
+    match crate::fmt::format(&text) {
+        Some(formatted) => {
+            crate::output::out(&formatted);
+            0
+        }
+        None => {
+            crate::output::err("the formatter couldn't format this code safely, so it left it alone\n");
+            1
+        }
+    }
+}
