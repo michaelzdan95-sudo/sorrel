@@ -576,6 +576,13 @@ impl Parser {
         let (name, nsp) = self.expect_ident("a struct name")?;
         Self::check_capitalized(&name, nsp, "struct")?;
         let generics = self.parse_generics()?;
+        if self.at(&Tok::LParen) {
+            return Err(Diagnostic::error("Tarn structs have named fields", self.span())
+                .label("a struct can't be declared with `(...)`")
+                .help(format!(
+                    "name each field: `struct {name} {{ r: int, g: int }}`, or use a tuple type like `(int, int)` directly"
+                )));
+        }
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
         self.skip_newlines();
@@ -1186,6 +1193,20 @@ impl Parser {
         let mut fields = Vec::new();
         self.skip_newlines();
         while !self.at(&Tok::RBrace) {
+            if self.at(&Tok::DotDot) {
+                let start = self.span();
+                self.advance();
+                let base = match self.peek() {
+                    Tok::Ident(b) => b.clone(),
+                    _ => "other".into(),
+                };
+                let set = fields.first().map_or("field".to_string(), |(f, _, _): &(String, Expr, Span)| f.clone());
+                return Err(Diagnostic::error("Tarn doesn't have `..` in struct values", start.to(self.span()))
+                    .label("copying the other fields this way isn't supported")
+                    .help(format!(
+                        "copy the value and change what differs: `var new = {base}` then `new.{set} = ...` (`{base}` itself won't change)"
+                    )));
+            }
             let (fname, fsp) = self.expect_ident("a field name")?;
             let value = if self.eat(&Tok::Colon) {
                 self.parse_expr()?

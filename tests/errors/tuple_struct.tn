@@ -1,0 +1,2 @@
+struct Color(int, int, int)
+// expect: Tarn structs have named fields
