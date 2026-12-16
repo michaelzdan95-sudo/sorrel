@@ -1,0 +1,36 @@
+#!/usr/bin/env tarn
+// `tarn test` runs the #[test] functions; plain `tarn` runs the rest.
+const LIMIT = 10
+
+fn add(a: int, b: int) -> int {
+    a + b
+}
+
+fn parse_age(s: str) -> Result<int, str> {
+    match s.to_int() {
+        Ok(n) => Ok(n)
+        Err(_) => Err("not a number: {s}")
+    }
+}
+
+#[test]
+fn adds_numbers() {
+    assert_eq(add(2, 3), 5)
+    assert(add(1, 1) < LIMIT)
+}
+
+#[test]
+fn wrong_sum() {
+    assert_eq(add(2, 2), 5)
+}
+
+#[test]
+fn parses() -> Result<(), str> {
+    let n = parse_age("41")?
+    assert_eq(n, 41)
+    let m = parse_age("old")?
+    assert_eq(m, 0)
+    Ok(())
+}
+
+print("top-level code doesn't run under tarn test")

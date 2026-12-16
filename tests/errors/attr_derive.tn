@@ -1,0 +1,6 @@
+#[derive(Debug, Clone)]
+struct P {
+    x: int
+}
+// expect: Tarn doesn't need `#[derive(...)]`
+// expect: remove this line

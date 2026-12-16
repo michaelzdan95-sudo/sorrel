@@ -1,0 +1,6 @@
+#[test]
+fn answer() -> int {
+    42
+}
+// expect: a test returns nothing or a `Result`
+// expect: assert_eq(a, b)

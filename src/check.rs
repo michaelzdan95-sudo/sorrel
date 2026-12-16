@@ -257,6 +257,16 @@ impl Checker {
     fn check_decls(&mut self, stmts: &[Stmt]) {
         for s in stmts {
             match s {
+                Stmt::Fn(f) if f.test => match &f.ret {
+                    None => {}
+                    Some(TypeExpr::Name(n, _, _)) if n == "Result" => {}
+                    Some(TypeExpr::Tuple(ts, _)) if ts.is_empty() => {}
+                    Some(t) => self.err(
+                        Diagnostic::error("a test returns nothing or a `Result`", t.span())
+                            .label("`tarn test` can't tell whether this value means success")
+                            .help("check values with `assert(...)` / `assert_eq(a, b)`, or return `Result<(), str>` and use `?`"),
+                    ),
+                },
                 Stmt::Struct(d) => {
                     let mut names = HashSet::new();
                     for f in &d.fields {

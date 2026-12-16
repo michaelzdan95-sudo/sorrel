@@ -87,6 +87,18 @@ fn scan(src: &str) -> Vec<Token<'_>> {
                 i = string_end(b, i);
                 Kind::Str
             }
+            // A `#!/usr/bin/env tarn` first line stays as it is.
+            b'#' if i == 0 && b.get(1) == Some(&b'!') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                Kind::Comment
+            }
+            // `#[test]` is one word.
+            b'#' if b.get(i + 1) == Some(&b'[') && src[i..].lines().next().is_some_and(|l| l.contains(']')) => {
+                i += src[i..].find(']').map_or(1, |e| e + 1);
+                Kind::Word
+            }
             b'0'..=b'9' => {
                 let after_dot = out.last().is_some_and(|t| t.text == ".");
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {

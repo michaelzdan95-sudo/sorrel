@@ -184,6 +184,22 @@ with a pointer to plain `use`, which already means "everything".
 Private helpers (items a module keeps to itself) are left for later, once
 real programs show whether they're needed.
 
+### Tests: Rust's `#[test]`, without `mod tests`
+
+A test is a function marked `#[test]`, exactly as in Rust, so there's
+nothing new to learn and Rust habits carry over. What Tarn drops is the
+setup around it: no `#[cfg(test)] mod tests { use super::*; ... }` and no
+separate test crate. `tarn test` loads the program's definitions and
+constants, runs each test in a fresh interpreter, and never runs top-level
+code or `main`. A test may return `Result`, so `?` reads naturally, and the
+checker rejects a test that takes parameters or returns anything else,
+since `tarn test` couldn't call it or judge it.
+
+`#[test]` is the only attribute. Others get a targeted error: `#[derive]`
+explains that values can already be printed, compared and copied, and a
+`#` that starts a line (a Python-style comment) points to `//`. A `#!`
+first line is skipped, so a file can run as a script.
+
 ### `and` / `or` / `not`
 
 These read like English and avoid the `&` vs `&&` and `|` vs `||` confusion.

@@ -17,11 +17,16 @@ pub extern "C" fn tarn_alloc(len: usize) -> *mut u8 {
 /// # Safety
 /// `ptr` must come from `tarn_alloc(len)`, with `len` bytes written to it.
 #[no_mangle]
-pub unsafe extern "C" fn tarn_run(ptr: *mut u8, len: usize, check_only: u32) -> i32 {
+pub unsafe extern "C" fn tarn_run(ptr: *mut u8, len: usize, mode: u32) -> i32 {
     let bytes = Vec::from_raw_parts(ptr, len, len);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let mut src = Source::new("main.tn", text);
-    crate::run_source(&mut src, None, &[], check_only != 0, false)
+    let mode = match mode {
+        0 => crate::Mode::Run,
+        1 => crate::Mode::Check,
+        _ => crate::Mode::Test(String::new()),
+    };
+    crate::run_source(&mut src, None, &[], mode, false)
 }
 
 /// Format the code (like `tarn fmt`): the result is written to output

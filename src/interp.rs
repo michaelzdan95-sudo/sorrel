@@ -363,6 +363,29 @@ impl Interp {
         Ok(())
     }
 
+    /// Load a program's definitions and constants without running any of its
+    /// code, then run the `#[test]` function `test`. A test fails if it stops
+    /// with an error or returns `Err(...)`.
+    pub fn run_test(&mut self, prog: &Block, test: &Rc<FnDecl>) -> Result<(), RtError> {
+        self.register_items(&prog.stmts);
+        for s in &prog.stmts {
+            if let Stmt::Const { .. } = s {
+                self.exec_stmt(s).map_err(|c| into_error(c, prog.span))?;
+            }
+        }
+        match self.call_user(test, None, None, Vec::new(), test.span) {
+            Ok((Value::Enum(e), _)) if &*e.enum_name == "Result" && &*e.variant == "Err" => Err(RtError {
+                message: format!("the test returned {}", Value::Enum(e.clone()).debug()),
+                span: test.span,
+                help: None,
+                trace: Vec::new(),
+                exit: None,
+            }),
+            Ok(_) => Ok(()),
+            Err(c) => Err(into_error(c, test.span)),
+        }
+    }
+
     /// Run one REPL entry, keeping variables from earlier entries.
     pub fn repl_eval(&mut self, prog: &Block) -> Result<Value, RtError> {
         self.register_items(&prog.stmts);

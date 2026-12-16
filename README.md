@@ -41,8 +41,9 @@ cargo build --release
 ./target/release/tarn examples/hello.tn     # run a program
 ./target/release/tarn check my_program.tn   # find mistakes without running
 ./target/release/tarn fmt my_program.tn     # tidy the layout (4-space indents, spacing)
+./target/release/tarn test my_program.tn    # run its #[test] functions
 ./target/release/tarn                       # interactive REPL
-cargo test                                  # run the test suite
+cargo test                                  # run Tarn's own test suite
 ```
 
 Tarn source files use the `.tn` extension. The longer `.tarn` extension also
@@ -291,6 +292,40 @@ Rust. A module file holds only definitions (`fn`, `struct`, `enum`, `impl`,
 `trait`, `const`); a `fn main` in it is ignored, so you can still run it on
 its own to try it out. Each file is loaded once, however many files use it.
 (The browser playground runs a single file, so `use` isn't available there.)
+
+### Tests
+
+As in Rust, `#[test]` marks a function as a test. `tarn test file.tn` runs
+every test in the program (including the files it `use`s) and nothing else;
+a normal run skips them. A test fails if an `assert` fails, if anything stops
+with an error, or if it returns `Err(...)`, so `?` works inside tests:
+
+```rust
+fn parse_age(s: str) -> Result<int, str> {
+    match s.to_int() {
+        Ok(n) => Ok(n)
+        Err(_) => Err("not a number: {s}")
+    }
+}
+
+#[test]
+fn reads_ages() -> Result<(), str> {
+    assert_eq(parse_age("41")?, 41)
+    assert(parse_age("old").is_err())
+    Ok(())
+}
+```
+
+```
+$ tarn test ages.tn
+running 1 test
+test reads_ages ... ok
+
+1 passed, 0 failed
+```
+
+`tarn test file.tn name` runs only the tests whose names contain `name`.
+There's no `mod tests` or `use super::*` to write.
 
 See [`examples/`](examples/) for complete programs and
 [`docs/DESIGN.md`](docs/DESIGN.md) for why each choice was made.

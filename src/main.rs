@@ -22,6 +22,8 @@ usage:
   tarn <file.tn> [args]   run a program; `args()` returns the words after the file name
   tarn run <file.tn> [args]
   tarn check <file.tn>    look for mistakes without running
+  tarn test <file.tn> [name]
+                          run the `#[test]` functions (only those whose name contains `name`)
   tarn fmt <files...>     lay out code in the standard style (`--check`: only report)
   tarn repl               start an interactive session (also: just `tarn`)
   tarn help               show this message
@@ -35,9 +37,22 @@ fn real_main() -> i32 {
     match args.first().map(String::as_str) {
         None | Some("repl") => repl(),
         Some(cmd @ ("run" | "check")) => match args.get(1) {
-            Some(path) => run_file(path, &args[2..], cmd == "check"),
+            Some(path) => {
+                let mode = if cmd == "check" { tarn::Mode::Check } else { tarn::Mode::Run };
+                run_file(path, &args[2..], mode)
+            }
             None => {
                 eprintln!("usage: tarn {cmd} <file.tn>");
+                2
+            }
+        },
+        Some("test") => match args.get(1) {
+            Some(path) => {
+                let filter = args.get(2).cloned().unwrap_or_default();
+                run_file(path, &[], tarn::Mode::Test(filter))
+            }
+            None => {
+                eprintln!("usage: tarn test <file.tn> [name]");
                 2
             }
         },
@@ -50,7 +65,7 @@ fn real_main() -> i32 {
             println!("tarn {VERSION}");
             0
         }
-        Some(path) if is_tarn_file(path) => run_file(path, &args[1..], false),
+        Some(path) if is_tarn_file(path) => run_file(path, &args[1..], tarn::Mode::Run),
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             usage();
@@ -117,7 +132,7 @@ fn fmt_files(args: &[String]) -> i32 {
     code
 }
 
-fn run_file(path: &str, program_args: &[String], check_only: bool) -> i32 {
+fn run_file(path: &str, program_args: &[String], mode: tarn::Mode) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -126,7 +141,7 @@ fn run_file(path: &str, program_args: &[String], check_only: bool) -> i32 {
         }
     };
     let mut src = Source::new(path, text);
-    tarn::run_source(&mut src, Some(std::path::Path::new(path)), program_args, check_only, use_color())
+    tarn::run_source(&mut src, Some(std::path::Path::new(path)), program_args, mode, use_color())
 }
 
 /// Is this REPL input unfinished (an open bracket or string)?

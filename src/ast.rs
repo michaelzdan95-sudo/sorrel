@@ -101,6 +101,8 @@ pub struct FnDecl {
     pub ret: Option<TypeExpr>,
     pub body: Block,
     pub span: Span,
+    /// Marked `#[test]`: run by `tarn test`, skipped otherwise.
+    pub test: bool,
 }
 
 impl FnDecl {

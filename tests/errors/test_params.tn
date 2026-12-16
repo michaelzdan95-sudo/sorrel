@@ -1,0 +1,5 @@
+#[test]
+fn adds(a: int) {
+    assert(a > 0)
+}
+// expect: a test can't take parameters

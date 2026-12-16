@@ -215,6 +215,23 @@ impl Parser {
                     .label("not allowed inside a block"))
             }
             Tok::Fn => Ok(Stmt::Fn(Rc::new(self.parse_fn(false)?))),
+            Tok::TestAttr => {
+                self.advance();
+                self.skip_newlines();
+                if !top || !self.at(&Tok::Fn) {
+                    return Err(Diagnostic::error("`#[test]` must come right before a top-level `fn`", start)
+                        .label("not followed by a function")
+                        .help("write `#[test]` on the line above `fn name() { ... }`"));
+                }
+                let mut f = self.parse_fn(false)?;
+                f.test = true;
+                if f.self_kind != SelfKind::None || !f.params.is_empty() || !f.generics.is_empty() {
+                    return Err(Diagnostic::error("a test can't take parameters", f.span)
+                        .label("`tarn test` calls this with nothing")
+                        .help(format!("write `fn {}() {{ ... }}` and build the values inside it", f.name)));
+                }
+                Ok(Stmt::Fn(Rc::new(f)))
+            }
             Tok::Struct => self.parse_struct(),
             Tok::Enum => self.parse_enum(),
             Tok::Impl => self.parse_impl(),
@@ -454,6 +471,7 @@ impl Parser {
                 ret,
                 body,
                 span: name_span,
+                test: false,
             });
         }
         if !self.at(&Tok::LBrace) {
@@ -464,7 +482,18 @@ impl Parser {
             return Err(d);
         }
         let body = self.parse_block()?;
-        Ok(FnDecl { name, generics, bounds, has_body: true, self_kind, params, ret, body, span: name_span })
+        Ok(FnDecl {
+            name,
+            generics,
+            bounds,
+            has_body: true,
+            self_kind,
+            params,
+            ret,
+            body,
+            span: name_span,
+            test: false,
+        })
     }
 
     fn parse_type(&mut self) -> PResult<TypeExpr> {

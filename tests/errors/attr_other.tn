@@ -1,0 +1,3 @@
+#[inline]
+fn f() {}
+// expect: Tarn doesn't have the attribute `#[inline]`

@@ -57,6 +57,33 @@ fn args_and_exit() {
 }
 
 #[test]
+fn test_command_runs_marked_functions() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testing.tn");
+    let tarn = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_tarn")).args(args).arg(&file).output().unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+
+    let all = tarn(&["test"]);
+    let (stdout, stderr) = (text(&all.stdout), text(&all.stderr));
+    assert_eq!(
+        stdout,
+        "running 3 tests\ntest adds_numbers ... ok\ntest wrong_sum ... FAILED\ntest parses ... FAILED\n\n1 passed, 2 failed\n"
+    );
+    assert!(stderr.contains("---- wrong_sum ----") && stderr.contains("left: 4"), "{stderr}");
+    assert!(stderr.contains("the test returned Err(\"not a number: old\")"), "{stderr}");
+    assert!(!stderr.contains("happened inside"), "{stderr}");
+    assert_eq!(all.status.code(), Some(1));
+
+    // A name filter; the shebang line is skipped.
+    let one = Command::new(env!("CARGO_BIN_EXE_tarn")).arg("test").arg(&file).arg("adds").output().unwrap();
+    assert_eq!(text(&one.stdout), "running 1 test\ntest adds_numbers ... ok\n\n1 passed, 0 failed\n");
+    assert_eq!(one.status.code(), Some(0));
+
+    // A normal run skips the tests and runs the top-level code.
+    let run = tarn(&[]);
+    assert_eq!(text(&run.stdout), "top-level code doesn't run under tarn test\n");
+}
+
+#[test]
 fn formatter_lays_out_code() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let tmp = std::env::temp_dir().join(format!("tarn-fmt-test-{}.tn", std::process::id()));

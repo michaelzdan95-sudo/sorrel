@@ -21,6 +21,8 @@ pub enum Tok {
     Float(f64),
     Str(Vec<StrPart>),
     Ident(String),
+    /// `#[test]`, the one attribute Tarn has.
+    TestAttr,
     // keywords
     Fn,
     Let,
@@ -133,6 +135,7 @@ impl Tok {
             Tok::DotDot => "..",
             Tok::DotDotEq => "..=",
             Tok::Arrow => "->",
+            Tok::TestAttr => "#[test]",
             Tok::FatArrow => "=>",
             Tok::Semi => ";",
             Tok::Question => "?",
@@ -188,7 +191,9 @@ fn keyword(s: &str) -> Option<Tok> {
 }
 
 pub fn lex(src: &str, base: usize) -> Result<Vec<(Tok, Span)>, Diagnostic> {
-    Lexer { src, b: src.as_bytes(), pos: 0, base, toks: Vec::new(), depth: Vec::new() }.run()
+    // A `#!/usr/bin/env tarn` first line lets a file run as a script.
+    let pos = if src.starts_with("#!") { src.find('\n').unwrap_or(src.len()) } else { 0 };
+    Lexer { src, b: src.as_bytes(), pos, base, toks: Vec::new(), depth: Vec::new() }.run()
 }
 
 struct Lexer<'a> {
@@ -517,6 +522,34 @@ impl<'a> Lexer<'a> {
             (b'>', _) => (Tok::Gt, 1),
             (b'+', b'=') => (Tok::PlusEq, 2),
             (b'+', _) => (Tok::Plus, 1),
+            (b'#', b'[') => {
+                let rest = &self.src[start..];
+                let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+                let Some(close) = line.find(']') else {
+                    return Err(self.err("this attribute never ends", start, start + 2).help("write `#[test]`"));
+                };
+                let inner = line[2..close].trim();
+                let end = start + close + 1;
+                if inner == "test" {
+                    (Tok::TestAttr, close + 1)
+                } else if inner.starts_with("derive") {
+                    return Err(self
+                        .err("Tarn doesn't need `#[derive(...)]`", start, end)
+                        .label("remove this line")
+                        .help("every value can already be printed (`{x:?}`), compared with `==` and copied"));
+                } else {
+                    return Err(self
+                        .err(format!("Tarn doesn't have the attribute `#[{inner}]`"), start, end)
+                        .label("remove this line")
+                        .help("the only attribute is `#[test]`, which marks a function for `tarn test`"));
+                }
+            }
+            (b'#', _) => {
+                return Err(self
+                    .err("comments start with `//`", start, start + 1)
+                    .label("not a comment in Tarn")
+                    .help("write `// note` instead of `# note`"));
+            }
             (b'*', b'=') => (Tok::StarEq, 2),
             (b'*', _) => (Tok::Star, 1),
             (b'/', b'=') => (Tok::SlashEq, 2),

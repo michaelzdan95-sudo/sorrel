@@ -28,6 +28,16 @@ use diag::{render, Diagnostic, Level, Source};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// What [`run_source`] does once a program passes its checks.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mode {
+    Run,
+    /// Stop after checking.
+    Check,
+    /// Run the `#[test]` functions whose names contain the filter.
+    Test(String),
+}
+
 /// Print diagnostics; returns how many were errors.
 pub fn report(diags: &[Diagnostic], src: &Source, color: bool) -> usize {
     let mut errors = 0;
@@ -39,6 +49,60 @@ pub fn report(diags: &[Diagnostic], src: &Source, color: bool) -> usize {
         output::err("\n");
     }
     errors
+}
+
+/// Run each `#[test]` function in `prog` (from every file it loads) whose
+/// name contains `filter`, each in a fresh interpreter. Returns 1 if any failed.
+fn run_tests(prog: &ast::Block, src: &Source, filter: &str, color: bool) -> i32 {
+    let tests: Vec<_> = prog
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            ast::Stmt::Fn(f) if f.test && f.name.contains(filter) => Some(f.clone()),
+            _ => None,
+        })
+        .collect();
+    if tests.is_empty() {
+        let what = if filter.is_empty() { String::new() } else { format!(" with `{filter}` in the name") };
+        output::out(&format!("no tests found{what}\n"));
+        if filter.is_empty() {
+            output::out("mark a function as a test by writing `#[test]` on the line above it\n");
+        }
+        return 0;
+    }
+    output::out(&format!("running {} test{}\n", tests.len(), interp::plural(tests.len())));
+    let mut failures = Vec::new();
+    for t in &tests {
+        let mut it = interp::Interp::new();
+        let result = it.run_test(prog, t);
+        let failed = match result {
+            Ok(()) => None,
+            Err(mut e) => match e.exit {
+                Some(code) => Some(Diagnostic::runtime(format!("the test called `exit({code})`"), e.span)),
+                None => {
+                    // The test itself isn't worth a "happened inside" note.
+                    e.trace.retain(|(name, span)| !(name == &t.name && *span == t.span));
+                    Some(runtime_diag(e, src))
+                }
+            },
+        };
+        output::out(&format!("test {} ... {}\n", t.name, if failed.is_some() { "FAILED" } else { "ok" }));
+        output::flush();
+        if let Some(d) = failed {
+            failures.push((t.name.clone(), d));
+        }
+    }
+    output::out("\n");
+    output::flush();
+    for (name, d) in &failures {
+        // `report` ends each diagnostic with a blank line.
+        output::err(&format!("---- {name} ----\n"));
+        report(std::slice::from_ref(d), src, color);
+    }
+    let passed = tests.len() - failures.len();
+    output::out(&format!("{passed} passed, {} failed\n", failures.len()));
+    output::flush();
+    i32::from(!failures.is_empty())
 }
 
 /// Turn a runtime error into a diagnostic, with a short call trace.
@@ -70,18 +134,12 @@ pub fn runtime_diag(e: interp::RtError, src: &Source) -> Diagnostic {
     d
 }
 
-/// Check and (unless `check_only`) run a program. Returns the exit code.
+/// Check a program, then run it or its tests, as `mode` says. Returns the exit code.
 ///
 /// `path` is the file's location, used to find the modules it `use`s; it is
 /// `None` where there is no file system. Module files are added to `src`.
 /// `args` is what the program's `args()` returns.
-pub fn run_source(
-    src: &mut Source,
-    path: Option<&std::path::Path>,
-    args: &[String],
-    check_only: bool,
-    color: bool,
-) -> i32 {
+pub fn run_source(src: &mut Source, path: Option<&std::path::Path>, args: &[String], mode: Mode, color: bool) -> i32 {
     let prog = match parser::parse_program(&src.text, 0) {
         Ok(p) => p,
         Err(d) => {
@@ -110,13 +168,17 @@ pub fn run_source(
     let diags = check::check_program(&prog, &[], &[], &imports);
     let errors = report(&diags, src, color);
     if errors > 0 {
-        let what = if check_only { "" } else { "; nothing was run" };
+        let what = if mode == Mode::Check { "" } else { "; nothing was run" };
         output::err(&format!("found {errors} problem{}{what}\n", interp::plural(errors)));
         return 1;
     }
-    if check_only {
-        output::out(&format!("{}: no problems found\n", src.name));
-        return 0;
+    match mode {
+        Mode::Check => {
+            output::out(&format!("{}: no problems found\n", src.name));
+            return 0;
+        }
+        Mode::Test(filter) => return run_tests(&prog, src, &filter, color),
+        Mode::Run => {}
     }
     let mut it = interp::Interp::new();
     it.program_args = args.to_vec();
