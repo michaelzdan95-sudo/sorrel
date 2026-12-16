@@ -1,0 +1,4 @@
+let found = ["Ada", "Grace"].find(|n| n.starts_with("G"))
+print(found.len())
+// expect: this is an `Option<str>`
+// expect: the value is wrapped in an `Option`: get it out first

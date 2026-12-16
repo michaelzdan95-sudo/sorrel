@@ -2342,10 +2342,28 @@ impl TypeChecker {
             Some(t) => t,
             None => {
                 let tn = self.runtime_name(&r);
+                let shown = self.show(&r);
+                let article = if shown.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+                // `found.len()` on an `Option<str>`: the method is on what's inside.
+                let inner_has = match &r {
+                    Ty::Adt(n, args) if matches!(&**n, "Option" | "Result") && !args.is_empty() => {
+                        let inner = self.runtime_name(&args[0]);
+                        builtins::methods_for_type(&inner).contains(&name)
+                            || self.methods.get(inner.as_str()).is_some_and(|m| m.contains_key(name))
+                    }
+                    _ => false,
+                };
+                let help = if inner_has {
+                    format!(
+                        "the value is wrapped in {article} `{tn}`: get it out first with `match`, `if let`, `?`, or `.unwrap_or(default)`"
+                    )
+                } else {
+                    builtins::no_method_help(&tn, name)
+                };
                 self.err(
                     Diagnostic::error(format!("`{tn}` has no method named `{name}`"), name_span)
-                        .label(format!("this is a `{}`", self.show(&r)))
-                        .help(builtins::no_method_help(&tn, name)),
+                        .label(format!("this is {article} `{shown}`"))
+                        .help(help),
                 );
                 for a in args {
                     self.expr(a, Use::Yes);
