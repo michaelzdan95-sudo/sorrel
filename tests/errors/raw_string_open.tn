@@ -1,0 +1,3 @@
+// expect: this raw string is never closed
+// expect: end it with `"#`
+let s = r#"{"a": 1}

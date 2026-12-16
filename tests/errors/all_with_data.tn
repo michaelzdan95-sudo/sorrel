@@ -1,0 +1,4 @@
+// expect: `Shape::all()` only works when no variant holds data
+// expect: `Circle` holds data
+enum Shape { Circle(float), Dot }
+print(Shape::all())

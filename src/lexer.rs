@@ -310,6 +310,7 @@ impl<'a> Lexer<'a> {
                 b'/' if self.peek(1) == b'*' => self.block_comment()?,
                 b'0'..=b'9' => self.number()?,
                 b'"' => self.string()?,
+                b'r' if raw_string_start(self.b, self.pos).is_some() => self.raw_string()?,
                 c if c.is_ascii_alphabetic() || c == b'_' => self.ident()?,
                 _ => self.punct()?,
             }
@@ -469,6 +470,24 @@ impl<'a> Lexer<'a> {
             parts.push(StrPart::Lit(cur));
         }
         self.push(Tok::Str(parts), start);
+        Ok(())
+    }
+
+    /// `r"..."` or `r#"..."#`: no escapes and no `{...}`, as in Rust.
+    fn raw_string(&mut self) -> Result<(), Diagnostic> {
+        let start = self.pos;
+        let hashes = raw_string_start(self.b, start).expect("checked by the caller");
+        let body = start + 2 + hashes;
+        let close = format!("\"{}", "#".repeat(hashes));
+        let Some(len) = self.src[body..].find(&close) else {
+            return Err(self
+                .err("this raw string is never closed", start, body)
+                .label("the string starts here")
+                .help(format!("end it with `{close}`")));
+        };
+        let text = self.src[body..body + len].to_string();
+        self.pos = body + len + close.len();
+        self.push(Tok::Str(vec![StrPart::Lit(text)]), start);
         Ok(())
     }
 
@@ -639,4 +658,25 @@ impl<'a> Lexer<'a> {
         self.push(tok, start);
         Ok(())
     }
+}
+
+/// If a raw string (`r"`, `r#"`, `r##"`, ...) starts at `i`, the number of `#`s.
+pub fn raw_string_start(b: &[u8], i: usize) -> Option<usize> {
+    if b.get(i) != Some(&b'r') || (i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
+        return None;
+    }
+    let mut j = i + 1;
+    while b.get(j) == Some(&b'#') {
+        j += 1;
+    }
+    (b.get(j) == Some(&b'"')).then_some(j - i - 1)
+}
+
+/// The end of the raw string starting at `i` (just past its closing quote
+/// and `#`s), or the end of the text if it's never closed.
+pub fn raw_string_end(src: &str, i: usize) -> usize {
+    let Some(hashes) = raw_string_start(src.as_bytes(), i) else { return i + 1 };
+    let body = i + 2 + hashes;
+    let close = format!("\"{}", "#".repeat(hashes));
+    src[body..].find(&close).map_or(src.len(), |n| body + n + close.len())
 }

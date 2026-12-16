@@ -106,6 +106,8 @@ pub struct Interp {
     consts: HashMap<String, Value>,
     /// Declared payload types of user enum variants, by (enum, variant).
     variant_types: HashMap<(String, String), Vec<TypeExpr>>,
+    /// Each enum's generic parameters and variant names, in order.
+    enum_decls: HashMap<String, Rc<EnumDecl>>,
     traits: HashMap<String, Rc<TraitDecl>>,
     /// The types that implement each trait.
     trait_impls: HashMap<String, Vec<String>>,
@@ -134,6 +136,7 @@ impl Interp {
             methods: HashMap::new(),
             consts: HashMap::new(),
             variant_types: HashMap::new(),
+            enum_decls: HashMap::new(),
             traits: HashMap::new(),
             trait_impls: HashMap::new(),
             frames: vec![Frame { scopes: vec![Vec::new()] }],
@@ -171,6 +174,7 @@ impl Interp {
                     self.structs.insert(d.name.clone(), d.clone());
                 }
                 Stmt::Enum(d) => {
+                    self.enum_decls.insert(d.name.clone(), d.clone());
                     let vs = d.variants.iter().map(|v| (v.name.clone(), v.fields.len())).collect();
                     self.add_enum(&d.name, vs);
                     for v in &d.variants {
@@ -754,6 +758,11 @@ impl Interp {
                 self.binary(*op, lv, rv, e.span)
             }
             ExprKind::Call(callee, args) => {
+                if let ExprKind::Path(t, m) = &callee.kind {
+                    if let Some(v) = self.type_function(t, m, args, e.span)? {
+                        return Ok(v);
+                    }
+                }
                 let f = self.eval(callee)?;
                 let mut argv = Vec::with_capacity(args.len());
                 for a in args {
@@ -1579,6 +1588,21 @@ impl Interp {
             Value::Enum(e) if !matches!(&*e.enum_name, "Option" | "Result") => Some(e.enum_name.clone()),
             _ => None,
         };
+        let own = user_type.as_ref().and_then(|t| self.methods.get(&**t)).is_some_and(|m| m.contains_key(name));
+        if (name == "to_json" || name == "to_json_pretty") && !own {
+            if !argv.is_empty() {
+                return rt_err(format!("`.{name}()` takes no arguments"), span);
+            }
+            return match crate::json::encode(&recv, name == "to_json_pretty") {
+                Ok(s) => Ok(Value::str(&s)),
+                Err(m) => rt_err(m, span),
+            };
+        }
+        let user_type: Option<Rc<str>> = match &recv {
+            Value::Struct(s) => Some(s.name.clone()),
+            Value::Enum(e) if !matches!(&*e.enum_name, "Option" | "Result") => Some(e.enum_name.clone()),
+            _ => None,
+        };
         if let Some(t) = &user_type {
             if let Some(decl) = self.methods.get(&**t).and_then(|m| m.get(name)).cloned() {
                 return match decl.self_kind {
@@ -1833,4 +1857,257 @@ fn missing_key<T>(k: &Value, span: Span) -> R<T> {
         span,
         "use `.get(key)` to get an `Option` instead, or check first with `.has(key)`",
     )
+}
+
+// ---------------------------------------------------------------- JSON and Enum::all
+
+use crate::json::Json;
+
+impl Interp {
+    /// `Config::from_json(text)` and `Color::all()`, unless the type has
+    /// its own function with that name. `None` means it's an ordinary call.
+    fn type_function(&mut self, t: &str, m: &str, args: &[Expr], span: Span) -> R<Option<Value>> {
+        if self.methods.get(t).is_some_and(|ms| ms.contains_key(m)) {
+            return Ok(None);
+        }
+        match m {
+            "from_json" if self.structs.contains_key(t) || self.enum_decls.contains_key(t) => {
+                let [arg] = args else { return rt_err("`from_json` takes the JSON text", span) };
+                let text = match self.eval(arg)? {
+                    Value::Str(s) => s,
+                    other => return rt_err(format!("`from_json` takes text, but got {}", other.type_name()), arg.span),
+                };
+                let ty = TypeExpr::Name(t.to_string(), Vec::new(), span);
+                let result = crate::json::parse(&text).and_then(|j| self.decode(&j, &ty, &HashMap::new(), t));
+                Ok(Some(match result {
+                    Ok(v) => Value::variant("Result", "Ok", vec![v]),
+                    Err(msg) => Value::variant("Result", "Err", vec![Value::str(&msg)]),
+                }))
+            }
+            "all" if self.enum_decls.contains_key(t) => {
+                let d = self.enum_decls[t].clone();
+                Ok(Some(Value::list(d.variants.iter().map(|v| Value::variant(t, &v.name, Vec::new())).collect())))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Turn JSON into a value of type `t`. `gen` gives the types of generic
+    /// parameters, where known; `path` says where we are, for errors.
+    fn decode(&mut self, j: &Json, t: &TypeExpr, gen: &HashMap<String, TypeExpr>, path: &str) -> Result<Value, String> {
+        let wrong = |want: &str| format!("`{path}` should be {want}, but the JSON has {}", j.describe());
+        match t {
+            TypeExpr::Tuple(ts, _) => match j {
+                Json::Arr(xs) if xs.len() == ts.len() => {
+                    if ts.is_empty() {
+                        return Ok(Value::Unit);
+                    }
+                    let mut out = Vec::with_capacity(xs.len());
+                    for (i, (x, t)) in xs.iter().zip(ts).enumerate() {
+                        out.push(self.decode(x, t, gen, &format!("{path}.{i}"))?);
+                    }
+                    Ok(Value::Tuple(Rc::new(out)))
+                }
+                Json::Null if ts.is_empty() => Ok(Value::Unit),
+                _ => Err(wrong(&format!("a list of {} items", ts.len()))),
+            },
+            TypeExpr::Fn { .. } => Err(format!("`{path}` is a function, which JSON can't hold")),
+            TypeExpr::Name(n, targs, _) => {
+                if let Some(g) = gen.get(n) {
+                    let g = g.clone();
+                    return self.decode(j, &g, &HashMap::new(), path);
+                }
+                match (n.as_str(), j) {
+                    ("int", Json::Num(_, Some(i))) => Ok(Value::Int(*i)),
+                    ("int", Json::Num(f, None)) if f.fract() == 0.0 && f.abs() < 9.0e15 => Ok(Value::Int(*f as i64)),
+                    ("int", _) => Err(wrong("a whole number")),
+                    ("float", Json::Num(f, _)) => Ok(Value::Float(*f)),
+                    ("float", _) => Err(wrong("a number")),
+                    ("str", Json::Str(s)) => Ok(Value::str(s)),
+                    ("str", _) => Err(wrong("text")),
+                    ("bool", Json::Bool(b)) => Ok(Value::Bool(*b)),
+                    ("bool", _) => Err(wrong("`true` or `false`")),
+                    ("any", _) => Ok(self.natural(j)),
+                    ("List", Json::Arr(xs)) => {
+                        let et = targs.first().cloned();
+                        let mut out = Vec::with_capacity(xs.len());
+                        for (i, x) in xs.iter().enumerate() {
+                            out.push(match &et {
+                                Some(t) => self.decode(x, t, gen, &format!("{path}[{i}]"))?,
+                                None => self.natural(x),
+                            });
+                        }
+                        Ok(Value::list(out))
+                    }
+                    ("List", _) => Err(wrong("a list")),
+                    ("Map", Json::Obj(es)) => {
+                        let (kt, vt) = (targs.first().cloned(), targs.get(1).cloned());
+                        let mut out = Vec::with_capacity(es.len());
+                        for (k, x) in es {
+                            let key = match kt.as_ref().map(|t| t.to_string()).as_deref() {
+                                Some("int") => match k.parse::<i64>() {
+                                    Ok(i) => Value::Int(i),
+                                    Err(_) => {
+                                        return Err(format!("`{path}` has the key \"{k}\", which isn't a whole number"))
+                                    }
+                                },
+                                _ => Value::str(k),
+                            };
+                            let v = match &vt {
+                                Some(t) => self.decode(x, t, gen, &format!("{path}[\"{k}\"]"))?,
+                                None => self.natural(x),
+                            };
+                            out.push((key, v));
+                        }
+                        Ok(Value::Map(Rc::new(MapVal::from_entries(out))))
+                    }
+                    ("Map", _) => Err(wrong("an object")),
+                    ("Option", Json::Null) => Ok(Value::variant("Option", "None", Vec::new())),
+                    ("Option", _) => {
+                        let inner = match targs.first() {
+                            Some(t) => self.decode(j, t, gen, path)?,
+                            None => self.natural(j),
+                        };
+                        Ok(Value::variant("Option", "Some", vec![inner]))
+                    }
+                    ("Result", Json::Obj(es)) if es.len() == 1 && (es[0].0 == "Ok" || es[0].0 == "Err") => {
+                        let (k, x) = &es[0];
+                        let t = targs.get(usize::from(k == "Err")).cloned();
+                        let v = match t {
+                            Some(t) => self.decode(x, &t, gen, &format!("{path}.{k}"))?,
+                            None => self.natural(x),
+                        };
+                        Ok(Value::variant("Result", k, vec![v]))
+                    }
+                    ("Result", _) => Err(wrong("`{\"Ok\": ...}` or `{\"Err\": ...}`")),
+                    _ if self.structs.contains_key(n) => self.decode_struct(n, targs, j, gen, path),
+                    _ if self.enum_decls.contains_key(n) => self.decode_enum(n, targs, j, gen, path),
+                    _ => Err(format!("`{path}` has the type `{n}`, which JSON can't be read into")),
+                }
+            }
+        }
+    }
+
+    /// The generic parameters of a type, given its type arguments.
+    fn generics_for(
+        &self,
+        names: &[String],
+        targs: &[TypeExpr],
+        gen: &HashMap<String, TypeExpr>,
+    ) -> HashMap<String, TypeExpr> {
+        let resolve = |t: &TypeExpr| match t {
+            TypeExpr::Name(n, a, _) if a.is_empty() => gen.get(n).cloned().unwrap_or_else(|| t.clone()),
+            _ => t.clone(),
+        };
+        names.iter().cloned().zip(targs.iter().map(resolve)).collect()
+    }
+
+    fn decode_struct(
+        &mut self,
+        n: &str,
+        targs: &[TypeExpr],
+        j: &Json,
+        gen: &HashMap<String, TypeExpr>,
+        path: &str,
+    ) -> Result<Value, String> {
+        let decl = self.structs[n].clone();
+        let Json::Obj(es) = j else {
+            return Err(format!("`{path}` should be an object, but the JSON has {}", j.describe()));
+        };
+        let g = self.generics_for(&decl.generics, targs, gen);
+        let mut fields = Vec::with_capacity(decl.fields.len());
+        for f in &decl.fields {
+            let fpath = format!("{path}.{}", f.name);
+            let v = match (es.iter().find(|(k, _)| *k == f.name), &f.ty) {
+                (Some((_, x)), Some(t)) => self.decode(x, t, &g, &fpath)?,
+                (Some((_, x)), None) => self.natural(x),
+                (None, _) if f.default.is_some() => {
+                    let d = f.default.clone().expect("checked");
+                    self.eval(&d).map_err(|_| format!("`{fpath}`: its default value failed"))?
+                }
+                (None, Some(TypeExpr::Name(t, _, _))) if t == "Option" => Value::variant("Option", "None", Vec::new()),
+                (None, _) => return Err(format!("`{path}` is missing the field \"{}\"", f.name)),
+            };
+            fields.push((Rc::from(f.name.as_str()), v));
+        }
+        Ok(Value::Struct(Rc::new(StructVal { name: n.into(), fields })))
+    }
+
+    fn decode_enum(
+        &mut self,
+        n: &str,
+        targs: &[TypeExpr],
+        j: &Json,
+        gen: &HashMap<String, TypeExpr>,
+        path: &str,
+    ) -> Result<Value, String> {
+        let decl = self.enum_decls[n].clone();
+        let names = || decl.variants.iter().map(|v| format!("\"{}\"", v.name)).collect::<Vec<_>>().join(", ");
+        let (vname, payload) = match j {
+            Json::Str(s) => (s.as_str(), None),
+            Json::Obj(es) if es.len() == 1 => (es[0].0.as_str(), Some(&es[0].1)),
+            _ => return Err(format!(
+                "`{path}` should be a `{n}`: one of {}, or an object with one of them as its only key; the JSON has {}",
+                names(),
+                j.describe()
+            )),
+        };
+        let Some(v) = decl.variants.iter().find(|v| v.name == vname) else {
+            return Err(format!("`{path}`: `{n}` has no variant \"{vname}\"; it has {}", names()));
+        };
+        let g = self.generics_for(&decl.generics, targs, gen);
+        let vpath = format!("{path}.{vname}");
+        let args = match (payload, v.fields.len()) {
+            (None, 0) => Vec::new(),
+            (None, k) => {
+                return Err(format!(
+                    "`{path}`: the variant \"{vname}\" holds {k} value{}, so write it as {{\"{vname}\": ...}}",
+                    plural(k)
+                ))
+            }
+            (Some(_), 0) => {
+                return Err(format!("`{path}`: the variant \"{vname}\" holds nothing, so write just \"{vname}\""))
+            }
+            (Some(x), _) if !v.field_names.is_empty() => {
+                let Json::Obj(es) = x else {
+                    return Err(format!("`{vpath}` should be an object, but the JSON has {}", x.describe()));
+                };
+                let mut out = Vec::new();
+                for (fname, t) in v.field_names.iter().zip(&v.fields) {
+                    let Some((_, fx)) = es.iter().find(|(k, _)| k == fname) else {
+                        return Err(format!("`{vpath}` is missing the field \"{fname}\""));
+                    };
+                    out.push(self.decode(fx, t, &g, &format!("{vpath}.{fname}"))?);
+                }
+                out
+            }
+            (Some(x), 1) => vec![self.decode(x, &v.fields[0], &g, &vpath)?],
+            (Some(Json::Arr(xs)), k) if xs.len() == k => {
+                let mut out = Vec::new();
+                for (i, (x, t)) in xs.iter().zip(&v.fields).enumerate() {
+                    out.push(self.decode(x, t, &g, &format!("{vpath}.{i}"))?);
+                }
+                out
+            }
+            (Some(x), k) => {
+                return Err(format!("`{vpath}` should be a list of {k} values, but the JSON has {}", x.describe()))
+            }
+        };
+        Ok(Value::variant(n, vname, args))
+    }
+
+    /// JSON as a Tarn value, when no type says what it should be.
+    fn natural(&self, j: &Json) -> Value {
+        match j {
+            Json::Null => Value::variant("Option", "None", Vec::new()),
+            Json::Bool(b) => Value::Bool(*b),
+            Json::Num(_, Some(i)) => Value::Int(*i),
+            Json::Num(f, None) => Value::Float(*f),
+            Json::Str(s) => Value::str(s),
+            Json::Arr(xs) => Value::list(xs.iter().map(|x| self.natural(x)).collect()),
+            Json::Obj(es) => {
+                Value::Map(Rc::new(MapVal::from_entries(es.iter().map(|(k, x)| (Value::str(k), self.natural(x))))))
+            }
+        }
+    }
 }

@@ -2081,6 +2081,9 @@ impl TypeChecker {
                 if let Some(f) = self.methods.get(t).and_then(|ms| ms.get(m)).cloned() {
                     return self.call_user(&Callee { decl: f, owner: Some(t.clone()) }, None, args, span, false);
                 }
+                if let Some(ty) = self.type_function(t, m, args, span) {
+                    return ty;
+                }
             }
             _ => {}
         }
@@ -2399,6 +2402,17 @@ impl TypeChecker {
     fn method(&mut self, recv: &Expr, name: &str, args: &[Expr], span: Span, name_span: Span) -> Ty {
         let rt = self.expr(recv, Use::Yes);
         let r = self.resolve(&rt);
+        // Any value can be written as JSON, unless its type has its own method.
+        if matches!(name, "to_json" | "to_json_pretty") {
+            let own = match &r {
+                Ty::Adt(n, _) => self.methods.get(&**n).is_some_and(|m| m.contains_key(name)),
+                _ => false,
+            };
+            if !own {
+                self.args(name, args, Vec::new(), span);
+                return Ty::Str;
+            }
+        }
         match &r {
             Ty::Adt(n, targs) if !matches!(&**n, "Option" | "Result") => {
                 return self.user_method(n, targs, &rt, name, args, span, name_span);
@@ -3337,5 +3351,73 @@ fn unnamed(a: &Expr) -> &Expr {
     match &a.kind {
         ExprKind::Named(_, _, x) => x,
         _ => a,
+    }
+}
+
+impl TypeChecker {
+    /// `Config::from_json(text)` and `Color::all()`: built in for every
+    /// struct and enum that doesn't define its own.
+    fn type_function(&mut self, t: &str, m: &str, args: &[Expr], span: Span) -> Option<Ty> {
+        let user_enum = self.enums.contains_key(t) && !matches!(t, "Option" | "Result");
+        let generics = match (self.structs.get(t), self.enums.get(t)) {
+            (Some(s), _) => s.generics.clone(),
+            (None, Some(e)) if user_enum => e.generics.clone(),
+            _ => return None,
+        };
+        let gen = self.fresh_generics(&generics);
+        let adt = Ty::Adt(t.into(), generics.iter().map(|g| gen[g].clone()).collect());
+        match m {
+            "from_json" => {
+                if args.len() != 1 {
+                    self.err(
+                        Diagnostic::error(
+                            format!(
+                                "`{t}::from_json` takes 1 argument but {} {} given",
+                                args.len(),
+                                was_were(args.len())
+                            ),
+                            span,
+                        )
+                        .help(format!("pass the JSON text: `{t}::from_json(text)`")),
+                    );
+                    for a in args {
+                        self.expr(a, Use::Yes);
+                    }
+                } else {
+                    let at = self.expr_expect(&args[0], &Ty::Str);
+                    if !self.coerce(&Ty::Str, &at) {
+                        let shown = self.show(&at);
+                        self.err(
+                            Diagnostic::error(
+                                format!("`{t}::from_json` takes the JSON as text, but this is `{shown}`"),
+                                args[0].span,
+                            )
+                            .label(format!("this is `{shown}`")),
+                        );
+                    }
+                }
+                Some(res(adt, Ty::Str))
+            }
+            "all" if user_enum => {
+                let info = &self.enums[t];
+                let with_data: Vec<String> =
+                    info.variants.iter().filter(|(_, fs)| !fs.is_empty()).map(|(v, _)| v.clone()).collect();
+                if !with_data.is_empty() {
+                    self.err(
+                        Diagnostic::error(format!("`{t}::all()` only works when no variant holds data"), span)
+                            .label(format!("`{}` holds data", with_data[0]))
+                            .help("list the values yourself: there's no single value for a variant that holds data"),
+                    );
+                }
+                if !args.is_empty() {
+                    self.err(Diagnostic::error(format!("`{t}::all()` takes no arguments"), span));
+                    for a in args {
+                        self.expr(a, Use::Yes);
+                    }
+                }
+                Some(list(adt))
+            }
+            _ => None,
+        }
     }
 }

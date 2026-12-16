@@ -1,0 +1,3 @@
+// expect: `Point::from_json` takes the JSON as text, but this is `int`
+struct Point { x: int, y: int }
+print(Point::from_json(5))

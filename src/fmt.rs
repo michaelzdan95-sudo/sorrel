@@ -87,6 +87,10 @@ fn scan(src: &str) -> Vec<Token<'_>> {
                 i = string_end(b, i);
                 Kind::Str
             }
+            b'r' if crate::lexer::raw_string_start(b, i).is_some() => {
+                i = crate::lexer::raw_string_end(src, i);
+                Kind::Str
+            }
             // A `#!/usr/bin/env tarn` first line stays as it is.
             b'#' if i == 0 && b.get(1) == Some(&b'!') => {
                 while i < b.len() && b[i] != b'\n' {

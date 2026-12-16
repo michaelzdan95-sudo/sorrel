@@ -1,0 +1,51 @@
+// JSON in and out, with no libraries and no derive.
+enum Role { Admin, Member, Guest }
+enum Shape {
+    Circle(float)
+    Rect(float, float)
+    Square { side: float }
+}
+struct User {
+    name: str
+    age: int
+    role: Role = Member
+    email: Option<str>
+    tags: List<str> = []
+    scores: Map<str, int> = [:]
+    home: Shape
+}
+
+let u = User { name: "Ada", age: 36, role: Admin, email: Some("a@example.com"), home: Square { side: 2 } }
+let text = u.to_json()
+print(text)
+print(u.to_json_pretty())
+print(User::from_json(text) == Ok(u))
+
+// Missing Option fields are None, missing fields with defaults use them,
+// and keys the struct doesn't have are ignored.
+let input = r#"{"name": "Grace", "age": 45, "home": {"Rect": [2, 3.5]}, "extra": true}"#
+match User::from_json(input) {
+    Ok(g) => print(g)
+    Err(e) => print("error: {e}")
+}
+
+// Errors say exactly where the problem is.
+struct Server { host: str, port: int }
+struct Config { name: str, servers: List<Server> }
+let bad = r#"{"name": "x", "servers": [{"host": "a", "port": 1}, {"host": "b", "port": "80"}]}"#
+for text in [bad, r#"{"name": "x"}"#, r#"{"name": "#] {
+    match Config::from_json(text) {
+        Ok(c) => print(c)
+        Err(e) => print(e)
+    }
+}
+
+// Other values.
+print([1, 2].to_json(), ["a": 1].to_json(), (1, "x").to_json(), None.to_json())
+print("say \"hi\"\n".to_json(), 2.5.to_json(), 3.0.to_json(), Circle(1).to_json(), Rect(1, 2).to_json())
+
+// Every variant of an enum whose variants hold no data.
+print(Role::all())
+
+// Raw strings: no escapes, no {...}.
+print(r"C:\temp\{name}", r#"a "quoted" word"#)

@@ -14,6 +14,7 @@ pub mod desugar;
 pub mod diag;
 pub mod fmt;
 pub mod interp;
+pub mod json;
 pub mod lexer;
 pub mod modules;
 pub mod output;

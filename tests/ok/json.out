@@ -1,0 +1,23 @@
+{"name":"Ada","age":36,"role":"Admin","email":"a@example.com","tags":[],"scores":{},"home":{"Square":{"side":2.0}}}
+{
+  "name": "Ada",
+  "age": 36,
+  "role": "Admin",
+  "email": "a@example.com",
+  "tags": [],
+  "scores": {},
+  "home": {
+    "Square": {
+      "side": 2.0
+    }
+  }
+}
+true
+User { name: "Grace", age: 45, role: Member, email: None, tags: [], scores: [:], home: Rect(2.0, 3.5) }
+`Config.servers[1].port` should be a whole number, but the JSON has "80"
+`Config` is missing the field "servers"
+invalid JSON at line 1, column 10: the text ended where a value was expected
+[1,2] {"a":1} [1,"x"] null
+"say \"hi\"\n" 2.5 3.0 {"Circle":1.0} {"Rect":[1.0,2.0]}
+[Admin, Member, Guest]
+C:\temp\{name} a "quoted" word

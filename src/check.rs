@@ -1099,6 +1099,16 @@ impl Checker {
 
     fn check_path(&mut self, ty: &str, member: &str, span: Span) {
         self.check_import(ty, span);
+        // Built in for every struct and enum: `Config::from_json(text)`,
+        // and `Color::all()` for enums (checked in types.rs).
+        let builtin = match self.types.get(ty) {
+            Some(TypeInfo::Struct(_)) => member == "from_json",
+            Some(TypeInfo::Enum(_)) => member == "from_json" || member == "all",
+            _ => false,
+        };
+        if builtin && !matches!(ty, "Option" | "Result") {
+            return;
+        }
         match self.types.get(ty).cloned() {
             Some(TypeInfo::Enum(vs)) => {
                 if vs.iter().any(|(v, _)| v == member) || self.methods.get(ty).is_some_and(|m| m.contains_key(member)) {

@@ -1,0 +1,7 @@
+// expect: `Point` has no function named `from_jsn`
+// expect: did you mean
+struct Point { x: int, y: int }
+impl Point {
+    fn from_json(text: str) -> Point { Point { x: 0, y: 0 } }
+}
+print(Point::from_jsn(r"{}"))
