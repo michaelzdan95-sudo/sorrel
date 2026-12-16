@@ -22,8 +22,8 @@ On Windows, download and run the installer from the same page.
 Then get Sorrel's source code and build it:
 
 ```sh
-git clone https://github.com/michaelzdan95-sudo/tarn-lang
-cd tarn-lang
+git clone https://github.com/michaelzdan95-sudo/sorrel
+cd sorrel
 cargo build --release
 ```
 

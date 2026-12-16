@@ -11,8 +11,7 @@ the borrow checker, `&` and `&mut`, macros, and a dozen integer types.
 > Status: **very early alpha.** Sorrel is a working interpreter written in Rust.
 > Expect the language to change.
 >
-> Sorrel used to be called Tarn, with `.tn` files. Rename old files to `.sor`;
-> the GitHub repository keeps its old name, `tarn-lang`.
+> Sorrel used to be called Tarn, with `.tn` files. Rename old files to `.sor`.
 
 ```rust
 enum Shape {
