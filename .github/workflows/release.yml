@@ -1,8 +1,11 @@
 name: Release
 
-# Pushing a tag like v0.2.0 builds Sorrel for every system and attaches the
-# downloads to a GitHub release, where the install scripts find them.
+# Publishing a release on GitHub (or pushing a tag like v0.2.0) builds Sorrel
+# for every system and attaches the downloads to the release, where the
+# install scripts find them.
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -14,8 +17,13 @@ on:
 permissions:
   contents: write
 
+# A release made on GitHub also pushes its tag: build once.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
 env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  TAG: ${{ github.event.inputs.tag || github.event.release.tag_name || github.ref_name }}
 
 jobs:
   create:
@@ -50,8 +58,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, musl: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, musl: true }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, linker: rust-lld }
           - { target: x86_64-apple-darwin, os: macos-latest }
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
@@ -62,11 +70,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Install musl
-        if: matrix.musl
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Build
-        run: cargo build --release --locked --bin sorrel --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          # Static Linux builds link with Rust's own linker, so no C tools are needed.
+          if [ -n "${{ matrix.linker }}" ]; then
+            export CARGO_TARGET_$(echo ${{ matrix.target }} | tr a-z- A-Z_)_LINKER=${{ matrix.linker }}
+          fi
+          cargo build --release --locked --bin sorrel --target ${{ matrix.target }}
       - name: Package (macOS and Linux)
         if: runner.os != 'Windows'
         shell: bash

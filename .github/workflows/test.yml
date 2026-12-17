@@ -46,3 +46,29 @@ jobs:
             node playground/node-run.mjs "$f" > out.txt
             diff -u "${f%.sor}.out" out.txt
           done
+
+  installer:
+    name: Installer and release builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the static Linux downloads
+        run: |
+          cargo build --release --locked --bin sorrel --target x86_64-unknown-linux-musl
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+            cargo build --release --locked --bin sorrel --target aarch64-unknown-linux-musl
+      - name: install.sh installs a download and puts it on the PATH
+        run: |
+          name=sorrel-x86_64-unknown-linux-musl
+          mkdir -p srv/$name && cp target/x86_64-unknown-linux-musl/release/sorrel README.md LICENSE srv/$name/
+          (cd srv && tar czf $name.tar.gz $name && sha256sum $name.tar.gz | cut -d' ' -f1 > $name.tar.gz.sha256)
+          (cd srv && python3 -m http.server 8765 --bind 127.0.0.1 &) && sleep 1
+          export HOME=$(mktemp -d)
+          touch "$HOME/.bashrc"
+          SORREL_DOWNLOAD_BASE=http://127.0.0.1:8765 dash ./install.sh
+          grep -q '.sorrel/bin' "$HOME/.bashrc"
+          "$HOME/.sorrel/bin/sorrel" examples/hello.sor
