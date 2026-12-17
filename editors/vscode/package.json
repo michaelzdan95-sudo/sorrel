@@ -2,7 +2,7 @@
   "name": "sorrel",
   "displayName": "Sorrel",
   "description": "Sorrel language support: colors, problems as you type, formatting, run and test.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "sorrel-lang",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/michaelzdan95-sudo/sorrel" },

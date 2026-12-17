@@ -30,7 +30,7 @@ terminal afterwards, then check that it worked:
 
 ```sh
 $ sorrel version
-sorrel 0.1.0
+sorrel 0.1.1
 ```
 
 To update Sorrel later, run the same command again. To uninstall, delete the
@@ -217,7 +217,7 @@ where you type code and see the result at once:
 
 ```sh
 $ sorrel
-Sorrel 0.1.0. Type code to run it; `:help` for help, `:quit` or Ctrl-D to leave.
+Sorrel 0.1.1. Type code to run it; `:help` for help, `:quit` or Ctrl-D to leave.
 sorrel> let langs = ["Rust", "Sorrel"]
 sorrel> langs.len()
 2

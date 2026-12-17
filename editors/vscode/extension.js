@@ -7,13 +7,36 @@
 const vscode = require("vscode");
 const { spawn } = require("child_process");
 const path = require("path");
+const fs = require("fs");
+const os = require("os");
 
 let problems;
 const timers = new Map();
 const running = new Map();
 
+/**
+ * The full path of the `sorrel` program: the `sorrel.path` setting if it's a
+ * path, else the first `sorrel` on the PATH, else where the installer puts it
+ * (~/.sorrel/bin), which VS Code may not have on its PATH when it was started
+ * before Sorrel was installed, or from the macOS Dock.
+ */
 function sorrelPath() {
-  return vscode.workspace.getConfiguration("sorrel").get("path") || "sorrel";
+  const setting = vscode.workspace.getConfiguration("sorrel").get("path") || "sorrel";
+  if (setting.includes("/") || setting.includes("\\")) return setting.replace(/^~(?=[\/\\])/, os.homedir());
+  const names = process.platform === "win32" ? [setting + ".exe", setting] : [setting];
+  const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  dirs.push(path.join(os.homedir(), ".sorrel", "bin"));
+  for (const dir of dirs) {
+    for (const name of names) {
+      const full = path.join(dir, name);
+      try {
+        if (fs.statSync(full).isFile()) return full;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return setting;
 }
 
 /** Run `sorrel args...` with `input` on stdin; resolves to { code, stdout, stderr }. */
@@ -41,7 +64,7 @@ function warnMissing() {
   warnedMissing = true;
   vscode.window
     .showWarningMessage(
-      "Sorrel: couldn't start the `sorrel` program. Build it with `cargo build --release`, then set its full path in the `sorrel.path` setting.",
+      "Sorrel: couldn't find the `sorrel` program. Install it (see the Sorrel README) and restart VS Code, or give its full path in the `sorrel.path` setting.",
       "Open Settings"
     )
     .then(choice => {
@@ -119,6 +142,13 @@ const formatter = {
 };
 
 let terminal;
+/**
+ * Run `sorrel <command> <file>` in a terminal of its own. The terminal starts
+ * the `sorrel` program directly, in the file's folder, instead of typing a
+ * command into a shell: shells disagree about `&&` and quoting (Windows
+ * PowerShell 5 has no `&&`), and this way none is involved. The output stays
+ * on screen when the program ends.
+ */
 async function inTerminal(command) {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== "sorrel") {
@@ -127,10 +157,19 @@ async function inTerminal(command) {
   }
   if (editor.document.isDirty) await editor.document.save();
   const file = editor.document.uri.fsPath;
-  if (!terminal || terminal.exitStatus !== undefined) terminal = vscode.window.createTerminal("Sorrel");
+  const program = sorrelPath();
+  if (!path.isAbsolute(program)) {
+    warnedMissing = false;
+    return warnMissing();
+  }
+  if (terminal) terminal.dispose();
+  terminal = vscode.window.createTerminal({
+    name: `Sorrel: ${command} ${path.basename(file)}`,
+    shellPath: program,
+    shellArgs: [command, path.basename(file)],
+    cwd: path.dirname(file),
+  });
   terminal.show();
-  const q = s => (/[\s"'$`\\]/.test(s) ? JSON.stringify(s) : s);
-  terminal.sendText(`cd ${q(path.dirname(file))} && ${q(sorrelPath())} ${command} ${q(path.basename(file))}`);
 }
 
 function activate(context) {
@@ -143,6 +182,9 @@ function activate(context) {
       if (vscode.workspace.getConfiguration("sorrel").get("checkWhileTyping")) checkSoon(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument(doc => problems.delete(doc.uri)),
+    vscode.window.onDidCloseTerminal(t => {
+      if (t === terminal) terminal = undefined;
+    }),
     vscode.languages.registerDocumentFormattingEditProvider("sorrel", formatter),
     vscode.commands.registerCommand("sorrel.run", () => inTerminal("run")),
     vscode.commands.registerCommand("sorrel.test", () => inTerminal("test")),
