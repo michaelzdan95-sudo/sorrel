@@ -1,0 +1,115 @@
+name: Release
+
+# Pushing a tag like v0.2.0 builds Sorrel for every system and attaches the
+# downloads to a GitHub release, where the install scripts find them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (it must exist), like v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  create:
+    name: Create the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: The tag matches the version in Cargo.toml
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$TAG" ]; then
+            echo "Cargo.toml says $version, but the tag is $TAG"; exit 1
+          fi
+      - name: Create it (or keep the one that's there)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Sorrel $TAG" --notes "Install Sorrel:
+
+          - macOS and Linux: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh\`
+          - Windows (PowerShell): \`irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex\`
+
+          Or download the file for your system below, unpack it, and put \`sorrel\` somewhere on your PATH."
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: create
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, musl: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, musl: true }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --locked --bin sorrel --target ${{ matrix.target }}
+      - name: Package (macOS and Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          name=sorrel-${{ matrix.target }}
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/sorrel README.md LICENSE "$name/"
+          tar czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" | cut -d' ' -f1 > "$name.tar.gz.sha256"
+          echo "ASSETS=$name.tar.gz $name.tar.gz.sha256" >> "$GITHUB_ENV"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "sorrel-${{ matrix.target }}"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/sorrel.exe, README.md, LICENSE $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline "$name.zip.sha256"
+          "ASSETS=$name.zip $name.zip.sha256" | Out-File -Append $env:GITHUB_ENV
+      - name: Upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" $ASSETS --clobber
+
+  vscode:
+    name: VS Code extension
+    needs: create
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Package
+        run: |
+          cp LICENSE editors/vscode/
+          cd editors/vscode
+          npx --yes @vscode/vsce package --out ../../sorrel-vscode.vsix
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" sorrel-vscode.vsix --clobber

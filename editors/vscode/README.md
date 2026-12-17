@@ -11,26 +11,19 @@
 
 ## Install
 
-The extension calls the `sorrel` program, so build that first:
+1. Install Sorrel itself (see the main README): on macOS or Linux,
+   `curl -fsSL https://raw.githubusercontent.com/michaelzdan95-sudo/sorrel/main/install.sh | sh`.
+2. Download `sorrel-vscode.vsix` from the
+   [releases page](https://github.com/michaelzdan95-sudo/sorrel/releases).
+3. Run `code --install-extension sorrel-vscode.vsix`, or in VS Code open the
+   Extensions view, click `...`, and choose **Install from VSIX**.
 
-```sh
-git clone https://github.com/michaelzdan95-sudo/sorrel
-cd sorrel
-cargo build --release
-```
-
-Then install the extension from this folder:
-
-```sh
-cd editors/vscode
-npx @vscode/vsce package      # makes sorrel-0.1.0.vsix
-code --install-extension sorrel-0.1.0.vsix
-```
-
-(To try it without packaging, open this folder in VS Code and press F5.)
+To build the extension yourself: `cd editors/vscode`, then
+`npx @vscode/vsce package`. To try changes without packaging, open this
+folder in VS Code and press F5.
 
 If `sorrel` isn't on your PATH, open Settings, search for "sorrel path", and
-give the full path, such as `/home/ada/sorrel/target/release/sorrel`.
+give the full path, such as `/home/ada/.sorrel/bin/sorrel`.
 
 ## Settings
 

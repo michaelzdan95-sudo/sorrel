@@ -78,22 +78,48 @@ Python (see [Speed](#speed)) but many times slower than compiled Rust, so
 it's for scripts, tools, prototypes and learning. The book's [Rust appendix](book/src/appendix-c-rust.md)
 puts the same code side by side in both languages.
 
-## Quick start
+## Install
 
-You need [Rust](https://rustup.rs) to build Sorrel.
+**macOS and Linux:**
 
 ```sh
-cargo build --release
-./target/release/sorrel examples/hello.sor     # run a program
-./target/release/sorrel check my_program.sor   # find mistakes without running
-./target/release/sorrel fmt my_program.sor     # tidy the layout (4-space indents, spacing)
-./target/release/sorrel test my_program.sor    # run its #[test] functions
-./target/release/sorrel debug my_program.sor   # step through it line by line
-./target/release/sorrel new weather            # a project that can use packages
-./target/release/sorrel add colors --git https://github.com/ada/colors   # then `use colors`
-./target/release/sorrel                       # interactive REPL
-cargo test                                  # run Sorrel's own test suite
+curl -fsSL https://raw.githubusercontent.com/michaelzdan95-sudo/sorrel/main/install.sh | sh
 ```
+
+**Windows** (in PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/michaelzdan95-sudo/sorrel/main/install.ps1 | iex
+```
+
+That's it: no Rust or anything else needed. The installer downloads `sorrel`
+for your computer, checks it, and adds it to your `PATH`. Run it again to
+update. You can also download a build yourself from the
+[releases page](https://github.com/michaelzdan95-sudo/sorrel/releases), or,
+if you have Rust, build from source:
+
+```sh
+cargo install --locked --git https://github.com/michaelzdan95-sudo/sorrel sorrel
+```
+
+**VS Code:** download `sorrel-vscode.vsix` from the releases page, then run
+`code --install-extension sorrel-vscode.vsix`.
+
+## Quick start
+
+```sh
+sorrel examples/hello.sor     # run a program
+sorrel check my_program.sor   # find mistakes without running
+sorrel fmt my_program.sor     # tidy the layout (4-space indents, spacing)
+sorrel test my_program.sor    # run its #[test] functions
+sorrel debug my_program.sor   # step through it line by line
+sorrel new weather            # a project that can use packages
+sorrel add colors --git https://github.com/ada/colors   # then `use colors`
+sorrel                        # interactive REPL
+```
+
+To work on Sorrel itself, clone this repository and use `cargo build --release`
+and `cargo test`.
 
 Sorrel source files use the `.sor` extension.
 

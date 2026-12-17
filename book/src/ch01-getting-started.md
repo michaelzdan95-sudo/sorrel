@@ -9,45 +9,51 @@ Let's get Sorrel running and write a first program. This chapter covers:
 
 ## Installation
 
-Sorrel is written in Rust, so you build it with Rust's tools. If you don't
-have them yet, install them from [rustup.rs](https://rustup.rs). On macOS
-and Linux that's one command in a terminal:
+Installing Sorrel takes one command, and you don't need anything else first.
+
+**On macOS or Linux**, open a terminal and run:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+curl -fsSL https://raw.githubusercontent.com/michaelzdan95-sudo/sorrel/main/install.sh | sh
 ```
 
-On Windows, download and run the installer from the same page.
+**On Windows**, open PowerShell and run:
 
-Then get Sorrel's source code and build it:
-
-```sh
-git clone https://github.com/michaelzdan95-sudo/sorrel
-cd sorrel
-cargo build --release
+```powershell
+irm https://raw.githubusercontent.com/michaelzdan95-sudo/sorrel/main/install.ps1 | iex
 ```
 
-The `sorrel` program is now at `target/release/sorrel` (`target\release\sorrel.exe`
-on Windows). To be able to type just `sorrel` from any folder, copy it
-somewhere on your `PATH`, or run:
-
-```sh
-cargo install --path .
-```
-
-Check that it worked:
+Either one downloads the `sorrel` program for your computer, checks that the
+download is intact, puts it in a `.sorrel` folder in your home folder, and
+adds that folder to your `PATH` so you can type `sorrel` anywhere. Open a new
+terminal afterwards, then check that it worked:
 
 ```sh
 $ sorrel version
 sorrel 0.1.0
 ```
 
+To update Sorrel later, run the same command again. To uninstall, delete the
+`.sorrel` folder in your home folder.
+
+### If you already have Rust
+
+If you have Rust's tools (from [rustup.rs](https://rustup.rs)), you can build
+Sorrel from source instead:
+
+```sh
+cargo install --locked --git https://github.com/michaelzdan95-sudo/sorrel sorrel
+```
+
+Building from source is also the way to go on a system the installer
+doesn't cover yet. Everything Sorrel needs comes with Rust.
+
 ### No installation: the playground
 
-Sorrel also runs inside a web page, including on phones and tablets. Build the
-playground page with `python3 playground/build.py` and open
-`playground/dist/index.html` in a browser, or open a copy someone has shared
-with you. You can paste in any example from this book and press **Run**.
+Sorrel also runs inside a web page, including on phones and tablets, with
+nothing to install at all. Open a copy of the playground someone has shared
+with you, or build one with `python3 playground/build.py` and open
+`playground/dist/index.html` in a browser. You can paste in any example from this book and press **Run**.
 A few things that need a computer, like reading files, aren't available
 there; the book points them out when they come up.
 
